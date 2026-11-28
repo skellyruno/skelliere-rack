@@ -651,6 +651,12 @@ public:
         g.fillRect(r);g.setColour(Colour(0xffead5ac));g.fillRoundedRectangle(r.reduced(4),3);
         g.setGradientFill(juce::ColourGradient(Colour(0xfff2dfb5),w*.47f,h*.38f,Colour(0xffba8b56),w*.98f,h*.96f,true));g.fillRoundedRectangle(r.reduced(5),2);
         juce::Random grain(0x534b454c);for(int i=0;i<w*h/28;++i){const float x=5+grain.nextFloat()*std::max(1,w-10),y=5+grain.nextFloat()*std::max(1,h-10);g.setColour(Colour(0xff775337).withAlpha(grain.nextFloat()*.065f));g.fillRect(x,y,1.1f,.65f);}
+        // Darkened rolled-paper lips and a faint embossed seal in the vacant
+        // lower portion of the two seven-row columns.
+        for(int edge:{0,1}){auto lip=juce::Rectangle<float>(5.f,edge?float(h-5):1.f,float(w-10),4.f);
+            g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff91633c),lip.getY(),Colour(0xffebcf9c),lip.getBottom()));g.fillRoundedRectangle(lip,2.f);}
+        if(h>285){const float yy=h-47.f;
+            for(int col=0;col<2;++col){const float cx=w*(col+.5f)/3.f;g.setColour(Colour(0xff775234).withAlpha(.18f));g.drawEllipse(cx-15,yy-15,30,30,.8f);g.drawEllipse(cx-11,yy-11,22,22,.65f);juce::Path sig;sig.startNewSubPath(cx,yy-10);sig.lineTo(cx+7,yy-2);sig.lineTo(cx,yy+10);sig.lineTo(cx-7,yy+2);sig.closeSubPath();g.strokePath(sig,juce::PathStrokeType(.8f));g.drawLine(cx-43,yy,cx-19,yy,.7f);g.drawLine(cx+19,yy,cx+43,yy,.7f);}}
         g.setColour(Colour(0xff705036));g.drawRoundedRectangle(r.reduced(3),3,1.3f);
         for(float x:{w/3.f,2*w/3.f}){g.setColour(Colour(0xff805d3d).withAlpha(.30f));g.drawVerticalLine(int(x),8,float(h-8));}
     }

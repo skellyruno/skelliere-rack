@@ -546,8 +546,12 @@ void SkellierProcessor::clearRack() {
 
 void SkellierProcessor::applyFactory(int index) {
     const auto& list = factory();
-    const auto& p = list[(size_t) juce::jlimit(0, numFactory() - 1, index)];
+    const int chosen=juce::jlimit(0,numFactory()-1,index);
+    const auto& p=list[size_t(chosen)];
     pushUndo();
+    // Recording recipes opt in to existing stereo-linked sample peak protection.
+    // Legacy presets and previously saved projects retain their guard setting.
+    if(chosen>=7)setParam("output_guard",1.f);
     soloSlot.store(-1);
     for (int s = 0; s < kNumSlots; ++s) {
         if (s >= (int) p.slots.size()) { writeEmpty(s); continue; }
@@ -608,6 +612,7 @@ void SkellierProcessor::pollSkellKey(){
 juce::String SkellierProcessor::captureRack() const {
     juce::XmlElement root("RACK");
     root.setAttribute("tuneControlVersion",tuneControlVersion);
+    root.setAttribute("outputGuard",guardRaw->load(std::memory_order_relaxed)>.5f?1:0);
     for (int s = 0; s < kNumSlots; ++s) {
         const auto v = readSlot(s);
         auto* e = root.createNewChildElement("SLOT");
@@ -645,6 +650,8 @@ void SkellierProcessor::restoreRack(const juce::String& text) {
     }
     soloSlot.store(-1);
     for (int s = 0; s < kNumSlots; ++s) writeSlot(s, vals[s]);
+    // Absent on historical rack files: leave the host guard untouched.
+    if(xml->hasAttribute("outputGuard"))setParam("output_guard",xml->getIntAttribute("outputGuard")!=0?1.f:0.f);
 }
 
 void SkellierProcessor::undo() {
@@ -719,6 +726,7 @@ bool SkellierProcessor::saveRackPreset(const juce::File& file) const {
 }
 bool SkellierProcessor::loadRackPreset(const juce::File& file){
     auto xml=readPresetXml(file);if(!xml||!xml->hasTagName("RACK")||xml->getNumChildElements()!=kNumSlots)return false;
+    if(xml->hasAttribute("outputGuard")&&xml->getStringAttribute("outputGuard")!="0"&&xml->getStringAttribute("outputGuard")!="1")return false;
     bool seen[kNumSlots]{};
     for(auto* e:xml->getChildWithTagNameIterator("SLOT")){
         const int slot=e->getIntAttribute("i",-1),t=e->getIntAttribute("type",-1);
