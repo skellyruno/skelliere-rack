@@ -5,7 +5,7 @@
 inline void processorRegression() {
     auto require=[](bool ok,const char* message) { if(!ok) throw std::runtime_error(message); };
     SkellierProcessor p;
-    require(p.getParameters().size()==76+skl::kNumSlots*(skl::kSslExtraCount+skl::kAdvancedCount+1+skl::kNativeControlCount),"Parameter count changed unexpectedly");
+    require(p.getParameters().size()==4+skl::kNumSlots*(9+skl::kSslExtraCount+skl::kAdvancedCount+1+skl::kNativeControlCount),"Parameter count changed unexpectedly");
     require(skl::kNumRackTypes==53 && skl::ProgramOpto==16 && skl::Gate==17 && skl::Slap==25 && skl::SkellAirFX==26 && skl::SkellDeEsserFX==27 && skl::SkellDope==28 && skl::SkellMixHead==29 && skl::SkellRubyQ==30 && skl::SkellDemon==31 && skl::SkellSSL==32 && skl::SkellNoise==33,"Catalog identities changed");
     for(int s=0;s<skl::kNumSlots;++s)require(p.slotType(s)==skl::Empty,"New instance must be empty");
     require(p.matchingFactoryPreset()==3&&!p.canUndo(),"Empty factory default and clean undo history");
@@ -256,9 +256,11 @@ inline void processorRegression() {
     p.soloSlot.store(1);require(p.addModule(skl::Gate,1),"Insert failed");
     require(p.slotType(2)==skl::Comp&&p.artworkChoices[2]==3&&p.soloSlot.load()==2,"Insert did not move finish/solo");
     p.clearRack();for(int i=0;i<skl::kNumSlots;++i)require(p.addModule(skl::Trim,i),"Full rack setup failed");
-    p.removeSlot(7);p.undo();require(p.canRedo(),"Missing redo before failed copy");
+    const int finalBay=skl::kNumSlots-1;const auto lastRevision=p.slotRevision(finalBay);const auto neighbourRevision=p.slotRevision(1);
+    set(p.extraId(finalBay),skl::FastComp);require(p.slotRevision(finalBay)!=lastRevision&&p.slotRevision(1)==neighbourRevision,"Two-digit slot revision");set(p.extraId(finalBay),0);
+    p.removeSlot(finalBay);p.undo();require(p.canRedo(),"Missing redo before failed copy");
     p.moveSlot(0,1,true);require(p.canRedo(),"Failed copy discarded redo history");
-    p.redo();require(p.slotType(7)==skl::Empty,"Redo after failed copy failed");
+    p.redo();require(p.slotType(finalBay)==skl::Empty,"Redo after failed copy failed");
     // Per-instance artwork must survive editor recreation and session save.
     SkellierProcessor other; p.artworkChoices[0]=3;
     require(other.artworkChoices[0]==1,"Artwork leaked between instances");

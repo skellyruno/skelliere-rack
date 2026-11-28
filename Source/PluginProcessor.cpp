@@ -140,7 +140,7 @@ float SkellierProcessor::takeExciterResidualPeak(int slot) noexcept {
 void SkellierProcessor::parameterChanged(const juce::String& id, float) {
     // Only type/extra parameters register this listener. No string allocation,
     // locking or audio processing in this identity notification.
-    const int s=int(id[1])-'0';if(s>=0&&s<kNumSlots)slotRevisions[size_t(s)].fetch_add(1,std::memory_order_release);
+    int s=0,i=1;while(id[i]>='0'&&id[i]<='9'){s=s*10+int(id[i])-'0';++i;if(s>=kNumSlots)break;}if(i>1&&id[i]=='_'&&s>=0&&s<kNumSlots)slotRevisions[size_t(s)].fetch_add(1,std::memory_order_release);
     latencyUpdater.triggerAsyncUpdate();
 }
 

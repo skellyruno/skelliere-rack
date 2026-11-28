@@ -110,8 +110,8 @@ int main(int argc, char** argv) {
         juce::DragAndDropTarget::SourceDetails wrong("mod:"+juce::String(skl::Exciter),tile,{});if(target.isInterestedInDragSource(wrong))return 1;
         processor.redo();sync();if(processor.slotType(1)!=tile->type)return 1;processor.undo();sync();
         std::puts("Library drag target, cancellation, exact empty-slot drop, occupied rejection, source identity and undo/redo passed");
-        for(int s=0;s<7;++s)if(!processor.addModule(skl::Eq,s))return 1;sync();tile->activate();if(processor.slotType(7)!=tile->type||!rackUI->slotIsFullyVisible(7))return 1;
-        tile->activate();for(int s=0;s<7;++s)if(processor.slotType(s)!=skl::Eq)return 1;
+        for(int s=0;s<skl::kNumSlots-1;++s)if(!processor.addModule(skl::Eq,s))return 1;sync();tile->activate();if(processor.slotType(skl::kNumSlots-1)!=tile->type||!rackUI->slotIsFullyVisible(skl::kNumSlots-1))return 1;
+        tile->activate();for(int s=0;s<skl::kNumSlots-1;++s)if(processor.slotType(s)!=skl::Eq)return 1;
         std::puts("Library double-click insertion, full rack rejection, no-result search, internal context menus and notice timeout passed");
         // Capture an occupied-slot swap, and reject stale or malformed sources.
         processor.clearRack();if(!processor.addModule(skl::Eq,0)||!processor.addModule(skl::Comp,1))return 1;sync();rackUI->revealSlot(0);rackUI->revealSlot(1);rackUI->clearNotice();
@@ -205,7 +205,7 @@ int main(int argc, char** argv) {
             if(scene.theme==9)processor.apvts.getParameter(SkellierProcessor::onId(0))->setValueNotifyingHost(0);
         }
         if(scene.theme==10){const int models[]={skl::Comp,skl::Bell,skl::Delay,skl::Flanger,skl::SkellAirFX,skl::SkellDeEsserFX,skl::Gate,skl::Trim};
-            for(int k=0;k<8;++k)processor.addModule(models[k],k);expectedCount=8;}
+            for(int k=0;k<skl::kNumSlots;++k)processor.addModule(models[k%8],k);expectedCount=skl::kNumSlots;}
         visit(editor,[&](juce::Component& c){
             if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c)){
                 ui->setEditMode(edit);
@@ -226,7 +226,7 @@ int main(int argc, char** argv) {
             // the exact whole-module fit and keep its target fully visible.
             for(int i=0;i<skl::kNumSlots;++i){ui->revealSlot(i);navOK=ui->slotIsFullyVisible(i)&&ui->fittedRackIsValid()&&navOK;}
             for(int i=skl::kNumSlots-1;i>=0;--i){ui->revealSlot(i);navOK=ui->slotIsFullyVisible(i)&&ui->fittedRackIsValid()&&navOK;}
-            if(expectedLast)ui->revealSlot(7);
+            if(expectedLast)ui->revealSlot(skl::kNumSlots-1);
         }});
         // Check the current models in both layouts, then restore requested screenshot mode.
         visit(editor,[&](juce::Component& c){if(auto* slot=dynamic_cast<skl::ui::SlotComponent*>(&c)){slot->setEditMode(true);bindings=slot->artworkLayoutIsValid()&&bindings;slot->setEditMode(false);bindings=slot->artworkLayoutIsValid()&&bindings;slot->setEditMode(edit);}});
@@ -261,7 +261,7 @@ int main(int argc, char** argv) {
         juce::StringArray errors;if(!bindings)errors.add("Live parameter binding failed");
         if(!libraryOK)errors.add("Library toggle round-trip failed");
         if(!navOK)errors.add("Rack navigation round-trip failed");
-        visit(editor,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))if(!ui->slotIsFullyVisible(expectedLast?7:0))errors.add("Rack navigation scene wrong");});
+        visit(editor,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))if(!ui->slotIsFullyVisible(expectedLast?skl::kNumSlots-1:0))errors.add("Rack navigation scene wrong");});
         visit(editor,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))if(ui->isLibraryVisible()!=expectedLibrary||!ui->libraryLayoutIsValid())errors.add("Library layout mismatch");});
         if(editor.getWidth()!=expectedWidth||editor.getHeight()!=expectedHeight)errors.add("Editor scaling mismatch");
         int count=0;visit(editor,[&](juce::Component& c){if(auto* slot=dynamic_cast<skl::ui::SlotComponent*>(&c)){if(slot->currentType()!=skl::Empty)++count;if(!slot->artworkLayoutIsValid())errors.add("Original faceplate layout invalid");}});

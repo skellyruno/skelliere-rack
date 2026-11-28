@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <array>
 namespace skl::ui::rackgeo {
-constexpr int pad=4,gap=4,slotCount=8;
+constexpr int pad=4,gap=4,slotCount=12;
 constexpr int width(bool library){return library?246:240;}
 constexpr int count(bool library){return library?4:5;}
 constexpr int left(bool library){return library?238:18;}
@@ -69,6 +69,6 @@ constexpr PathGeometry signalPath(int w,int n){
  return {left+std::max(0,(available-total)/2),cell,port,arrow};
 }
 static_assert(end(true)==1242&&end(false)==1242);
-static_assert(extent(slotCount,width(true))-viewWidth(true)==offset(4,true));
-static_assert(extent(slotCount,width(false))-viewWidth(false)==offset(3,false));
+static_assert(extent(slotCount,width(true))-viewWidth(true)==offset(slotCount-count(true),true));
+static_assert(extent(slotCount,width(false))-viewWidth(false)==offset(slotCount-count(false),false));
 }

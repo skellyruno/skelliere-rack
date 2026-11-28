@@ -10,7 +10,7 @@
 #define SKELLIERE_SHARED_FLANG 0
 #endif
 namespace skl {
-constexpr int kNumSlots = 8, kMaxKnobs = 6;
+constexpr int kNumSlots = 12, kMaxKnobs = 6;
 enum ModuleType : int {
     Empty = 0, Eq, Comp, DeEss, Sat, Air, Chorus, Delay, Reverb, Limiter, Trim, Tune,
     kNumTypes, // compatibility boundary: do not extend the legacy choice parameter

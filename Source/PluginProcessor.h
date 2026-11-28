@@ -49,7 +49,7 @@ public:
     float advancedBandReduction(int slot,int band) const noexcept;
     float takeExciterResidualPeak(int slot) noexcept;
     float advancedGraphTop() const noexcept {return graphTop.load(std::memory_order_relaxed); }
-    std::array<std::atomic<int>,skl::kNumSlots> bandSolo{{-1,-1,-1,-1,-1,-1,-1,-1}};
+    std::array<std::atomic<int>,skl::kNumSlots> bandSolo{{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}};
     int slotType(int) const;
     // Non-persistent identity stamp for delayed UI actions. Ordinary knob
     // automation does not invalidate a menu; replacing a slot does.
@@ -63,7 +63,7 @@ public:
     float takeInputPeak() { return inPeak.exchange(0); }
     float takeOutputPeak() { return outPeak.exchange(0); }
     std::atomic<int> soloSlot{-1};
-    std::array<std::atomic<int>,skl::kNumSlots> artworkChoices{{1,1,1,1,1,1,1,1}};
+    std::array<std::atomic<int>,skl::kNumSlots> artworkChoices{{1,1,1,1,1,1,1,1,1,1,1,1}};
     bool addModule(int,int slot=-1);
     void removeSlot(int);
     bool resetSlotControls(int slot,int expectedType);
@@ -116,7 +116,7 @@ private:
     void clearMeterTelemetry() noexcept;
     std::mutex nativeMutex; // prepare/release and non-RT producer only
     std::array<std::atomic<bool>,skl::kNumSlots> glitchTrigger{};
-    std::array<std::atomic<int>,skl::kNumSlots> nativeModel{{-1,-1,-1,-1,-1,-1,-1,-1}};
+    std::array<std::atomic<int>,skl::kNumSlots> nativeModel{{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}};
     std::array<std::atomic<bool>,skl::kNumSlots> nativeBlocked{};
     std::atomic<float>* nativeRaw[skl::kNumSlots][skl::kNativeControlCount]={};
     void parameterChanged(const juce::String&,float) override;

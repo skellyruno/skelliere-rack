@@ -23,7 +23,7 @@ int main(){
  }
  // Exhaust all mixed arrangements, at every possible integer scroll offset
  // sampled by anchors, and verify target visibility in both library modes.
- for(bool library:{false,true})for(int layout=0;layout<6561;++layout){ // 3^8: regular, SSL, fixed Demon
+ for(bool library:{false,true})for(int layout=0;layout<531441;++layout){ // 3^12: regular, SSL, fixed Demon
   int state=layout;std::array<bool,slotCount> narrow{},fixed{};
   for(int i=0;i<slotCount;++i){narrow[i]=state%3==1;fixed[i]=state%3==2;state/=3;}
   const auto g=pack(library,narrow,fixed);
