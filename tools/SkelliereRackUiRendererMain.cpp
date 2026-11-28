@@ -58,8 +58,11 @@ int main(int argc, char** argv) {
         auto save=[&](const juce::String& name){auto image=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);auto f=output.getChildFile(name);f.deleteFile();juce::FileOutputStream stream(f);juce::PNGImageFormat png;return image.isValid()&&stream.openedOk()&&png.writeImageToStream(image,stream);};
         juce::ComboBox* preset=nullptr;visit(editor,[&](juce::Component& c){if(auto* box=dynamic_cast<juce::ComboBox*>(&c))if(box->getProperties().contains("rackPresetMenu"))preset=box;});
         if(!preset||preset->getSelectedId()!=4||preset->getItemId(0)!=4||!save("fresh_empty.png"))return 1;
+        const int expectedOrder[]={4,1,2,5,6,3,7};
+        if(preset->getNumItems()!=7)return 1;
+        for(int i=0;i<7;++i)if(preset->getItemId(i)!=expectedOrder[i])return 1;
         preset->showPopup();
-        bool actualMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=7)actualMenu=true;});
+        bool actualMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=10&&c.getWidth()>=376)actualMenu=true;});
         if(!actualMenu||!save("main_preset_menu.png")){std::fprintf(stderr,"Actual preset popup missing\n");return 1;}
         preset->hidePopup();
         preset->setSelectedId(1,juce::sendNotificationSync);if(processor.matchingFactoryPreset()!=0)return 1;
@@ -73,6 +76,17 @@ int main(int argc, char** argv) {
         if(!rack||!tile||!rackUI)return 1;
         auto sync=[&]{for(auto& slot:rack->slots)slot->rebuild();rack->resized();for(int i=0;i<8;++i)rackUI->refreshLiveState();};sync();rackUI->revealSlot(1);
         auto& target=*rack->slots[1];juce::DragAndDropTarget::SourceDetails details("mod:"+juce::String(tile->type),tile,target.getLocalBounds().getCentre());
+        // Test the actual coffin lid on the real empty component, independently
+        // of any physical pointer motion in a headless runner.
+        const auto closed=target.createComponentSnapshot(target.getLocalBounds());
+        for(int i=0;i<8;++i)target.advanceEmptyLid(.035f,true,true);
+        const auto opened=target.createComponentSnapshot(target.getLocalBounds());
+        int lidPixels=0;for(int y=0;y<closed.getHeight();++y)for(int x=0;x<closed.getWidth();++x)lidPixels+=closed.getPixelAt(x,y)!=opened.getPixelAt(x,y);
+        if(lidPixels<100||target.advanceEmptyLid(.035f,true,true)||processor.slotType(1)!=skl::Empty||!save("empty_coffin_open.png"))return 1;
+        for(int i=0;i<8;++i)target.advanceEmptyLid(.035f,true,false);
+        const auto reclosed=target.createComponentSnapshot(target.getLocalBounds());
+        for(int y=0;y<closed.getHeight();++y)for(int x=0;x<closed.getWidth();++x)if(closed.getPixelAt(x,y)!=reclosed.getPixelAt(x,y))return 1;
+        std::puts("Empty coffin lid: open, settled, exact close and unchanged rack state passed");
         const auto baseline=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);
         if(!target.isInterestedInDragSource(details)||!tile->dragPreview().isValid())return 1;
         target.itemDragEnter(details);if(!save("library_drop_target.png"))return 1;

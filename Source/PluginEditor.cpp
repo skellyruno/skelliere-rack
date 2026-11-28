@@ -315,7 +315,7 @@ SlotComponent::SlotComponent(SkellierProcessor& p, int i) : proc(p), index(i) {
 }
 
 void SlotComponent::rebuild() {
-    const int nextType=proc.slotType(index);if(type!=nextType){dragOver=false;draggedModule=0;}type=nextType;
+    const int nextType=proc.slotType(index);if(type!=nextType){dragOver=false;draggedModule=0;emptyLid.reset();}type=nextType;
     cells.clear();tuneHover=-1;
     const bool filled = type != Empty;
     artButton.setVisible(filled&&editing&&type!=FastComp);advancedButton.setVisible(hasAdvancedEngine(type)||hasNativePanel(type));if(hasNativePanel(type))advancedButton.setButtonText(type==GlitchNative?"PATTERN":"ENGINE");modulePresetButton.setVisible(filled&&!proc.modulePresetNames(type).isEmpty());
@@ -534,14 +534,22 @@ void SlotComponent::resized() {
 }
 
 void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
-    paintHardwarePlate(g,b,Colour(0xff252729),true,9.f,3.4f);
-    auto inner=b.reduced(13.0f,18.0f);
-    g.setColour(Colour(0xff07080a).withAlpha(.42f));
-    g.fillRoundedRectangle(inner,4.0f);
-    g.setColour(Colour(0xff393d43).withAlpha(.52f));
-    g.drawRoundedRectangle(inner.reduced(.5f),4.0f,1.0f);
-    for(int i=0;i<4;++i)
-        paintScrew(g,i%2?b.getWidth()-9.0f:9.0f,i<2?9.0f:b.getHeight()-9.0f,4.0f,0.7f*(index+i));
+    // Cache the idle metal: the lid can move without regenerating texture.
+    if(!panelCache.isValid()||panelCache.getWidth()!=getWidth()||panelCache.getHeight()!=getHeight()){
+        panelCache=juce::Image(juce::Image::ARGB,getWidth(),getHeight(),true,juce::SoftwareImageType());
+        Graphics pg(panelCache);
+        paintHardwarePlate(pg,b,Colour(0xff413d36),false,9.f,3.4f);
+        auto recess=b.reduced(13.f,18.f);
+        pg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff282923),recess.getY(),Colour(0xff151813),recess.getBottom()));
+        pg.fillRoundedRectangle(recess,4.f);
+        pg.setColour(Colour(0xff080a08));pg.drawRoundedRectangle(recess,4.f,1.4f);
+        pg.setColour(Colour(0xff827563).withAlpha(.38f));pg.drawRoundedRectangle(recess.reduced(2.f),3.f,.75f);
+        for(int i=0;i<4;++i)paintScrew(pg,i%2?b.getWidth()-9.f:9.f,i<2?9.f:b.getHeight()-9.f,4.f,.7f*(index+i));
+        pg.setColour(Colour(0xff9f9582).withAlpha(.78f));pg.setFont(font(10.f,true).withExtraKerningFactor(.15f));
+        pg.drawText("BAY  "+slotLetter(index),b.withY(30).withHeight(16),juce::Justification::centred);
+    }
+    g.drawImageAt(panelCache,0,0);
+    auto inner=b.reduced(13.f,18.f);
     const float cx=b.getCentreX(),cy=b.getCentreY();
     const bool hot=dragOver||isMouseOver(true);
     if(dragOver&&draggedModule>0){
@@ -556,17 +564,48 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
         g.setFont(font(11.f,true));g.setColour(Colour(0xffc4e8bf));g.drawFittedText("RELEASE TO ADD  /  SLOT "+slotLetter(index),badge.reduced(5,2).toNearestInt(),juce::Justification::centred,1);
         return;
     }
-    // Discoverable insertion target, also in library-hidden mode.
-    const auto add=Rectangle<float>(cx-22.f,cy-22.f,44.f,44.f);
-    g.setColour(hot?Colour(0xff62503b):Colour(0xff30302d));g.fillRoundedRectangle(add,10.f);
-    g.setColour(hot?pal::amber:Colour(0xff887e6e));g.drawRoundedRectangle(add,10.f,.9f);
-    g.setColour(hot?pal::amber:Colour(0xffb7ad9c));
-    g.drawLine(cx-11.0f,cy,cx+11.0f,cy,1.5f);
-    g.drawLine(cx,cy-11.0f,cx,cy+11.0f,1.5f);
-    g.setFont(font(13.f,false).withExtraKerningFactor(.08f));
-    g.drawText(dragOver?"DROP MODULE HERE":"CLICK TO ADD EFFECT",
-               Rectangle<float>(10.0f,cy+23.0f,b.getWidth()-20.0f,18.0f),
-               juce::Justification::centred,false);
+    // Small blackened-brass coffin emblem, not a full decorative faceplate.
+    // The lid opens on hover to reveal the engraved skeleton; click anywhere
+    // in the empty slot still opens the existing add-effect menu.
+    const float amount=emptyLid.amount();
+    const float w=std::min(88.f,b.getWidth()*.47f),h=w*1.63f;
+    const float x=cx-w*.5f,y=cy-h*.57f;
+    auto coffin=[&](float left,float top,float width,float height){
+        juce::Path p;p.startNewSubPath(left+width*.27f,top);p.lineTo(left+width*.73f,top);p.lineTo(left+width,top+height*.25f);p.lineTo(left+width*.72f,top+height);p.lineTo(left+width*.28f,top+height);p.lineTo(left,top+height*.25f);p.closeSubPath();return p;
+    };
+    const auto body=coffin(x,y,w,h);
+    g.setColour(Colour(0xff070906).withAlpha(.8f));g.fillPath(body,juce::AffineTransform::translation(2,5));
+    g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff847662),y,Colour(0xff302b21),y+h));g.fillPath(body);
+    g.setColour(Colour(0xffb1a28b).withAlpha(.65f));g.strokePath(body,juce::PathStrokeType(.9f));
+    const auto cavity=coffin(x+4,y+5,w-8,h-10);
+    g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff080a08),y,Colour(0xff24251f),y+h));g.fillPath(cavity);
+    if(amount>.001f){
+        juce::Graphics::ScopedSaveState state(g);g.reduceClipRegion(cavity);
+        const float sy=y+h*.18f,unit=w/88.f;
+        const auto bone=Colour(0xffc5bba2).withAlpha(.8f*amount);
+        g.setColour(bone);g.fillEllipse(cx-10*unit,sy,20*unit,21*unit);g.fillRoundedRectangle(cx-6*unit,sy+15*unit,12*unit,10*unit,2*unit);
+        g.setColour(Colour(0xff11140e));for(float dx:{-4.8f,4.8f})g.fillEllipse(cx+(dx-2.8f)*unit,sy+8*unit,5.6f*unit,6*unit);g.fillEllipse(cx-1.6f*unit,sy+15*unit,3.2f*unit,3.5f*unit);
+        g.setColour(bone);const float neck=sy+27*unit;
+        g.drawLine(cx,neck,cx,neck+38*unit,2.4f*unit);
+        for(int j=0;j<5;++j){const float yy=neck+(4+j*4.8f)*unit,span=(11.f-j*.9f)*unit;for(float dir:{-1.f,1.f}){juce::Path rib;rib.startNewSubPath(cx,yy);rib.quadraticTo(cx+dir*span,yy-2*unit,cx+dir*span*.55f,yy+3*unit);g.strokePath(rib,juce::PathStrokeType(1.7f*unit,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));}}
+        for(float dir:{-1.f,1.f}){g.drawLine(cx+dir*4*unit,neck+3*unit,cx+dir*16*unit,neck+9*unit,2.2f*unit);g.drawLine(cx+dir*16*unit,neck+9*unit,cx+dir*18*unit,neck+23*unit,2.2f*unit);g.drawLine(cx+dir*18*unit,neck+23*unit,cx+dir*11*unit,neck+36*unit,2.f*unit);g.drawLine(cx+dir*4*unit,neck+38*unit,cx+dir*8*unit,neck+52*unit,2.8f*unit);g.drawLine(cx+dir*8*unit,neck+52*unit,cx+dir*7*unit,neck+68*unit,2.3f*unit);g.drawLine(cx+dir*7*unit,neck+68*unit,cx+dir*12*unit,neck+69*unit,2.f*unit);}
+        g.drawEllipse(cx-8*unit,neck+32*unit,16*unit,10*unit,2*unit);
+    }
+    // Project the hinged lid around its left edge. All geometry stays in the
+    // original footprint, so neither a neighbouring slot nor a drag is obscured.
+    const float lidW=w*(1.f-.89f*amount);const auto lid=coffin(x,y-amount*3.f,lidW,h);
+    juce::ColourGradient metal(Colour(0xff59564a),x,y,Colour(0xff242820),x+lidW,y+h,false);metal.addColour(.48,Colour(0xff393d32));
+    g.setGradientFill(metal);g.fillPath(lid);g.setColour(Colour(0xffa29680));g.strokePath(lid,juce::PathStrokeType(.85f));
+    if(amount<.9f){
+        const float mx=x+lidW*.5f,my=y+h*.47f;
+        g.setColour(Colour(0xff171a15).withAlpha(1.f-amount));g.fillEllipse(mx-11*(1-amount),my-11,22*(1-amount),22);
+        g.setColour(Colour(0xffd1c4ac).withAlpha(1.f-amount));g.drawLine(mx-6*(1-amount),my,mx+6*(1-amount),my,1.3f);g.drawLine(mx,my-6,mx,my+6,1.3f);
+    }
+    g.setColour(Colour(0xff9b8d72));for(float frac:{.37f,.70f})g.fillRoundedRectangle(x-2,y+h*frac,5,9,1.f);
+    g.setColour(hot?Colour(0xffddd0b5):Colour(0xffa89e89));g.setFont(font(11.f,true).withExtraKerningFactor(.10f));
+    g.drawText("ADD EFFECT",Rectangle<float>(10,y+h+14,b.getWidth()-20,17),juce::Justification::centred);
+    g.setColour(Colour(0xff8e8b7e));g.setFont(font(10.f));g.drawText("Click or drop",Rectangle<float>(10,y+h+33,b.getWidth()-20,14),juce::Justification::centred);
+
 }
 
 
@@ -578,7 +617,14 @@ juce::Rectangle<int> SlotComponent::artworkMotionBounds() const {
     const auto detail=originalLayout(type,getWidth(),editing).detail;
     return type==Tune?tuneOrbBounds(detail.toFloat()).toNearestInt():detail;
 }
+bool SlotComponent::advanceEmptyLid(float seconds,bool visible,bool open){
+    if(type!=Empty)return false;
+    if(!emptyLid.advance(seconds,visible,open&&!dragOver))return false;
+    if(visible&&!dragOver)repaint(getLocalBounds().withSizeKeepingCentre(std::min(170,getWidth()),std::min(240,getHeight())));
+    return true;
+}
 void SlotComponent::advanceArtworkMotion(float seconds,bool visible,bool enabled,float signal){
+    if(type==Empty){advanceEmptyLid(seconds,visible,isMouseOver(true));return;}
     const auto bounds=artworkMotionBounds();
     if(bounds.isEmpty()||!artworkMotion.advance(seconds,visible,enabled,signal))return;
     repaint(bounds.expanded(1));
@@ -1095,9 +1141,14 @@ RackUI::RackUI(SkellierProcessor& p)
     for (auto* b : {&prevPreset, &nextPreset, &snapA, &snapB, &snapCopy, &undoBtn, &redoBtn, &clearBtn, &bypassBtn}) addAndMakeVisible(*b);
     // Keep factory IDs stable while showing the empty default first.
     presetBox.getProperties().set("rackPresetMenu",true);
-    presetBox.addSectionHeading("RACK MEMORY  /  FACTORY");
+    presetBox.addSectionHeading("RACK MEMORY  /  INIT");
     presetBox.addItem(SkellierProcessor::factoryName(3),4);
-    for (int i = 0; i < SkellierProcessor::numFactory(); ++i) if(i!=3)presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
+    presetBox.addSectionHeading("VOCAL CHAINS");
+    for(int i:{0,1,4,5})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
+    presetBox.addSectionHeading("MIX BUS CHAINS");
+    for(int i:{2,6})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
+    // Additional factory entries remain reachable if the catalog grows.
+    for(int i=7;i<SkellierProcessor::numFactory();++i)presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
     presetBox.setTextWhenNothingSelected("Custom rack");
     presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
     presetBox.onChange = [this] {

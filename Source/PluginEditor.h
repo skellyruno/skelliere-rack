@@ -1,4 +1,5 @@
 #pragma once
+#include "EmptySlotMotion.h"
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 #include "Look.h"
@@ -81,6 +82,7 @@ public:
     void syncPowerVisual();
     void advanceArtworkMotion(float seconds,bool visible,bool enabled,float signal=0.f);
     juce::Rectangle<int> artworkMotionBounds() const;
+    bool advanceEmptyLid(float seconds,bool visible,bool open);
     // Shared by the live selector, session restore and real editor harness.
     void setArtworkChoice(int choice);
     void syncArtwork();
@@ -116,6 +118,7 @@ private:
     double lastMeterTime=0;
     float outputDb=-60.f;
     ArtworkMotion artworkMotion;
+    EmptySlotMotion emptyLid;
     skl::NativeValues shownNative{};int shownNativeModel=-2;bool shownNativeBlocked=false;
     std::vector<std::unique_ptr<KnobCell>> cells;
     std::vector<juce::Rectangle<int>> sectionRects;
