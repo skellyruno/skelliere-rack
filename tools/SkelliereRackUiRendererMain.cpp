@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
         if(preset->getNumItems()!=23)return 1;
         for(int i=0;i<23;++i)if(preset->getItemId(i)!=expectedOrder[i])return 1;
         preset->showPopup();
-        bool actualMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=10&&c.getWidth()>=376)actualMenu=true;});
+        bool actualMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=10&&c.getWidth()>=376){const auto popup=editor.getLocalArea(&c,c.getLocalBounds());const auto selector=editor.getLocalArea(preset,preset->getLocalBounds());actualMenu=popup.getY()>=selector.getBottom()-2&&popup.getY()<=selector.getBottom()+20&&editor.getLocalBounds().contains(popup);}});
         if(!actualMenu||!save("main_preset_menu.png")){std::fprintf(stderr,"Actual preset popup missing\n");return 1;}
         preset->hidePopup();
         preset->setSelectedId(1,juce::sendNotificationSync);if(processor.matchingFactoryPreset()!=0)return 1;

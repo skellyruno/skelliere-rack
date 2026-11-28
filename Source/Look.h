@@ -699,7 +699,7 @@ public:
     }
     void drawPopupMenuSectionHeaderWithOptions(Graphics& g,const juce::Rectangle<int>& area,const juce::String& name,const juce::PopupMenu::Options& options) override {
         if(!rackMenu(options)){juce::LookAndFeel_V4::drawPopupMenuSectionHeaderWithOptions(g,area,name,options);return;}
-        auto r=area.toFloat().reduced(8.f,2.f);g.setColour(Colour(0xffb39b71));g.drawHorizontalLine(int(r.getBottom()),r.getX(),r.getRight());g.setColour(Colour(0xffdbc59f));g.setFont(font(10.5f,true).withExtraKerningFactor(.10f));g.drawFittedText(name,r.reduced(6.f,0).toNearestInt(),juce::Justification::centredLeft,1);
+        auto r=area.toFloat().reduced(8.f,2.f);g.setColour(Colour(0xffb39b71));g.drawHorizontalLine(int(r.getBottom()),r.getX(),r.getRight());g.setColour(Colour(0xffdbc59f));g.setFont(font(10.5f,true).withExtraKerningFactor(.10f));const bool columnTitle=name=="LEAD VOCALS"||name=="ADLIB COMPANIONS"||name=="RACK MEMORY";g.drawFittedText(name,r.reduced(columnTitle?28.f:6.f,0).toNearestInt(),columnTitle?juce::Justification::centred:juce::Justification::centredLeft,1);
     }
 
     void fillTextEditorBackground(Graphics& g,int w,int h,juce::TextEditor&) override {
