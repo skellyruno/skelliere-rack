@@ -200,7 +200,7 @@ inline void processorRegression() {
     (void)p.takeJetPeak(0);
     fillJet();p.processBlock(jet,jetMidi);
     const float observed=p.takeJetPeak(0);
-    const float expected=meterType==skl::Flanger?std::max(jet.getMagnitude(0,0,63),jet.getMagnitude(1,0,63)):jet.getMagnitude(0,63);
+    const float expected=meterType==skl::Flanger?(std::max)(jet.getMagnitude(0,0,63),jet.getMagnitude(1,0,63)):jet.getMagnitude(0,63);
     require(observed>0.f&&std::abs(observed-expected)<.0001f,"Module peak differs from real post-effect output");
     require(p.takeJetPeak(0)==0.f,"Module meter did not consume peak");
     fillJet();p.processBlock(jet,jetMidi);set(p.onId(0),0);
