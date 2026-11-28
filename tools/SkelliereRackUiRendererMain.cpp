@@ -249,7 +249,11 @@ int main(int argc, char** argv) {
             for(int k=0;k<skl::info(processor.slotType(s)).numKnobs;++k)
                 processor.apvts.getParameter(SkellierProcessor::knobId(s,k))->setValueNotifyingHost(scene.id=="catalog_max"?1.f:0.f);
         juce::AudioBuffer<float> signal(2,512);juce::MidiBuffer midi;
-        for(int b=0;b<64;++b){for(int c=0;c<2;++c)for(int n=0;n<512;++n)signal.setSample(c,n,.65f*std::sin(float((b*512+n)*.057595865)));processor.processBlock(signal,midi);}
+        const bool liveSpectrum=[&]{for(int i=0;i<skl::kNumSlots;++i)if(processor.slotType(i)==skl::DeEsserUnified)return true;return false;}();
+        const bool liveStereo=[&]{for(int i=0;i<skl::kNumSlots;++i)if(processor.slotType(i)==skl::StereoUnified)return true;return false;}();
+        for(int b=0;b<64;++b){for(int c=0;c<2;++c)for(int n=0;n<512;++n){const float t=float(b*512+n);float v=.65f*std::sin(t*.057595865f);if(liveSpectrum)v=.28f*std::sin(t*.057595865f)+.14f*(.55f+.45f*std::sin(t*.0005f))*std::sin(t*.85f)+.07f*std::sin(t*1.17f);if(liveStereo)v=.36f*std::sin(t*.057595865f)+.24f*std::sin(t*.093f+c*1.3f);signal.setSample(c,n,v);}processor.processBlock(signal,midi);
+            if(liveSpectrum&&b%4==3)visit(editor,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))ui->refreshLiveState();});
+        }
         // Use the production timer update so I/O and GR are measured rather than painted as fake data.
         visit(editor,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c)){ui->clearNotice();ui->refreshLiveState();}});
     };
@@ -305,7 +309,7 @@ int main(int argc, char** argv) {
     if(changed<1000||unstable!=0||first.getPixelAt(3,3)!=before.getPixelAt(3,3)){std::fprintf(stderr,"Tape motion regression: %d changed, %d unstable\n",changed,unstable);return 1;}
     std::printf("Tape motion: %d changed pixels, pause and offscreen freeze passed\n",changed);
     // Real native frames from every animated module; exact pause equality.
-    const int animated[]={skl::Air,skl::SkellAirFX,skl::Chorus,skl::Reverb,skl::Sat,skl::SoftClip,skl::Eq,skl::Tremolo,skl::Phaser,skl::Stereo,skl::Transient,skl::Slap,skl::DeEss,skl::SkellDeEsserFX,skl::SkellDemon,skl::Tune,skl::Doubler,skl::Exciter};
+    const int animated[]={skl::Air,skl::SkellAirFX,skl::Chorus,skl::Reverb,skl::Sat,skl::SoftClip,skl::Eq,skl::Tremolo,skl::Phaser,skl::Stereo,skl::Transient,skl::Slap,skl::DeEss,skl::SkellDeEsserFX,skl::SkellDemon,skl::Tune,skl::Doubler,skl::Exciter,skl::Flanger,skl::ClipUnified,skl::RoomUnified,skl::DriveUnified};
     for(int type:animated){
         processor.clearRack();processor.addModule(type,0);
         skl::ui::SlotComponent* target=nullptr;

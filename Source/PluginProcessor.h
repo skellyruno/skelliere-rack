@@ -1,5 +1,6 @@
 #pragma once
 #include "OutputPeakGuard.h"
+#include "IdentitySignal.h"
 #include <JuceHeader.h>
 #include "RackModuleFactory.h"
 #include <mutex>
@@ -55,6 +56,9 @@ public:
     bool slotOn(int) const;
     float gainReduction(int) const;
     float takeJetPeak(int slot) noexcept { return jetPeak[static_cast<size_t>(slot)].exchange(0.0f,std::memory_order_relaxed); }
+    void addIdentityViewer() noexcept {identityViewers.fetch_add(1,std::memory_order_relaxed);}
+    void removeIdentityViewer() noexcept {identityViewers.fetch_sub(1,std::memory_order_relaxed);}
+    bool readIdentitySignal(int slot,int type,uint32_t after,skl::ui::IdentitySignalFrame& out) const noexcept {return slot>=0&&slot<skl::kNumSlots&&identitySignals[size_t(slot)].read(out,type,slotRevision(slot),after);}
     float takeInputPeak() { return inPeak.exchange(0); }
     float takeOutputPeak() { return outPeak.exchange(0); }
     std::atomic<int> soloSlot{-1};
@@ -117,6 +121,8 @@ private:
         SkellierProcessor& owner;
     } latencyUpdater{*this};
     std::array<std::atomic<uint32_t>,skl::kNumSlots> slotRevisions{};
+    std::array<skl::ui::IdentitySignalCapture,skl::kNumSlots> identitySignals;
+    std::atomic<unsigned> identityViewers{0};
     std::atomic<float>* typeRaw[skl::kNumSlots]={};
     std::atomic<float>* extraRaw[skl::kNumSlots]={};
     std::atomic<float>* onRaw[skl::kNumSlots]={};

@@ -72,3 +72,16 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Capture full effect identity catalog
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build -Recurse -File -Filter SkelliereRackUIRenderer.exe | Select-Object -First 1
+          & $exe.FullName --output (Join-Path (Get-Location) 'effect-catalog') --consolidated
+          if ($LASTEXITCODE -ne 0) { throw "Effect catalog failed: $LASTEXITCODE" }
+          foreach ($group in 1..8) { if (-not (Test-Path "effect-catalog/identity_$group.png")) { throw "Missing catalog group $group" } }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Skelliere-Effect-Identity-Catalog
+          path: effect-catalog/*
+          if-no-files-found: error
+          retention-days: 14

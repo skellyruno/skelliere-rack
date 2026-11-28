@@ -195,12 +195,13 @@ inline void processorRegression() {
     p.soloSlot.store(-1);set("in",0);set("out",0);set("bypass",0);set(p.onId(0),1);
     juce::AudioBuffer<float> jet(2,63);juce::MidiBuffer jetMidi;
     auto fillJet=[&]{for(int c=0;c<2;++c)for(int n=0;n<63;++n)
-        jet.setSample(c,n,.15f*std::sin(float(n)*.17f));};
+        jet.setSample(c,n,(meterType==skl::Flanger&&c==1?.29f:.15f)*std::sin(float(n)*.17f));};
     for(int block=0;block<64;++block){fillJet();p.processBlock(jet,jetMidi);}
     (void)p.takeJetPeak(0);
     fillJet();p.processBlock(jet,jetMidi);
     const float observed=p.takeJetPeak(0);
-    require(observed>0.f&&std::abs(observed-jet.getMagnitude(0,63))<.0001f,"Module peak differs from real post-effect output");
+    const float expected=meterType==skl::Flanger?std::max(jet.getMagnitude(0,0,63),jet.getMagnitude(1,0,63)):jet.getMagnitude(0,63);
+    require(observed>0.f&&std::abs(observed-expected)<.0001f,"Module peak differs from real post-effect output");
     require(p.takeJetPeak(0)==0.f,"Module meter did not consume peak");
     fillJet();p.processBlock(jet,jetMidi);set(p.onId(0),0);
     fillJet();p.processBlock(jet,jetMidi);
@@ -242,4 +243,15 @@ inline void processorRegression() {
     require(other.artworkChoices[0]==1,"Artwork leaked between instances");
     juce::MemoryBlock state; p.getStateInformation(state); p.artworkChoices[0]=0;
     p.setStateInformation(state.getData(),(int)state.getSize()); require(p.artworkChoices[0]==3,"Artwork state lost");
+#if !SKELLIERE_NATIVE_IMPORTS
+    // Identical processing with display telemetry enabled and disabled.
+    p.releaseResources();
+    {SkellierProcessor a,b;for(auto* q:{&a,&b}){q->prepareToPlay(48000,7);require(q->addModule(skl::DeEsserUnified,0)&&q->addModule(skl::StereoUnified,1)&&q->addModule(skl::LevelUnified,2),"Identity telemetry rack");}
+    b.addIdentityViewer();juce::AudioBuffer<float> x(2,63),y(2,63);juce::MidiBuffer midi;
+    for(int block=0;block<100;++block){for(int c=0;c<2;++c)for(int n=0;n<63;++n)x.setSample(c,n,(c==0?.17f:-.29f)*std::sin(float(block*63+n)*.81f));y.makeCopyOf(x);a.processBlock(x,midi);b.processBlock(y,midi);for(int c=0;c<2;++c)for(int n=0;n<63;++n)require(x.getSample(c,n)==y.getSample(c,n),"Telemetry changed audio");}
+    skl::ui::IdentitySignalFrame frame;require(b.readIdentitySignal(0,skl::DeEsserUnified,0,frame),"Missing real pre-effect spectrum frame");require(b.readIdentitySignal(1,skl::StereoUnified,0,frame),"Missing real post-effect stereo frame");require(!a.readIdentitySignal(0,skl::DeEsserUnified,0,frame),"Closed editor collected signal");require(b.takeJetPeak(2)>0.f,"Missing level meter signal");
+    b.removeIdentityViewer();b.processBlock(y,midi);require(!b.readIdentitySignal(1,skl::StereoUnified,0,frame),"Closed editor retained signal");a.releaseResources();b.releaseResources();}
+    std::puts("Identity telemetry: bit-exact viewer parity, real frames and closed-editor clearing passed");
+#endif
+
 }

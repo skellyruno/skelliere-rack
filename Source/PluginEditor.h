@@ -84,6 +84,7 @@ public:
     void setEditMode(bool enabled);
     void setMeter(float gainReductionDb);
     void setOutputPeak(float peak);
+    void pollIdentitySignal(bool visible,bool enabled,double now);
     void syncSolo();
     void syncPowerVisual();
     void advanceArtworkMotion(float seconds,bool visible,bool enabled,float signal=0.f);
@@ -137,6 +138,9 @@ private:
     double lastMeterTime=0;
     float outputDb=-60.f;
     ArtworkMotion artworkMotion;
+    IdentitySignalDisplay identityDisplay;
+    double lastIdentityFrame=0.;
+    uint32_t lastIdentitySequence=0;
     EmptySlotMotion emptyLid;
     skl::NativeValues shownNative{};int shownNativeModel=-2;bool shownNativeBlocked=false;
     std::vector<std::unique_ptr<KnobCell>> cells;
@@ -248,7 +252,7 @@ public:
     void resized() override;
     std::function<void(float)> onScale;
     // Same live update used by the timer; lets the real-editor test capture measured I/O.
-    void refreshLiveState(){timerCallback();}
+    void refreshLiveState(){const juce::ScopedValueSetter<bool> capture(captureIdentitySignal,true);timerCallback();}
     void clearNotice(){lcd.clearNotice();}
     void clearDragFeedback();
     void syncScaleButtons(float);
@@ -268,6 +272,7 @@ private:
     void handleAsyncUpdate() override;
     void timerCallback() override;
     double lastArtworkTick=0.0;
+    bool captureIdentitySignal=false;
     void say(const juce::String&);
     void rebuildStripButtons();
     void showMoreStrips();

@@ -155,6 +155,7 @@ skl::ModuleBase* SkellierProcessor::moduleFor(int slot, int type, int tuneSlot) 
 }
 
 void SkellierProcessor::clearMeterTelemetry() noexcept {
+    for(auto& capture:identitySignals)capture.reset();
     for(int s=0;s<kNumSlots;++s){meterType[size_t(s)].store(Empty,std::memory_order_release);rackReduction[size_t(s)].store(0,std::memory_order_relaxed);for(auto& b:bandReduction[size_t(s)])b.store(0,std::memory_order_relaxed);jetPeak[size_t(s)].store(0,std::memory_order_relaxed);exciterPeak[size_t(s)].store(0,std::memory_order_relaxed);}
 }
 void SkellierProcessor::releasePreparedStorage(){
@@ -264,7 +265,7 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     // Advance the untouched input's shadow delay for *both* modes. JUCE's reported
     // latency remains the same when the user toggles Bypass All, avoiding a dry
     // timing jump relative to other tracks when a Tune module is present.
-    const auto stereoPeak=[&](){float peak=0;for(int c=0;c<ch;++c)peak=std::max(peak,buffer.getMagnitude(c,total));return peak;};
+    const auto stereoPeak=[&](){return buffer.getMagnitude(0,total);};
     const float rawPeak = stereoPeak();
     bypassDelay.process(buffer, latency, bypass);
     if (bypass) {
@@ -291,6 +292,7 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     bpm=std::clamp(std::isfinite(bpm)?bpm:120.,30.,300.);
     const int solo = soloSlot.load();
     float measuredJet[kNumSlots]{},measuredExciter[kNumSlots]{};
+    const bool identityOpen=identityViewers.load(std::memory_order_relaxed)>0;
 
     for (int start = 0; start < total; start += maxBlock) {
         const int len = juce::jmin(maxBlock, total - start);
@@ -298,6 +300,8 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
         for (int s = 0; s < kNumSlots; ++s) {
             const int type = types[s];
             if (type != lastType[s]) {
+                identitySignals[s].reset();
+                if(type==LevelUnified||lastType[s]==LevelUnified)jetPeak[size_t(s)].store(0.f,std::memory_order_relaxed);
 #if SKELLIERE_NATIVE_IMPORTS
                 if(lastType[s]==DelayNative){static_cast<NativeDelayRack*>(mods[s][DelayNative].get())->leaveSlot();nativeModel[size_t(s)].store(-1,std::memory_order_relaxed);}
                 if(type!=GlitchNative)glitchTrigger[size_t(s)].store(false,std::memory_order_relaxed);
@@ -342,7 +346,11 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
                 }
             }
 #endif
+            if(identityOpen&&active&&type==DeEsserUnified)identitySignals[s].feed(chunk.getReadPointer(0),ch==2?chunk.getReadPointer(1):nullptr,len,float(sampleRate_),type,slotRevision(s));
             m->process(chunk,k,active);
+            if(identityOpen&&active&&type==StereoUnified)identitySignals[s].feed(chunk.getReadPointer(0),ch==2?chunk.getReadPointer(1):nullptr,len,float(sampleRate_),type,slotRevision(s));
+            else if(!identityOpen||!active||type!=DeEsserUnified)identitySignals[s].reset();
+            if(identityOpen&&active&&type==LevelUnified)measuredJet[s]=std::max(measuredJet[s],chunk.getMagnitude(0,len));
             if(type==Exciter){const float peak=static_cast<AdvancedRackModule*>(m)->takeResidualPeak();if(active)measuredExciter[s]=std::max(measuredExciter[s],peak);}
 #if SKELLIERE_NATIVE_IMPORTS
             if(type==DelayNative)nativeModel[size_t(s)].store(static_cast<NativeDelayRack*>(m)->renderedModel(),std::memory_order_relaxed);
@@ -363,7 +371,7 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
         auto& residual=exciterPeak[size_t(s)];
         if(types[s]!=Exciter||onRaw[s]->load()<=.5f||advancedRaw[s][advMode]->load()<.5f||(solo>=0&&solo!=s))residual.store(0,std::memory_order_relaxed);
         else {auto old=residual.load(std::memory_order_relaxed);for(int attempt=0;attempt<2&&measuredExciter[s]>old;++attempt)if(residual.compare_exchange_strong(old,measuredExciter[s],std::memory_order_relaxed))break;}
-        if(!hasOutputPeak(types[s]) || onRaw[s]->load()<=.5f || (solo>=0&&solo!=s))
+        if((!hasOutputPeak(types[s]) && !(identityOpen&&types[s]==LevelUnified)) || onRaw[s]->load()<=.5f || (solo>=0&&solo!=s))
             jetPeak[static_cast<size_t>(s)].store(0,std::memory_order_relaxed);
         else {
             auto& peak=jetPeak[static_cast<size_t>(s)];
