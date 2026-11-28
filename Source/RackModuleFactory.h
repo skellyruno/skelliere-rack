@@ -128,8 +128,10 @@ class UnavailableNativeModule final:public ModuleBase {
 public:void prepare(double,int,int) override{} void reset() override{} void process(juce::AudioBuffer<float>&,const float*,bool) override{}
 };
 inline std::unique_ptr<ModuleBase> makeRackModule(int type) {
-#if SKELLIERE_NATIVE_IMPORTS
+#if SKELLIERE_NATIVE_IMPORTS || SKELLIERE_SHARED_FLANG
     if(type==FlangNative)return std::make_unique<NativeFlangRack>();
+#endif
+#if SKELLIERE_NATIVE_IMPORTS
     if(type==DelayNative)return std::make_unique<NativeDelayRack>();
     if(type==GlitchNative)return std::make_unique<NativeGlitchRack>();
 #else

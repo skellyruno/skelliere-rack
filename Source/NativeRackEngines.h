@@ -1,11 +1,18 @@
 #pragma once
 #include "Dsp.h"
 #include "NativeControlSpec.h"
-#if SKELLIERE_NATIVE_IMPORTS
+#if SKELLIERE_SHARED_FLANG
+#include "SharedFlang/FlangDSP.h"
+#include "SharedFlang/NativeChorus/core/ChorusFx.h"
+#include "SharedFlang/NativeFlangus/SkellFlangusAdapter.h"
+#include "SharedFlang/ClassicChorusSettings.h"
+#elif SKELLIERE_NATIVE_IMPORTS
 #include <FlangDSP.h>
 #include <NativeChorus/core/ChorusFx.h>
 #include <NativeFlangus/SkellFlangusAdapter.h>
 #include <ClassicChorusSettings.h>
+#endif
+#if SKELLIERE_NATIVE_IMPORTS
 #include <native/Delay.h>
 #include <dsp/TempoClock.h>
 #include <dsp/SliceCapture.h>
@@ -16,6 +23,8 @@
 #include "NativeDelayModels.h"
 #include "DelayRenderTransition.h"
 #include "../research/NativeGlitchPattern.h"
+#endif
+#if SKELLIERE_SHARED_FLANG || SKELLIERE_NATIVE_IMPORTS
 namespace skl {
 inline float importedControl(int t,int i,const float* k) noexcept {
     return std::isfinite(k[i])?std::clamp(k[i],0.f,1.f):defaultNorm(t,i);
@@ -72,6 +81,10 @@ private:
     std::array<float,2> last{},held{};skellflang::classicchorus::State chorusState{};
     skelly::fruitychorusfx::Engine chorus;skell::private_research::FlangusAdapter flangus;skellflang::EngineBank bank;skellflang::ControlSmoother smoother;
 };
+}
+#endif
+#if SKELLIERE_NATIVE_IMPORTS
+namespace skl {
 // Original Classic engine and its raw controls. Timing changes retain the
 // upstream non-live behaviour (clear on time change); no hidden substitution.
 inline SKELLdelay::Delay2State skellayRackState(const float* p) noexcept {

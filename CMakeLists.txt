@@ -74,6 +74,17 @@ if(SKELLIERE_BUILD_UI_RENDERER)
 endif()
 
 
+# Flang is mandatory in every product build, independent of private Delay/Glitch.
+target_sources(SkellierRack PRIVATE
+  Source/SharedFlang/NativeChorus/ChorusFx.cpp
+  Source/SharedFlang/NativeFlangus/FlangusRT.cpp)
+foreach(_tu Source/PluginProcessor.cpp Source/PluginEditor.cpp tools/SkelliereRackUiRendererMain.cpp)
+  set_property(SOURCE ${_tu} APPEND PROPERTY COMPILE_DEFINITIONS SKELLIERE_SHARED_FLANG=1)
+endforeach()
+if(MSVC)
+  set_source_files_properties(Source/SharedFlang/NativeChorus/ChorusFx.cpp PROPERTIES COMPILE_OPTIONS "/fp:strict")
+endif()
+
 set(SKELLIERE_NATIVE_SOURCE_ROOT "" CACHE PATH "Owner-source directory containing flang, delay and glitch trees")
 if(SKELLIERE_NATIVE_IMPORTS)
   set(_native "${SKELLIERE_NATIVE_SOURCE_ROOT}")
@@ -175,7 +186,7 @@ if(SKELLIERE_NATIVE_IMPORTS)
     configure_file("${_native}/glitch/dsp/Crossfader.h" "${_capture_dir}/Crossfader.h" COPYONLY)
     list(PREPEND _glitch_includes "${CMAKE_CURRENT_BINARY_DIR}/owner-slot-glitch")
   endif()
-  target_sources(SkellierRack PRIVATE "${_native}/flang/NativeChorus/ChorusFx.cpp" "${_native}/flang/NativeFlangus/Flangus.cpp" "${_delay_native}/Delay.cpp" "${_delay_native}/SkellayEngine.cpp" "${_delay_native}/FruityDelayBank.cpp")
+  target_sources(SkellierRack PRIVATE "${_delay_native}/Delay.cpp" "${_delay_native}/SkellayEngine.cpp" "${_delay_native}/FruityDelayBank.cpp")
   # Limit the feature define to rack translation units so the pinned JUCE
   # objects are reused and the renderer sees exactly the same catalog.
   foreach(_tu Source/PluginProcessor.cpp Source/PluginEditor.cpp tools/SkelliereRackUiRendererMain.cpp)

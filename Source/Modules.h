@@ -6,6 +6,9 @@
 #ifndef SKELLIERE_NATIVE_IMPORTS
 #define SKELLIERE_NATIVE_IMPORTS 0
 #endif
+#ifndef SKELLIERE_SHARED_FLANG
+#define SKELLIERE_SHARED_FLANG 0
+#endif
 namespace skl {
 constexpr int kNumSlots = 8, kMaxKnobs = 6;
 enum ModuleType : int {
@@ -139,7 +142,7 @@ inline const ModuleInfo& info(int type) {
         {"Stereo Stage","Width, bass centering and balance","Mid/side width, mono-bass filter, stereo balance, output and live correlation.",CatUtility,4,{{"Width",0,2,false,1,Unit::Pct,0,nullptr},{"Mono Bass",20,300,true,100,Unit::Hz,0,nullptr},{"Output",-12,12,false,0,Unit::Db,0,nullptr},{"Balance",-1,1,false,0,Unit::Pan,0,nullptr}},1,{{"Controls",0,4}},true}
 ,
         {"Level","Gain, pan and automatic vocal riding","Manual gain and stereo pan plus optional bounded automatic vocal leveling; quiet passages are not boosted.",CatUtility,6,{{"Gain",-24,24,false,0,Unit::Db,0,nullptr},{"Pan",-1,1,false,0,Unit::Pan,0,nullptr},{"Target",-36,-12,false,-24,Unit::Db,0,nullptr},{"Range",0,18,false,9,Unit::Db,0,nullptr},{"Speed",50,1000,true,200,Unit::Ms,0,nullptr},{"Mode",0,1,false,0,Unit::Steps,2,"Manual,Rider"}},2,{{"Trim",0,2},{"Rider",2,4}},true},
-        {"Flang","Four original standalone modulation modes","Native Classic Chorus, Flanger, Flangus and Dimension. Owner-source build only.",CatSpace,6,{{"Mode",0,3,false,0,Unit::Steps,4,"Chorus,Flanger,Flangus,Dimension"},{"Depth",0,1,false,.45f,Unit::Pct,0,nullptr},{"Rate",0,1,false,.5f,Unit::Pct,0,nullptr},{"Delay",0,1,false,.5f,Unit::Pct,0,nullptr},{"Width",0,1,false,.5f,Unit::Pct,0,nullptr},{"Mix",0,1,false,.35f,Unit::Pct,0,nullptr}},1,{{"Controls",0,6}},false},
+        {"Flang","Four original standalone modulation modes","Native Skell Flang: Classic Chorus, Flanger, Flangus and Dimension.",CatSpace,6,{{"Mode",0,3,false,0,Unit::Steps,4,"Chorus,Flanger,Flangus,Dimension"},{"Depth",0,1,false,.45f,Unit::Pct,0,nullptr},{"Rate",0,1,false,.5f,Unit::Pct,0,nullptr},{"Delay",0,1,false,.5f,Unit::Pct,0,nullptr},{"Width",0,1,false,.5f,Unit::Pct,0,nullptr},{"Mix",0,1,false,.35f,Unit::Pct,0,nullptr}},1,{{"Controls",0,6}},false},
         {"Delay","Native Skellay Classic","Original tempo-synced Classic engine, filtered feedback and stereo offset.",CatSpace,6,{{"Time",1,768,false,144,Unit::Scalar,0,nullptr},{"Feedback",0,1,false,.35f,Unit::Pct,0,nullptr},{"Tone",0,1,false,.8f,Unit::Pct,0,nullptr},{"Offset",-1,1,false,0,Unit::Pan,0,nullptr},{"Mode",0,2,false,0,Unit::Steps,3,"Normal,Swap,Ping Pong"},{"Mix",0,1,false,.25f,Unit::Pct,0,nullptr}},1,{{"Controls",0,6}},false},
         {"Glitch","Original gate and reverse engines","Native Glitch clock, gate sequence, capture and pitched reverse. Compact automatic full-band mode.",CatSpace,6,{{"Mode",0,2,false,2,Unit::Steps,3,"Reverse,Gate,Both"},{"Division",0,5,false,2,Unit::Steps,6,"1/16,1/8T,1/8,1/4,1/2,Bar"},{"Depth",0,1,false,.8f,Unit::Pct,0,nullptr},{"Smooth",0,1,false,.2f,Unit::Pct,0,nullptr},{"Pitch",-12,12,false,0,Unit::Scalar,0,nullptr},{"Mix",0,1,false,.65f,Unit::Pct,0,nullptr}},1,{{"Controls",0,6}},false}
     };
@@ -153,7 +156,7 @@ inline const char* displayName(int type) noexcept {
 }
 // Retired effects remain addressable by old states, automation and factory presets.
 inline constexpr bool importedType(int t) noexcept {return t>=FlangNative&&t<=GlitchNative;}
-inline constexpr bool importedAvailable(int t) noexcept {return !importedType(t)||SKELLIERE_NATIVE_IMPORTS;}
+inline constexpr bool importedAvailable(int t) noexcept {return !importedType(t)||SKELLIERE_NATIVE_IMPORTS||(t==FlangNative&&SKELLIERE_SHARED_FLANG);}
 inline constexpr bool catalogVisible(int t) noexcept {
     if(!importedAvailable(t))return false;
     return t>Empty && t<kNumRackTypes && t!=Eq && t!=Comp && t!=DeEss && t!=Air && t!=Tilt && t!=Gate && t!=Bell && t!=Slap && t!=SkellAirFX && t!=SkellDeEsserFX && t!=SmartGate && t!=Delay && t!=Reverb && t!=Sat && t!=SoftClip && t!=Stereo && t!=Trim && t!=VoxRider;
