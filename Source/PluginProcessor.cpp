@@ -135,7 +135,12 @@ float SkellierProcessor::takeExciterResidualPeak(int slot) noexcept {
     return peak;
 }
 
-void SkellierProcessor::parameterChanged(const juce::String&, float) { latencyUpdater.triggerAsyncUpdate(); }
+void SkellierProcessor::parameterChanged(const juce::String& id, float) {
+    // Only type/extra parameters register this listener. No string allocation,
+    // locking or audio processing in this identity notification.
+    const int s=int(id[1])-'0';if(s>=0&&s<kNumSlots)slotRevisions[size_t(s)].fetch_add(1,std::memory_order_release);
+    latencyUpdater.triggerAsyncUpdate();
+}
 
 bool SkellierProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
     const auto in = l.getMainInputChannelSet();
@@ -414,6 +419,7 @@ SkellierProcessor::SlotValues SkellierProcessor::readSlot(int s) const {
 }
 
 void SkellierProcessor::writeSlot(int s, const SlotValues& v) {
+    slotRevisions[size_t(s)].fetch_add(1,std::memory_order_release);
     // Switch the slot off while it is rewritten so the audio thread never runs a module with half-updated knobs.
     setParam(onId(s), 0.0f);
     for (int k = 0; k < kMaxKnobs; ++k) setParam(knobId(s, k), v.k[k]);
@@ -652,6 +658,7 @@ void SkellierProcessor::setStateInformation(const void* data, int size) {
     if (auto xml = getXmlFromBinary(data, size))
         if (xml->hasTagName(apvts.state.getType())) {
             auto state = juce::ValueTree::fromXml(*xml);
+            for(auto& revision:slotRevisions)revision.fetch_add(1,std::memory_order_release);
             // APVTS retains missing parameter values on replacement. Explicitly
             // insert zero for old sessions, even over a previously extended rack.
             for (int s = 0; s < kNumSlots; ++s) {
@@ -692,6 +699,7 @@ void SkellierProcessor::setStateInformation(const void* data, int size) {
                 juce::ValueTree parameter("PARAM");parameter.setProperty("id","output_guard",nullptr);parameter.setProperty("value",0.f,nullptr);state.appendChild(parameter,nullptr);
             }
             apvts.replaceState(state);
+            for(auto& revision:slotRevisions)revision.fetch_add(1,std::memory_order_release);
         }
     latencyUpdater.triggerAsyncUpdate();
 }

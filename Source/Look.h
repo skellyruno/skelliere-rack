@@ -699,13 +699,14 @@ public:
             g.setColour(Colour(0xff978d79).withAlpha(hover?.85f:.46f));g.drawRoundedRectangle(r,3.f,.7f);
             if(b.hasKeyboardFocus(false)){g.setColour(pal::amber);g.drawRoundedRectangle(r.reduced(.5f),2.5f,.8f);}return;
         }
-        const bool on = b.getToggleState();
+        const bool enabled=b.isEnabled(),on=b.getToggleState()&&enabled;
         Colour top=on?Colour(0xffe0c39a):Colour(0xff35312c),bot=on?Colour(0xffb08f65):Colour(0xff1c1916);
         if(b.getProperties().contains("quiet")) {top=on?Colour(0xff494238):Colour(0xff282522);bot=Colour(0xff191714);}
         if (down) std::swap(top, bot);
-        if (hover && !down) { top = top.brighter(0.12f); bot = bot.brighter(0.08f); }
+        if (hover && !down && enabled) { top = top.brighter(0.12f); bot = bot.brighter(0.08f); }
+        if(!enabled){top=top.darker(.25f);bot=bot.darker(.18f);}
         paintRaisedKey(g,r,top.interpolatedWith(bot,.35f),on,down);
-        g.setColour(on?Colour(0xffe9cba0):Colour(0xff928573).withAlpha(.55f));g.drawRoundedRectangle(r,5.f,.7f);
+        g.setColour(on?Colour(0xffe9cba0):Colour(0xff928573).withAlpha(enabled?.55f:.26f));g.drawRoundedRectangle(r,5.f,.7f);
         if(b.hasKeyboardFocus(false)){g.setColour(pal::amber);g.drawRoundedRectangle(r.reduced(.5f),4.5f,1.f);}
         if (on && b.getClickingTogglesState() && !b.getProperties().contains("plain")) {   // lit LED on latching buttons
             const float cx = r.getX() + 9.0f, cy = r.getCentreY();

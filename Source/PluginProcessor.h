@@ -49,6 +49,9 @@ public:
     float advancedGraphTop() const noexcept {return graphTop.load(std::memory_order_relaxed); }
     std::array<std::atomic<int>,skl::kNumSlots> bandSolo{{-1,-1,-1,-1,-1,-1,-1,-1}};
     int slotType(int) const;
+    // Non-persistent identity stamp for delayed UI actions. Ordinary knob
+    // automation does not invalidate a menu; replacing a slot does.
+    uint32_t slotRevision(int s) const noexcept { return s>=0&&s<skl::kNumSlots?slotRevisions[size_t(s)].load(std::memory_order_acquire):0; }
     bool slotOn(int) const;
     float gainReduction(int) const;
     float takeJetPeak(int slot) noexcept { return jetPeak[static_cast<size_t>(slot)].exchange(0.0f,std::memory_order_relaxed); }
@@ -113,6 +116,7 @@ private:
         void handleAsyncUpdate() override { owner.updateLatency(); }
         SkellierProcessor& owner;
     } latencyUpdater{*this};
+    std::array<std::atomic<uint32_t>,skl::kNumSlots> slotRevisions{};
     std::atomic<float>* typeRaw[skl::kNumSlots]={};
     std::atomic<float>* extraRaw[skl::kNumSlots]={};
     std::atomic<float>* onRaw[skl::kNumSlots]={};

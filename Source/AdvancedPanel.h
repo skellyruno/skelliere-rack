@@ -7,17 +7,17 @@ namespace skl::ui {
 // not a simulated audio spectrum or a fabricated transfer curve.
 class AdvancedPanel final:public juce::Component,private juce::Timer {
 public:
-    AdvancedPanel(SkellierProcessor& owner,int slot,int effect):p(owner),s(slot),type(effect){
+    AdvancedPanel(SkellierProcessor& owner,int slot,int effect):p(owner),s(slot),type(effect),revision(owner.slotRevision(slot)){
         setName("Advanced "+juce::String(info(type).name));setSize(680,type==Multiband?536:type==Doubler?342:type==Exciter?330:376);
         addAndMakeVisible(mode);mode.setButtonText("Advanced engine");mode.setColour(juce::ToggleButton::textColourId,juce::Colour(0xffe7d9bc));
         modeAttachment=std::make_unique<juce::ButtonParameterAttachment>(*parameter(advMode),mode);
-        if(type==Multiband||type==Doubler){addAndMakeVisible(selector);for(int j=0;j<(type==Multiband?8:2);++j)selector.addItem(type==Doubler?"Voice "+juce::String(j+1):j<6?"Band "+juce::String(j+1):"Floating "+juce::String(j-5),j+1);selector.setSelectedId(1,juce::dontSendNotification);selector.onChange=[this]{selected=selector.getSelectedId()-1;bind();repaint();};}
-        if(type==Multiband){addAndMakeVisible(solo);solo.setButtonText("Audition band");solo.setClickingTogglesState(true);solo.onClick=[this]{if(!enabled())solo.setToggleState(false,juce::dontSendNotification);p.bandSolo[size_t(s)].store(solo.getToggleState()?selected:-1);repaint();};}
-        mode.onStateChange=[this]{if(!enabled()){p.bandSolo[size_t(s)].store(-1);solo.setToggleState(false,juce::dontSendNotification);}repaint();};
+        if(type==Multiband||type==Doubler){addAndMakeVisible(selector);for(int j=0;j<(type==Multiband?8:2);++j)selector.addItem(type==Doubler?"Voice "+juce::String(j+1):j<6?"Band "+juce::String(j+1):"Floating "+juce::String(j-5),j+1);selector.setSelectedId(1,juce::dontSendNotification);selector.onChange=[this]{if(!valid()||selector.getSelectedId()<=0)return;selected=selector.getSelectedId()-1;bind();repaint();};}
+        if(type==Multiband){addAndMakeVisible(solo);solo.setButtonText("Audition band");solo.setClickingTogglesState(true);solo.onClick=[this]{if(!valid())return;if(!enabled())solo.setToggleState(false,juce::dontSendNotification);p.bandSolo[size_t(s)].store(solo.getToggleState()?selected:-1);repaint();};}
+        mode.onStateChange=[this]{if(!valid())return;if(!enabled()){p.bandSolo[size_t(s)].store(-1);solo.setToggleState(false,juce::dontSendNotification);}repaint();};
         for(int j=0;j<9;++j){auto& label=labels[j];label.setColour(juce::Label::textColourId,juce::Colour(0xffc9c1af));label.setFont(font(12.f,true));addChildComponent(label);auto& a=sliders[j];a.setSliderStyle(juce::Slider::LinearHorizontal);a.setTextBoxStyle(juce::Slider::TextBoxRight,false,85,24);a.setColour(juce::Slider::trackColourId,juce::Colour(0xffbb9b66));a.setColour(juce::Slider::thumbColourId,juce::Colour(0xffe6d0a6));a.setColour(juce::Slider::textBoxTextColourId,juce::Colour(0xffe7d9bc));a.setColour(juce::Slider::textBoxOutlineColourId,juce::Colour(0xff49443a));addChildComponent(a);}
         bind();startTimerHz(25);
     }
-    ~AdvancedPanel() override {stopTimer();endDrag();p.bandSolo[size_t(s)].store(-1);}
+    ~AdvancedPanel() override {stopTimer();endDrag();if(valid())p.bandSolo[size_t(s)].store(-1);}
     void resized() override {
         mode.setBounds(20,43,200,26);selector.setBounds(22,type==Multiband?296:86,170,27);solo.setBounds(204,296,145,27);
         const int top=type==Multiband?337:type==Doubler?132:250;
@@ -32,7 +32,7 @@ public:
     }
     void advanceLiveMeter(){if(type==Exciter){const float next=p.takeExciterResidualPeak(s);residualDisplay=enabled()?std::max(next,residualDisplay*.85f):0;}}
     void mouseDown(const juce::MouseEvent& e) override {
-        if(type!=Multiband||!graph().contains(e.position))return;
+        if(!valid()||type!=Multiband||!graph().contains(e.position))return;
         const auto hz=crossovers();float best=12;drag=-1;
         for(int j=0;j<5;++j){const float d=std::abs(e.position.x-xOf(hz[j]));if(d<best){best=d;drag=advCross+j;}}
         for(int j=0;j<2;++j){const float x=xOf(std::min(p.advancedGraphTop(),value(floatingControl(j,0)))),d=std::abs(e.position.x-x);if(d<13&&std::abs(e.position.y-(graph().getY()+25+j*18))<11){drag=floatingControl(j,0);select(j+6);break;}}
@@ -68,7 +68,7 @@ private:
         g.setFont(font(10.f));if(!res){g.setColour(ink.withAlpha(.65f));g.drawText("-90",track.getX(),track.getBottom()+1,32,12,juce::Justification::centredLeft);g.drawText("-45",track.getCentreX()-16,track.getBottom()+1,32,12,juce::Justification::centred);g.drawText("0",track.getRight()-32,track.getBottom()+1,32,12,juce::Justification::centredRight);g.setColour(ink);}g.drawText(res?"0 - 12 dB / MEASURED":"PEAK dBFS  /  MEASURED",read.withY(read.getBottom()-27).withHeight(18),juce::Justification::centred);
     }
     void bindTone(){for(int j=0;j<9;++j){const bool show=j<info(type).numKnobs;labels[j].setVisible(show);sliders[j].setVisible(show);if(!show)continue;auto k=info(type).knobs[j];labels[j].setText(k.label,juce::dontSendNotification);sliders[j].setRange(0,1,0);attachments[j]=std::make_unique<juce::SliderParameterAttachment>(*macroParameter(j),sliders[j]);sliders[j].textFromValueFunction=[k](double v){return knobText(k,float(v));};sliders[j].valueFromTextFunction=[k](const juce::String& text){auto t=text.trim().toLowerCase();float v=t.getFloatValue();if(k.unit==Unit::Hz&&t.contains("khz"))v*=1000;if(k.unit==Unit::Pct)v*=.01f;return toNorm(k,v);};sliders[j].updateText();}}
-    bool valid() const{return p.slotType(s)==type;}
+    bool valid() const{return p.slotType(s)==type&&p.slotRevision(s)==revision;}
     bool enabled() const{return valid()&&parameter(advMode)->getValue()>.5f;}
     juce::RangedAudioParameter* parameter(int i) const{return p.apvts.getParameter(SkellierProcessor::advancedId(s,i));}
     float value(int i) const{return advancedReal(i,parameter(i)->getValue());}
@@ -79,7 +79,7 @@ private:
     void bind(){for(auto& a:attachments)a.reset();if(type==Resonance||type==Exciter){bindTone();return;}int n=0;if(type==Multiband){for(int j=0;j<7;++j)bound[n++]=bandControl(selected,j);if(selected>=6){bound[n++]=floatingControl(selected-6,0);bound[n++]=floatingControl(selected-6,1);}else{if(selected>0)bound[n++]=advCross+selected-1;if(selected<5)bound[n++]=advCross+selected;}}else if(type==Doubler)for(int j=0;j<4;++j)bound[n++]=voiceControl(selected,j);boundCount=n;for(int j=0;j<9;++j){labels[j].setVisible(j<n);sliders[j].setVisible(j<n);sliders[j].constrain={};if(j>=n)continue;const auto k=advancedSpec(bound[j]);if(k.unit==Unit::Hz)sliders[j].constrain=[this,id=bound[j]](double v){return double(constrainFrequency(id,float(v)));};labels[j].setText(bound[j]>=advCross&&bound[j]<advBand?(bound[j]==advCross+selected?"High split":"Low split"):k.label,juce::dontSendNotification);attachments[j]=std::make_unique<juce::SliderParameterAttachment>(*parameter(bound[j]),sliders[j]);sliders[j].textFromValueFunction=[k,type=type,id=bound[j]](double v){return type==Doubler&&(id-advVoice)%4==1?juce::String(toReal(k,float(v)),1)+" ct":knobText(k,float(v));};sliders[j].valueFromTextFunction=[k](const juce::String& text){auto t=text.trim().toLowerCase();float v=t.getFloatValue();if(k.unit==Unit::Hz&&t.contains("khz"))v*=1000;if(k.unit==Unit::Pct)v*=.01f;if(k.unit==Unit::Pan){if(t.startsWith("l"))v=-t.substring(1).getFloatValue()*.01f;else if(t.startsWith("r"))v=t.substring(1).getFloatValue()*.01f;else if(t=="center")v=0;}if(k.unit==Unit::Steps){if(t=="on")v=1;else if(t=="off")v=0;}return toNorm(k,v);};sliders[j].setRange(0,1,k.steps>1?1:0);sliders[j].updateText();}
         if(type==Multiband&&solo.getToggleState())p.bandSolo[size_t(s)].store(enabled()?selected:-1);}
     void endDrag(){if(drag>=0){parameter(drag)->endChangeGesture();drag=-1;}}
-    void timerCallback() override {if(!valid()){setEnabled(false);p.bandSolo[size_t(s)].store(-1);}else if(type==Multiband){if(!enabled()){p.bandSolo[size_t(s)].store(-1);solo.setToggleState(false,juce::dontSendNotification);}repaint(graph().toNearestInt());repaint(357,296,301,27);}else if(type==Resonance||type==Exciter){advanceLiveMeter();repaint(22,82,636,151);}}
+    void timerCallback() override {if(!valid()){endDrag();setEnabled(false);for(auto& a:attachments)a.reset();modeAttachment.reset();stopTimer();if(auto* box=findParentComponentOfClass<juce::CallOutBox>())box->dismiss();}else if(type==Multiband){if(!enabled()){p.bandSolo[size_t(s)].store(-1);solo.setToggleState(false,juce::dontSendNotification);}repaint(graph().toNearestInt());repaint(357,296,301,27);}else if(type==Resonance||type==Exciter){advanceLiveMeter();repaint(22,82,636,151);}}
     void paintGraph(juce::Graphics& g){auto r=graph();g.setColour(juce::Colour(0xff0a0e0d));g.fillRoundedRectangle(r,5);g.setColour(juce::Colour(0xff514a3e));g.drawRoundedRectangle(r,5,1);auto hz=crossovers();float left=r.getX();const float baseline=r.getY()+65;const float bottom=r.getBottom()-25,gridBottom=bottom-18;
         // Band fills are the actual detector gain-reduction values. A fixed
         // reference scale avoids misleading normalization to the loudest band.
@@ -90,6 +90,6 @@ private:
         for(int j=0;j<2;++j){float x=xOf(std::min(p.advancedGraphTop(),value(floatingControl(j,0))));const bool on=value(bandControl(j+6,6))>.5f;const float gr=enabled()?p.advancedBandReduction(s,j+6):0;g.setColour(on?juce::Colour(0xff6aaf95):juce::Colour(0xff5b625e));g.drawVerticalLine(int(x),r.getY()+14,gridBottom);g.fillEllipse(x-8,r.getY()+17+j*18,16,16);if(j+6==selected){g.setColour(juce::Colour(0xffb8e1ce));g.drawEllipse(x-10,r.getY()+15+j*18,20,20,1.f);}g.setColour(juce::Colour(0xffe4dbc6));g.setFont(font(10.f,true));g.drawText(juce::String(j+1),juce::Rectangle<float>(x-8,r.getY()+17+j*18,16,16),juce::Justification::centred);if(on){const float y=baseline+(gridBottom-baseline)*std::clamp(gr,0.f,24.f)/24.f;g.setColour(juce::Colour(0xff9cdcc0));g.fillEllipse(x-3,y-3,6,6);g.setColour(juce::Colour(0xff10231c));g.drawEllipse(x-3,y-3,6,6,1.f);}}
     }
     float residualDisplay=0;
-    SkellierProcessor& p;int s,type,selected=0,drag=-1,boundCount=0;juce::ToggleButton mode;juce::ComboBox selector;juce::TextButton solo;std::unique_ptr<juce::ButtonParameterAttachment>modeAttachment;std::array<FrequencySlider,9> sliders;std::array<juce::Label,9>labels;std::array<int,9>bound{};std::array<std::unique_ptr<juce::SliderParameterAttachment>,9>attachments;
+    SkellierProcessor& p;int s,type,selected=0,drag=-1,boundCount=0;uint32_t revision;juce::ToggleButton mode;juce::ComboBox selector;juce::TextButton solo;std::unique_ptr<juce::ButtonParameterAttachment>modeAttachment;std::array<FrequencySlider,9> sliders;std::array<juce::Label,9>labels;std::array<int,9>bound{};std::array<std::unique_ptr<juce::SliderParameterAttachment>,9>attachments;
 };
 }

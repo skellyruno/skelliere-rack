@@ -95,8 +95,16 @@ public:
     bool artworkLayoutIsValid() const;
     bool exerciseSpriteBindings();
     void paint(juce::Graphics&) override;
+    void paintOverChildren(juce::Graphics&) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
+    bool keyPressed(const juce::KeyPress&) override;
+    void focusGained(FocusChangeType) override { repaint(); }
+    void focusLost(FocusChangeType) override { repaint(); }
+    void clearDragFeedback();
+    void syncTransientState();
+    juce::String rackDragDescription() const;
+    bool acceptsDrop(const SourceDetails&,bool copy) const;
     void showSlotMenu(juce::Point<int> anchor={-1,-1});
     void showModulePresetMenu();
     void mouseMove(const juce::MouseEvent&) override;
@@ -119,7 +127,12 @@ private:
     int index, type = 0, tuneHover=-1, draggedModule=0;
     bool selectTuneKey(juce::Point<float>,bool commit);
     bool showTuneMenu(juce::Point<float>);
+    enum class DropAction { none, add, move, swap, copy };
+    DropAction dropAction=DropAction::none;
     bool dragOver = false, dragging = false, shownPower=true, editing=false;
+    uint32_t observedRevision=0, calloutRevision=0;
+    juce::Component::SafePointer<juce::CallOutBox> activeCallout;
+    bool actionStillValid(int expected,uint32_t revision) const noexcept {return proc.slotType(index)==expected&&proc.slotRevision(index)==revision;}
     float needle = 0.0f, shownNeedle = -1.0f;
     double lastMeterTime=0;
     float outputDb=-60.f;
@@ -155,8 +168,11 @@ public:
     int type;
     bool selected = false;
     void paint(juce::Graphics&) override;
-    void mouseDown(const juce::MouseEvent& e) override { if (!e.mods.isPopupMenu()&&onSelect) onSelect(type); }
-    void mouseDoubleClick(const juce::MouseEvent& e) override { if(!e.mods.isPopupMenu())activate(); }
+    void mouseDown(const juce::MouseEvent& e) override { if (e.mods.isLeftButtonDown()&&!e.mods.isPopupMenu()){grabKeyboardFocus();if(onSelect)onSelect(type);} }
+    bool keyPressed(const juce::KeyPress& key) override {if(key==juce::KeyPress::returnKey){activate();return true;}return false;}
+    void focusGained(FocusChangeType) override {repaint();}
+    void focusLost(FocusChangeType) override {repaint();}
+    void mouseDoubleClick(const juce::MouseEvent& e) override { if(e.mods.isLeftButtonDown()&&!e.mods.isPopupMenu())activate(); }
     void mouseEnter(const juce::MouseEvent&) override {repaint();}
     void mouseExit(const juce::MouseEvent&) override {repaint();}
     void activate(){if(onAdd)onAdd(type);}
@@ -234,6 +250,8 @@ public:
     // Same live update used by the timer; lets the real-editor test capture measured I/O.
     void refreshLiveState(){timerCallback();}
     void clearNotice(){lcd.clearNotice();}
+    void clearDragFeedback();
+    void syncScaleButtons(float);
     void setEditMode(bool enabled);
     void setLibraryVisible(bool visible);
     bool isLibraryVisible() const noexcept { return libraryVisible; }
@@ -252,6 +270,10 @@ private:
     double lastArtworkTick=0.0;
     void say(const juce::String&);
     void rebuildStripButtons();
+    void showMoreStrips();
+    void closeStripDrawer();
+    void saveNamedStrip(const juce::String&);
+    void refreshPresetDisplay();
     SkellierProcessor& proc;
     int shownSolo=-1,presetRefreshTicks=0;
     float inShown = -90.0f, outShown = -90.0f;
@@ -261,15 +283,29 @@ private:
     juce::TextButton stripsToggle{"STRIPS"}, editToggle{"EDIT"}, libraryToggle{"HIDE LIBRARY"};
     bool editing=false, libraryVisible=true;
     struct StripDrawer final : juce::Component {
-        void paint(juce::Graphics& g) override {g.fillAll(Colour(0xff25221e));g.setColour(pal::amber.withAlpha(.6f));g.drawRect(getLocalBounds(),1);}
+        void paint(juce::Graphics& g) override {
+            if(getWidth()<=0||getHeight()<=0)return;
+            if(!shell.isValid()||shell.getWidth()!=getWidth()*2||shell.getHeight()!=getHeight()*2){
+                shell=juce::Image(juce::Image::ARGB,getWidth()*2,getHeight()*2,true);
+                juce::Graphics cached(shell);cached.addTransform(juce::AffineTransform::scale(2.f));
+                auto r=getLocalBounds().toFloat();paintHardwarePlate(cached,r.reduced(1.f),Colour(0xff3b342b),true,5.f,3.f);
+                paintRecessedWindow(cached,r.reduced(5.f),3.f);
+                paintScrew(cached,8.f,r.getCentreY(),3.f,.9f);paintScrew(cached,r.getRight()-8.f,r.getCentreY(),3.f,1.4f);
+            }
+            g.drawImage(shell,getLocalBounds().toFloat());
+        }
+        juce::Image shell;
     } stripDrawer;
-    juce::ComboBox presetBox;
+    struct RackMemoryBox final:juce::ComboBox {
+        std::function<void()> beforeShow;
+        void showPopup() override {if(!isPopupActive()&&beforeShow)beforeShow();juce::ComboBox::showPopup();}
+    } presetBox;
     std::unique_ptr<juce::ButtonParameterAttachment> bypassAtt;
     LcdDisplay lcd;
     LevelMeter meters;
     KnobCell inKnob, outKnob;
     juce::Label stripsLabel;
-    juce::TextButton defaultStrip{"DEFAULT"}, saveStripBtn{"SAVE STRIP"};
+    juce::TextButton defaultStrip{"DEFAULT"}, saveStripBtn{"SAVE STRIP"},moreStrips{"MORE"};
     juce::TextEditor stripName;
     juce::OwnedArray<StripButton> stripButtons;
     LibraryPanel library;
@@ -286,6 +322,7 @@ public:
     ~SkellierEditor() override;
     void paint(juce::Graphics& g) override { g.fillAll(skl::ui::pal::chassis); }
     void resized() override {}
+    void dragOperationEnded(const juce::DragAndDropTarget::SourceDetails&) override;
 private:
     void applyScale(float z);
     skl::ui::SkellierLook look;

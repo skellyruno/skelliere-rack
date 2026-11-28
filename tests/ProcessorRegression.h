@@ -1,6 +1,7 @@
 #pragma once
 #include "../Source/PluginProcessor.h"
 #include <stdexcept>
+#include <cstdio>
 inline void processorRegression() {
     auto require=[](bool ok,const char* message) { if(!ok) throw std::runtime_error(message); };
     SkellierProcessor p;
@@ -25,6 +26,20 @@ inline void processorRegression() {
     for(int s=0;s<skl::kNumSlots;++s)for(int i=0;i<skl::kNativeControlCount;++i)ordered(p.nativeId(s,i));
     ordered("output_guard");
     auto set=[&](const juce::String& id,float real) { auto* parameter=p.apvts.getParameter(id); require(parameter!=nullptr,"Parameter missing"); parameter->setValueNotifyingHost(parameter->convertTo0to1(real)); };
+    // Delayed UI actions use a non-persistent identity revision, not just
+    // the module type. Ordinary parameter automation must not invalidate it.
+    p.clearRack();require(p.addModule(skl::Eq,0),"Slot identity fixture");
+    auto revision=p.slotRevision(0),otherRevision=p.slotRevision(1);
+    set(p.knobId(0,0),.42f);require(p.slotRevision(0)==revision,"Knob automation invalidated UI identity");
+    p.removeSlot(0);require(p.addModule(skl::Eq,0),"Same-type replacement");
+    require(p.slotRevision(0)!=revision&&p.slotRevision(1)==otherRevision,"Same-type replacement did not invalidate only its slot");
+    revision=p.slotRevision(0);require(p.resetSlotControls(0,skl::Eq),"Same-type rewrite");
+    require(p.slotRevision(0)!=revision,"Same-type rewrite not stamped");
+    juce::MemoryBlock identityState;p.getStateInformation(identityState);revision=p.slotRevision(0);otherRevision=p.slotRevision(1);
+    p.setStateInformation(identityState.getData(),int(identityState.getSize()));
+    require(p.slotType(0)==skl::Eq&&p.slotRevision(0)!=revision&&p.slotRevision(1)!=otherRevision,"Same-type host recall left stale UI action valid");
+    revision=p.slotRevision(0);set(p.typeId(0),skl::Empty);require(p.slotRevision(0)!=revision,"Host type automation not stamped");
+    std::puts("Slot identity: replacement, host recall and automation stamps passed");
     // Optional sample-peak protection must be off for old sessions, and
     // never affect latency-aligned Bypass All.
     p.clearRack();set("in",0);set("out",0);set("output_guard",1);juce::AudioBuffer<float> guardAudio(2,257);juce::MidiBuffer guardMidi;

@@ -113,6 +113,40 @@ int main(int argc, char** argv) {
         for(int s=0;s<7;++s)if(!processor.addModule(skl::Eq,s))return 1;sync();tile->activate();if(processor.slotType(7)!=tile->type||!rackUI->slotIsFullyVisible(7))return 1;
         tile->activate();for(int s=0;s<7;++s)if(processor.slotType(s)!=skl::Eq)return 1;
         std::puts("Library double-click insertion, full rack rejection, no-result search, internal context menus and notice timeout passed");
+        // Capture an occupied-slot swap, and reject stale or malformed sources.
+        processor.clearRack();if(!processor.addModule(skl::Eq,0)||!processor.addModule(skl::Comp,1))return 1;sync();rackUI->revealSlot(0);rackUI->revealSlot(1);rackUI->clearNotice();
+        auto& source=*rack->slots[0];auto& dest=*rack->slots[1];auto& vacant=*rack->slots[2];
+        juce::DragAndDropTarget::SourceDetails move(source.rackDragDescription(),&source,dest.getLocalBounds().getCentre());
+        if(!dest.acceptsDrop(move,false)||dest.acceptsDrop(move,true)||!vacant.acceptsDrop(move,true)||source.acceptsDrop(move,false))return 1;
+        dest.itemDragEnter(move);if(!save("rack_drag_swap.png"))return 1;
+        editor.dragOperationEnded(move);dest.itemDropped(move);sync();if(processor.slotType(0)!=skl::Comp||processor.slotType(1)!=skl::Eq)return 1;
+        processor.undo();sync();if(dest.acceptsDrop(move,false))return 1;
+        juce::DragAndDropTarget::SourceDetails stale(source.rackDragDescription(),&source,{});
+        processor.removeSlot(0);if(!processor.addModule(skl::Eq,0))return 1;sync();if(vacant.acceptsDrop(stale,false))return 1;
+        juce::DragAndDropTarget::SourceDetails malformed("mod:"+juce::String(tile->type)+"junk",tile,{});if(vacant.acceptsDrop(malformed,false))return 1;
+        processor.clearRack();sync();if(!tile->keyPressed(juce::KeyPress(juce::KeyPress::returnKey))||processor.slotType(0)!=tile->type)return 1;
+        // Search hiding must reject a stale tile drag, even if the type is valid.
+        search->setText("zz-no-matching-effect-zz",false);search->onTextChange();if(vacant.acceptsDrop(details,false))return 1;search->clear();search->onTextChange();rackUI->setLibraryVisible(false);if(vacant.acceptsDrop(details,false))return 1;rackUI->setLibraryVisible(true);
+        // Actual saved strips use unique fixture names and are removed even on failure.
+        struct StripFixtures {SkellierProcessor& p;juce::StringArray names;~StripFixtures(){for(const auto& n:names)p.deleteStrip(n);}} fixtures{processor,{}};
+        const auto fixturePrefix="QA-"+juce::Uuid().toString().substring(0,8)+"-";
+        for(int i=0;i<8;++i){const auto name=fixturePrefix+juce::String(i+1).paddedLeft('0',2);if(!processor.saveStrip(name))return 1;fixtures.names.add(name);}
+        rackUI->setEditMode(true);auto* toggle=dynamic_cast<juce::TextButton*>(rackUI->findChildWithID("rack.strips.toggle"));
+        if(!toggle||!toggle->onClick)return 1;toggle->setToggleState(true,juce::dontSendNotification);toggle->onClick();
+        juce::TextButton* more=nullptr;visit(editor,[&](juce::Component& c){if(c.getComponentID()=="rack.strips.more")more=dynamic_cast<juce::TextButton*>(&c);});
+        if(!more||!more->isVisible()||!more->onClick)return 1;more->onClick();bool overflow=false;
+        visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=10)overflow=true;});
+        if(!overflow||!save("dream_strips_overflow.png"))return 1;juce::PopupMenu::dismissAllActiveMenus();
+        auto* stripName=dynamic_cast<juce::TextEditor*>(rackUI->findChildWithID("rack.strips.name"));auto* saveStrip=dynamic_cast<juce::TextButton*>(rackUI->findChildWithID("rack.strips.save"));
+        // Drawer controls are nested. Locate by component id if direct lookup misses.
+        visit(editor,[&](juce::Component& c){if(c.getComponentID()=="rack.strips.name")stripName=dynamic_cast<juce::TextEditor*>(&c);if(c.getComponentID()=="rack.strips.save")saveStrip=dynamic_cast<juce::TextButton*>(&c);});
+        if(!stripName||!saveStrip||!saveStrip->onClick)return 1;
+        const auto fixtureFile=processor.stripsFolder().getChildFile(fixtures.names[0]+".xml");const auto saved=fixtureFile.loadFileAsString();
+        processor.clearRack();stripName->setText(fixtures.names[0],false);saveStrip->onClick();bool confirm=false;
+        visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=3)confirm=true;});
+        if(!confirm||saved.isEmpty()||fixtureFile.loadFileAsString()!=saved||!save("dream_strip_replace.png"))return 1;
+        juce::PopupMenu::dismissAllActiveMenus();rackUI->setEditMode(false);
+        std::puts("Slot revision, malformed/hidden drag rejection, swap, Alt-copy target safety, keyboard add and Dream Strips overflow passed");
         processor.clearRack();if(!processor.addModule(skl::EchoUnified,1)||!processor.applyModulePreset(1,skl::EchoUnified,0))return 1;
         sync();rackUI->revealSlot(1);rackUI->clearNotice();auto& effect=*rack->slots[1];
         if(!effect.artworkLayoutIsValid())return 1;
@@ -121,6 +155,18 @@ int main(int argc, char** argv) {
         if(!effectMenu||!save("effect_preset_menu.png")){std::fprintf(stderr,"Compact effect preset popup missing\n");return 1;}
         juce::PopupMenu::dismissAllActiveMenus();
         std::puts("Compact effect preset popup and slim header layout passed");
+        // Verify both real menus after resizing the host's editor transform.
+        // No mockups: check the popup component exists and remains inside the editor.
+        for(float scale:{.8f,1.25f}){
+            if(!rackUI->onScale)return 1;rackUI->onScale(scale);
+            preset->showPopup();bool menuFits=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible())menuFits|=editor.getLocalBounds().contains(editor.getLocalArea(&c,c.getLocalBounds()));});
+            if(!menuFits||!save(scale<1?"main_preset_menu_80.png":"main_preset_menu_125.png")){std::fprintf(stderr,"Scaled rack popup outside editor at %.2f\n",scale);return 1;}
+            preset->hidePopup();effect.showModulePresetMenu();menuFits=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible())menuFits|=editor.getLocalBounds().contains(editor.getLocalArea(&c,c.getLocalBounds()));});
+            if(!menuFits||!save(scale<1?"effect_preset_menu_80.png":"effect_preset_menu_125.png")){std::fprintf(stderr,"Scaled effect popup outside editor at %.2f\n",scale);return 1;}
+            juce::PopupMenu::dismissAllActiveMenus();
+        }
+        rackUI->onScale(1.f);std::puts("Main and compact effect popups fit at 80 and 125 percent");
+
 
     }
     skellcore::ui::headless::Options options;

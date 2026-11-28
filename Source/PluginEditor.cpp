@@ -295,11 +295,18 @@ void StripButton::mouseDown(const juce::MouseEvent& e) {
 
 // =================================================================== SlotComponent
 SlotComponent::SlotComponent(SkellierProcessor& p, int i) : proc(p), index(i) {
+    setWantsKeyboardFocus(true);setMouseClickGrabsKeyboardFocus(false);
     addAndMakeVisible(powerBtn);
     addChildComponent(modulePresetButton);modulePresetButton.setTooltip("Apply a starting-point preset to this effect only");modulePresetButton.getProperties().set("plain",true);modulePresetButton.getProperties().set("quiet",true);
     modulePresetButton.onClick=[this]{showModulePresetMenu();};
     addAndMakeVisible(artButton);addChildComponent(advancedButton);advancedButton.setTooltip("Open advanced DSP engine and controls");advancedButton.getProperties().set("plain",true);
-    advancedButton.onClick=[this]{if(!hasAdvancedEngine(type)&&!hasNativePanel(type))return;auto* parent=findParentComponentOfClass<juce::AudioProcessorEditor>();if(!parent)return;std::unique_ptr<juce::Component> panel;if(hasNativePanel(type))panel=std::make_unique<NativePanel>(proc,index,type);else panel=std::make_unique<AdvancedPanel>(proc,index,type);juce::CallOutBox::launchAsynchronously(std::move(panel),parent->getLocalArea(this,advancedButton.getBounds()),parent);};
+    advancedButton.onClick=[this]{
+        if(proc.slotType(index)!=type||(!hasAdvancedEngine(type)&&!hasNativePanel(type)))return;
+        if(activeCallout!=nullptr){activeCallout->dismiss();activeCallout=nullptr;return;}
+        auto* parent=findParentComponentOfClass<juce::AudioProcessorEditor>();if(!parent)return;
+        std::unique_ptr<juce::Component> panel;if(hasNativePanel(type))panel=std::make_unique<NativePanel>(proc,index,type);else panel=std::make_unique<AdvancedPanel>(proc,index,type);
+        calloutRevision=proc.slotRevision(index);activeCallout=&juce::CallOutBox::launchAsynchronously(std::move(panel),parent->getLocalArea(this,advancedButton.getBounds()),parent);
+    };
     artButton.setTooltip("Cycle original Skell metal finishes");
     artButton.onClick=[this]{setArtworkChoice((proc.artworkChoices[static_cast<size_t>(index)].load()+1)%4);};
     powerAtt = std::make_unique<juce::ButtonParameterAttachment>(*proc.apvts.getParameter(SkellierProcessor::onId(i)), powerBtn);
@@ -318,7 +325,9 @@ SlotComponent::SlotComponent(SkellierProcessor& p, int i) : proc(p), index(i) {
 }
 
 void SlotComponent::rebuild() {
-    const int nextType=proc.slotType(index);if(type!=nextType){dragOver=false;draggedModule=0;emptyLid.reset();}type=nextType;
+    syncTransientState();
+    const int nextType=proc.slotType(index);if(type!=nextType){clearDragFeedback();emptyLid.reset();}type=nextType;
+    setTitle("Bay "+slotLetter(index)+(type==Empty?juce::String(" / Empty. Enter to add effect"):" / "+juce::String(displayName(type))));
     cells.clear();tuneHover=-1;
     const bool filled = type != Empty;
     artButton.setVisible(filled&&editing&&type!=FastComp);advancedButton.setVisible(hasAdvancedEngine(type)||hasNativePanel(type));if(hasNativePanel(type))advancedButton.setButtonText(type==GlitchNative?"PATTERN":"ENGINE");modulePresetButton.setVisible(filled&&!proc.modulePresetNames(type).isEmpty());
@@ -562,17 +571,18 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
     g.setColour(Colour(0xffb6a994));g.drawText("BAY  "+slotLetter(index),engraving,juce::Justification::centred);
     auto inner=b.reduced(13.f,18.f);
     const float cx=b.getCentreX(),cy=b.getCentreY();
-    const bool hot=dragOver||isMouseOver(true);
+    const bool hot=dragOver||isMouseOver(true)||hasKeyboardFocus(false);
     if(dragOver&&draggedModule>0){
-        g.setColour(Colour(0xffa9d9ac).withAlpha(.09f));g.fillRoundedRectangle(inner,5.f);
-        g.setColour(Colour(0xffa9d9ac).withAlpha(.85f));g.drawRoundedRectangle(inner.reduced(2),5.f,1.5f);
+        const auto accent=dropAction==DropAction::add?Colour(0xffa9d9ac):Colour(0xffd6b687);
+        g.setColour(accent.withAlpha(.09f));g.fillRoundedRectangle(inner,5.f);
+        g.setColour(accent.withAlpha(.85f));g.drawRoundedRectangle(inner.reduced(2),5.f,1.5f);
         // The drop state replaces the idle add affordance, rather than
         // painting both on top of each other.
         auto preview=Rectangle<float>(cx-48,cy-77,96,80);if(identityMeter(draggedModule)||identityArt(draggedModule))paintIdentityMini(g,preview,draggedModule);else paintOriginalMini(g,preview,draggedModule);
-        g.setColour(Colour(0xffc4e8bf));g.setFont(font(17.f,true));g.drawFittedText(displayName(draggedModule),Rectangle<float>(12,cy+15,b.getWidth()-24,24).toNearestInt(),juce::Justification::centred,1);
+        g.setColour(accent.brighter(.1f));g.setFont(font(15.f,true));g.drawFittedText(displayName(draggedModule),Rectangle<float>(12,cy+15,b.getWidth()-24,24).toNearestInt(),juce::Justification::centred,1);
         const auto badge=Rectangle<float>(cx-std::min(85.f,b.getWidth()*.4f),cy+48,std::min(170.f,b.getWidth()*.8f),26.f);
-        g.setColour(Colour(0xff16291d));g.fillRoundedRectangle(badge,4.f);g.setColour(Colour(0xff83b789));g.drawRoundedRectangle(badge,4.f,.8f);
-        g.setFont(font(11.f,true));g.setColour(Colour(0xffc4e8bf));g.drawFittedText("RELEASE TO ADD  /  SLOT "+slotLetter(index),badge.reduced(5,2).toNearestInt(),juce::Justification::centred,1);
+        g.setColour(accent.darker(.86f));g.fillRoundedRectangle(badge,4.f);g.setColour(accent.withAlpha(.8f));g.drawRoundedRectangle(badge,4.f,.8f);
+        g.setFont(font(11.f,true));g.setColour(accent.brighter(.16f));g.drawFittedText(juce::String(dropAction==DropAction::move?"MOVE TO ":dropAction==DropAction::copy?"COPY TO ":"RELEASE TO ADD  /  ")+"BAY "+slotLetter(index),badge.reduced(5,2).toNearestInt(),juce::Justification::centred,1);
         return;
     }
     // A compact sculpted hardware insert, with the existing Skell figure
@@ -775,7 +785,14 @@ void SlotComponent::paintFaceplate(Graphics& g,Rectangle<float>) {paintNativeFac
 void SlotComponent::paint(Graphics& g) {
     auto b = getLocalBounds().toFloat();
     if (type == Empty) paintEmpty(g, b); else paintFaceplate(g, b);
-    if (dragOver) { g.setColour(draggedModule>0?Colour(0xffa9d9ac):pal::amber); g.drawRect(b.reduced(2.0f), 2.0f); }
+}
+void SlotComponent::paintOverChildren(Graphics& g){
+    const auto b=getLocalBounds().toFloat();
+    if (dragOver) {
+        const auto ink=dropAction==DropAction::add?Colour(0xffa9d9ac):pal::amber;
+        g.setColour(ink);g.drawRoundedRectangle(b.reduced(2.0f),4.f,1.8f);
+        if(dropAction==DropAction::swap){auto badge=b.withSizeKeepingCentre(168.f,30.f).withY(81.f);paintHardwarePlate(g,badge,Colour(0xff45382c),true,4.f,2.f);paintRecessedWindow(g,badge.reduced(3.f),3.f);g.setColour(ink);g.drawRoundedRectangle(badge.reduced(1.f),4.f,.8f);g.setFont(font(12.f,true));g.drawText("SWAP WITH BAY "+slotLetter(index),badge,juce::Justification::centred);}
+    }else if(hasKeyboardFocus(false)){g.setColour(pal::amber.withAlpha(.8f));g.drawRoundedRectangle(b.reduced(3.f),4.f,.9f);}
 }
 
 bool SlotComponent::selectTuneKey(juce::Point<float> point,bool commit){
@@ -786,7 +803,7 @@ bool SlotComponent::selectTuneKey(juce::Point<float> point,bool commit){
     return false;
 }
 bool SlotComponent::showTuneMenu(juce::Point<float> point){
-    if(type!=Tune||cells.size()!=7)return false;
+    if(type!=Tune||proc.slotType(index)!=Tune||cells.size()!=7)return false;
     const auto detail=originalLayout(type,getWidth(),editing).detail.toFloat();const auto roots=tuneRootBounds(detail),modes=tuneScaleBounds(detail);const bool root=roots.contains(point);if(!root&&!modes.contains(point))return false;
     juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());const int current=int(std::lround(cells[root?3:4]->slider.getValue()*(root?11:2)));
     if(root){const bool flats=proc.tuneFlats.load(std::memory_order_relaxed);for(int n=0;n<12;++n)menu.addItem(n+1,tuneNoteName(n,flats),true,n==current);menu.addSeparator();menu.addItem(30,"Use sharps (#)",true,!flats);menu.addItem(31,"Use flats (b)",true,flats);}
@@ -794,8 +811,9 @@ bool SlotComponent::showTuneMenu(juce::Point<float> point){
     juce::Component::SafePointer<SlotComponent> safe(this);const auto target=localAreaToGlobal((root?roots:modes).toNearestInt());
     auto options=juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(target).withMinimumWidth(120);
     if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
-    menu.showMenuAsync(options,[safe,root](int choice){
-        if(safe==nullptr||safe->type!=Tune||safe->proc.slotType(safe->index)!=Tune||safe->cells.size()!=7||choice==0)return;
+    const auto revision=proc.slotRevision(index);
+    menu.showMenuAsync(options,[safe,root,revision](int choice){
+        if(safe==nullptr||safe->type!=Tune||!safe->actionStillValid(Tune,revision)||safe->cells.size()!=7||choice==0)return;
         if(root&&(choice==30||choice==31)){safe->proc.tuneFlats.store(choice==31,std::memory_order_relaxed);safe->repaint();return;}
         if(choice>=1&&choice<=(root?12:3)){safe->cells[root?3:4]->slider.setValue(double(choice-1)/(root?11:2),juce::sendNotificationSync);safe->repaint();}
     });return true;
@@ -803,11 +821,14 @@ bool SlotComponent::showTuneMenu(juce::Point<float> point){
 void SlotComponent::mouseMove(const juce::MouseEvent& e){selectTuneKey(e.position,false);}
 void SlotComponent::mouseDown(const juce::MouseEvent& e) {
     dragging=false;
+    if(!e.mods.isPopupMenu()&&!e.mods.isLeftButtonDown())return;
     if(!e.mods.isPopupMenu()&&(showTuneMenu(e.position)||selectTuneKey(e.position,true)))return;
     if(type!=Empty&&!e.mods.isPopupMenu())return;
     showSlotMenu(e.getPosition());
 }
+bool SlotComponent::keyPressed(const juce::KeyPress& key){if(key==juce::KeyPress::returnKey){showSlotMenu();return true;}return false;}
 void SlotComponent::showModulePresetMenu(){
+    if(proc.slotType(index)!=type)return;
     const int originalType=type;const auto& presets=rackModulePresets(originalType);if(presets.empty())return;
     juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
     for(int j=0;j<int(presets.size());++j){const auto& preset=presets[size_t(j)];bool matches=int(preset.values.size())==info(originalType).numKnobs;
@@ -817,9 +838,11 @@ void SlotComponent::showModulePresetMenu(){
     auto options=juce::PopupMenu::Options().withTargetComponent(&modulePresetButton).withMinimumWidth(172).withStandardItemHeight(25).withMaximumNumColumns(1);
     if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
     juce::Component::SafePointer<SlotComponent> safe(this);
-    menu.showMenuAsync(options,[safe,originalType](int choice){if(safe!=nullptr&&choice>0&&safe->type==originalType&&safe->proc.applyModulePreset(safe->index,originalType,choice-1)){safe->repaint();if(safe->onNotice)safe->onNotice(juce::String(displayName(originalType))+" / "+rackModulePresets(originalType)[size_t(choice-1)].name);}});
+    const auto revision=proc.slotRevision(index);
+    menu.showMenuAsync(options,[safe,originalType,revision](int choice){if(safe!=nullptr&&choice>0&&safe->type==originalType&&safe->actionStillValid(originalType,revision)&&safe->proc.applyModulePreset(safe->index,originalType,choice-1)){safe->repaint();if(safe->onNotice)safe->onNotice(juce::String(displayName(originalType))+" / "+rackModulePresets(originalType)[size_t(choice-1)].name);}});
 }
 void SlotComponent::showSlotMenu(juce::Point<int> anchor){
+    if(proc.slotType(index)!=type)rebuild();
     // Empty slots can add effects without opening the module library.
     // Popups are asynchronous; do not retain an unsafe editor pointer.
     juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
@@ -848,16 +871,18 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
         menu.addSeparator();menu.addItem(6,"Remove effect");
     }
     juce::Component::SafePointer<SlotComponent> safe(this);
-    const int originalType=type;
+    const int originalType=type;const auto revision=proc.slotRevision(index);
     if(anchor.x<0||anchor.y<0)anchor=getLocalBounds().getCentre();
     const auto screen=localPointToGlobal(anchor);
     auto options=juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({screen.x,screen.y,1,1}).withMinimumWidth(230).withStandardItemHeight(29);
     if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
-    menu.showMenuAsync(options,[safe,originalType](int choice){
-        if(safe==nullptr||choice==0||safe->proc.slotType(safe->index)!=originalType)return;
+    menu.showMenuAsync(options,[safe,originalType,revision](int choice){
+        if(safe==nullptr||choice==0||!safe->actionStillValid(originalType,revision))return;
         auto& p=safe->proc;const int slot=safe->index;
         if(choice>=101&&choice<100+kNumRackTypes){
-            if(!p.addModule(choice-100,slot)&&safe->onNotice)safe->onNotice("Rack full");
+            if(originalType!=Empty||!catalogVisible(choice-100))return;
+            if(p.addModule(choice-100,slot)){if(safe->onSelected)safe->onSelected(slot);if(safe->onNotice)safe->onNotice(juce::String(displayName(choice-100))+" added to bay "+slotLetter(slot));}
+            else if(safe->onNotice)safe->onNotice("Unable to add effect");
         }else if(choice==1){
             p.toggleSlotPower(slot,originalType);
         }else if(choice==2)p.soloSlot.store(p.soloSlot.load()==slot?-1:slot);
@@ -875,32 +900,47 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
 }
 
 void SlotComponent::mouseDrag(const juce::MouseEvent& e) {
+    if(e.mods.isPopupMenu()||!e.mods.isLeftButtonDown())return;
     if(type==Tune&&tuneKeyAt(originalLayout(type,getWidth(),editing).detail.toFloat(),e.getMouseDownPosition().toFloat())>=0){selectTuneKey(e.position,true);return;}
-    if (type == Empty || dragging || e.getMouseDownY() > 44 || e.getDistanceFromDragStart() < 6) return;
-    if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor(this)) { dragging = true; c->startDragging("slot:" + juce::String(index), this); }
+    if (type == Empty || proc.slotType(index)!=type || dragging || e.mods.isPopupMenu() || !e.mods.isLeftButtonDown() || e.getMouseDownY() > 44 || e.getDistanceFromDragStart() < 6) return;
+    if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor(this))if(!c->isDragAndDropActive()){
+        dragging = true;c->startDragging(rackDragDescription(),this,juce::ScaledImage(),false,nullptr,&e.source);
+    }
 }
 
-bool SlotComponent::isInterestedInDragSource(const SourceDetails& d) {
+juce::String SlotComponent::rackDragDescription() const {return "slot:"+juce::String(index)+":"+juce::String(proc.slotRevision(index));}
+void SlotComponent::clearDragFeedback(){const bool dirty=dragOver||draggedModule!=0;dragOver=false;draggedModule=0;dragging=false;dropAction=DropAction::none;if(dirty)repaint();}
+void SlotComponent::syncTransientState(){
+    const auto revision=proc.slotRevision(index);
+    if(observedRevision!=revision){observedRevision=revision;clearDragFeedback();if(emptyLid.amount()>0.f){emptyLid.reset();repaint();}}
+    if(activeCallout!=nullptr&&calloutRevision!=revision){activeCallout->dismiss();activeCallout=nullptr;}
+}
+bool SlotComponent::isInterestedInDragSource(const SourceDetails& d) {return acceptsDrop(d,juce::ModifierKeys::getCurrentModifiers().isAltDown());}
+bool SlotComponent::acceptsDrop(const SourceDetails& d,bool copy) const {
     const auto text=d.description.toString();
     if(text.startsWith("mod:")){
         auto* tile=dynamic_cast<ModuleTile*>(d.sourceComponent.get());
         const int t=text.substring(4).getIntValue();
-        return tile&&juce::DragAndDropContainer::findParentDragContainerFor(tile)==juce::DragAndDropContainer::findParentDragContainerFor(this)&&tile->type==t&&t>Empty&&t<kNumRackTypes&&catalogVisible(t)&&proc.slotType(index)==Empty;
+        const auto* lib=tile?tile->findParentComponentOfClass<LibraryPanel>():nullptr;
+        return tile&&tile->isVisible()&&lib&&lib->isVisible()&&juce::DragAndDropContainer::findParentDragContainerFor(tile)==juce::DragAndDropContainer::findParentDragContainerFor(const_cast<SlotComponent*>(this))&&tile->type==t&&text=="mod:"+juce::String(t)&&t>Empty&&t<kNumRackTypes&&catalogVisible(t)&&proc.slotType(index)==Empty;
     }
-    if(text.startsWith("slot:")){const auto* slot=dynamic_cast<SlotComponent*>(d.sourceComponent.get());const int from=text.substring(5).getIntValue();return slot && &slot->proc==&proc&&from==slot->index&&from>=0&&from<kNumSlots&&from!=index&&proc.slotType(from)!=Empty;}
+    if(text.startsWith("slot:")){const auto* slot=dynamic_cast<SlotComponent*>(d.sourceComponent.get());return slot&& &slot->proc==&proc&&juce::DragAndDropContainer::findParentDragContainerFor(const_cast<SlotComponent*>(slot))==juce::DragAndDropContainer::findParentDragContainerFor(const_cast<SlotComponent*>(this))&&slot->index!=index&&text==slot->rackDragDescription()&&proc.slotType(slot->index)!=Empty&&(!copy||proc.slotType(index)==Empty);}
     return false;
 }
 void SlotComponent::itemDragEnter(const SourceDetails& d){itemDragMove(d);}
 void SlotComponent::itemDragMove(const SourceDetails& d){
-    const bool next=isInterestedInDragSource(d);const auto text=d.description.toString();const int module=next&&text.startsWith("mod:")?text.substring(4).getIntValue():0;
-    if(dragOver!=next||draggedModule!=module){dragOver=next;draggedModule=module;repaint();}
+    const bool copy=juce::ModifierKeys::getCurrentModifiers().isAltDown(),next=acceptsDrop(d,copy);const auto text=d.description.toString();
+    int module=0;auto action=DropAction::none;
+    if(next){if(text.startsWith("mod:")){module=text.substring(4).getIntValue();action=DropAction::add;}
+        else if(auto* source=dynamic_cast<SlotComponent*>(d.sourceComponent.get())){module=proc.slotType(source->index);action=copy?DropAction::copy:proc.slotType(index)==Empty?DropAction::move:DropAction::swap;}}
+    if(dragOver!=next||draggedModule!=module||dropAction!=action){dragOver=next;draggedModule=module;dropAction=action;repaint();}
 }
-void SlotComponent::itemDragExit(const SourceDetails&){dragOver=false;draggedModule=0;repaint();}
+void SlotComponent::itemDragExit(const SourceDetails&){clearDragFeedback();}
 void SlotComponent::itemDropped(const SourceDetails& d) {
-    const bool allowed=isInterestedInDragSource(d);itemDragExit(d);dragging=false;if(!allowed)return;
+    const bool copy=juce::ModifierKeys::getCurrentModifiers().isAltDown(),allowed=acceptsDrop(d,copy);itemDragExit(d);if(!allowed)return;
     const auto text=d.description.toString();
     if(text.startsWith("mod:")){const int t=text.substring(4).getIntValue();if(proc.addModule(t,index)){if(onSelected)onSelected(index);if(onNotice)onNotice(juce::String(displayName(t))+" added to slot "+slotLetter(index));}}
-    else if(text.startsWith("slot:"))proc.moveSlot(text.substring(5).getIntValue(),index,juce::ModifierKeys::currentModifiers.isAltDown());
+    else if(auto* source=dynamic_cast<SlotComponent*>(d.sourceComponent.get())){const int from=source->index;proc.moveSlot(from,index,copy);if(onSelected)onSelected(index);if(onNotice)onNotice(juce::String(copy?"Copied":"Moved")+" bay "+slotLetter(from)+" to "+slotLetter(index));}
 }
 
 RackStrip::RackStrip(SkellierProcessor& p) {
@@ -927,7 +967,7 @@ void RackStrip::resized() {
 // =================================================================== library
 ModuleTile::ModuleTile(int t, std::function<void(int)> sel, std::function<void(int)> add)
     : type(t), onSelect(std::move(sel)), onAdd(std::move(add)) {
-    setViewportIgnoreDragFlag(true);setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+    setViewportIgnoreDragFlag(true);setMouseCursor(juce::MouseCursor::DraggingHandCursor);setWantsKeyboardFocus(true);
     setTitle(juce::String(displayName(type))+" - drag to an empty slot or double-click to add");
 }
 
@@ -938,7 +978,7 @@ void ModuleTile::paint(Graphics& g) {
     g.setGradientFill(juce::ColourGradient::vertical(Colour(active?0xff51412c:hover?0xff302b25:0xff1d1b18),r.getY(),Colour(active?0xff251c13:0xff14120f),r.getBottom()));g.fillRect(r);
     // Continuous recessed list, with a fine separator rather than a thick box around each row.
     g.setColour(Colour(0xff090807));g.drawHorizontalLine(int(r.getBottom())-1,r.getX()+3,r.getRight()-3);
-    if(active){g.setColour(pal::amber);g.drawRoundedRectangle(r,4,1.2f);}
+    if(active||hasKeyboardFocus(false)){g.setColour(pal::amber.withAlpha(active?1.f:.7f));g.drawRoundedRectangle(r,4,active?1.2f:.8f);}
     g.setColour(juce::Colours::white.withAlpha(hover?.18f:.055f));g.drawHorizontalLine(int(r.getY())+1,r.getX()+4,r.getRight()-4);
     auto sw=r.reduced(6).removeFromLeft(38);
     g.setColour(juce::Colours::black.withAlpha(.55f));g.fillRoundedRectangle(sw.expanded(1.2f).translated(0,1),4);
@@ -967,7 +1007,7 @@ juce::Image ModuleTile::dragPreview(){
     g.setColour(Colour(0xffb9deb0));g.setFont(font(11.f));g.drawFittedText("Drop on an empty slot",text.toNearestInt(),juce::Justification::centredLeft,1);return image;
 }
 void ModuleTile::mouseDrag(const juce::MouseEvent& e) {
-    if(e.mods.isPopupMenu()||e.getDistanceFromDragStart()<6)return;
+    if(e.mods.isPopupMenu()||!e.mods.isLeftButtonDown()||e.getDistanceFromDragStart()<6)return;
     if(auto* c=juce::DragAndDropContainer::findParentDragContainerFor(this))if(!c->isDragAndDropActive()){
         auto preview=dragPreview();const auto offset=juce::Point<int>(-20,-preview.getHeight()/2);
         c->startDragging("mod:"+juce::String(type),this,juce::ScaledImage(preview),false,&offset,&e.source);
@@ -1159,6 +1199,7 @@ RackUI::RackUI(SkellierProcessor& p)
     for(int i=7;i<SkellierProcessor::numFactory();++i)presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
     presetBox.setTextWhenNothingSelected("Custom rack");
     presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
+    presetBox.beforeShow=[this]{refreshPresetDisplay();};
     presetBox.onChange = [this] {
         const int selected=presetBox.getSelectedId()-1;if(selected<0)return;
         proc.applyFactory(selected);
@@ -1166,7 +1207,8 @@ RackUI::RackUI(SkellierProcessor& p)
     };
     addAndMakeVisible(presetBox);
     auto stepPreset = [this](int d) {
-        const int n=presetBox.getNumItems(),index=presetBox.getSelectedItemIndex();
+        refreshPresetDisplay();
+        const int n=presetBox.getNumItems(),index=presetBox.getSelectedItemIndex();if(n==0)return;
         const int next=index<0?(d>0?0:n-1):(index+d+n)%n;
         presetBox.setSelectedItemIndex(next,juce::sendNotificationSync);
     };
@@ -1206,19 +1248,22 @@ RackUI::RackUI(SkellierProcessor& p)
     editToggle.setClickingTogglesState(true);editToggle.getProperties().set("plain",true);
     editToggle.setTooltip("Show rack editing, snapshots, undo/redo, finishes and zoom controls");
     editToggle.onClick=[this]{setEditMode(editToggle.getToggleState());};
-    stripsToggle.setClickingTogglesState(true);stripsToggle.getProperties().set("plain",true);
-    stripsToggle.onClick=[this]{stripDrawer.setVisible(stripsToggle.getToggleState());if(stripDrawer.isVisible())stripDrawer.toFront(false);};
+    stripsToggle.setComponentID("rack.strips.toggle");stripsToggle.setClickingTogglesState(true);stripsToggle.getProperties().set("plain",true);
+    stripsToggle.onClick=[this]{stripDrawer.setVisible(stripsToggle.getToggleState());if(stripDrawer.isVisible()){rebuildStripButtons();stripDrawer.toFront(false);}};
     stripDrawer.addAndMakeVisible(stripsLabel);
-    defaultStrip.onClick = [this] { proc.applyFactory(3);presetBox.setSelectedId(4,juce::dontSendNotification);say("Empty rack. Undo restores previous rack."); };
+    defaultStrip.onClick = [this] { proc.applyFactory(3);presetBox.setSelectedId(4,juce::dontSendNotification);closeStripDrawer();say("Empty rack. Undo restores previous rack."); };
     stripDrawer.addAndMakeVisible(defaultStrip);
-    stripName.setTextToShowWhenEmpty("Name this rack", pal::inkDim);
+    stripDrawer.addChildComponent(moreStrips);moreStrips.setComponentID("rack.strips.more");moreStrips.setTooltip("Browse all saved Dream Strips");moreStrips.onClick=[this]{showMoreStrips();};
+    stripName.setComponentID("rack.strips.name");stripName.setTextToShowWhenEmpty("Name this rack", pal::inkDim);
     stripName.setFont(font(13.0f));
     stripDrawer.addAndMakeVisible(stripName);
-    saveStripBtn.onClick = [this] {
-        const auto name = stripName.getText().trim();
-        if (name.isEmpty()) { say("Type a name for the strip first."); return; }
-        if (proc.saveStrip(name)) { stripName.clear(); rebuildStripButtons(); say("Saved dream strip: " + name); }
-        else say("Could not save the strip. Check folder permissions.");
+    saveStripBtn.setComponentID("rack.strips.save");saveStripBtn.onClick = [this] {
+        const auto name=juce::File::createLegalFileName(stripName.getText().trim());
+        if(name.isEmpty()){say("Type a valid name for the strip first.");return;}
+        if(!proc.listStrips().contains(name,true)){saveNamedStrip(name);return;}
+        juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());menu.addSectionHeader("A STRIP WITH THIS NAME EXISTS");menu.addItem(1,"Replace: "+name);menu.addItem(2,"Keep existing strip");
+        juce::Component::SafePointer<RackUI> safe(this);
+        menu.showMenuAsync(juce::PopupMenu::Options().withParentComponent(this).withTargetComponent(&saveStripBtn).withMinimumWidth(240),[safe,name](int choice){if(safe!=nullptr&&choice==1)safe->saveNamedStrip(name);});
     };
     stripDrawer.addAndMakeVisible(saveStripBtn);
     rebuildStripButtons();
@@ -1255,15 +1300,17 @@ void RackUI::say(const juce::String& t) { lcd.setNotice(t,juce::Time::getMillise
 void RackUI::rebuildStripButtons() {
     stripButtons.clear();
     const auto names = proc.listStrips();
-    for (int i = 0; i < juce::jmin(6, names.size()); ++i) {
+    const int visible=juce::jmin(names.size()>6?5:6,names.size());
+    moreStrips.setVisible(names.size()>6);moreStrips.setButtonText("MORE ("+juce::String(juce::jmax(0,names.size()-visible))+")");
+    for (int i = 0; i < visible; ++i) {
         auto* b = new StripButton();
         const auto name = names[i];
         b->setButtonText(name);
-        b->onClick = [this, name] { if (proc.loadStrip(name)) say("Dream strip: " + name); };
+        b->onClick = [this,name]{if(proc.loadStrip(name)){closeStripDrawer();say("Dream strip: "+name);}else say("Could not load strip: "+name);};
         b->onDelete = [this, name] {
-            proc.deleteStrip(name);
+            proc.deleteStrip(name);const bool removed=!proc.listStrips().contains(name);
             juce::Component::SafePointer<RackUI> safe(this);
-            juce::MessageManager::callAsync([safe] { if (safe != nullptr) { safe->rebuildStripButtons(); safe->resized(); safe->say("Deleted strip"); } });
+            juce::MessageManager::callAsync([safe,removed] { if (safe != nullptr) { safe->rebuildStripButtons(); safe->say(removed?"Deleted strip":"Could not delete strip"); } });
         };
         stripButtons.add(b);
         stripDrawer.addAndMakeVisible(b);
@@ -1271,18 +1318,36 @@ void RackUI::rebuildStripButtons() {
     resized();
 }
 
+void RackUI::showMoreStrips(){
+    const auto names=proc.listStrips();if(names.isEmpty()){rebuildStripButtons();return;}
+    juce::PopupMenu menu,remove;menu.setLookAndFeel(&getLookAndFeel());menu.addSectionHeader("DREAM STRIPS / LOAD");
+    for(int i=0;i<names.size();++i){menu.addItem(i+1,names[i]);remove.addItem(names.size()+i+1,names[i]);}
+    menu.addSeparator();menu.addSubMenu("Delete saved strip",remove);
+    juce::Component::SafePointer<RackUI> safe(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&moreStrips).withParentComponent(this).withMinimumWidth(240).withMaximumNumColumns(1),[safe,names](int choice){
+        if(safe==nullptr||choice<=0||choice>2*names.size())return;
+        const bool remove=choice>names.size();const auto name=names[(choice-1)%names.size()];
+        if(remove){safe->proc.deleteStrip(name);safe->say(safe->proc.listStrips().contains(name)?"Could not delete strip":"Deleted strip: "+name);safe->rebuildStripButtons();}
+        else if(safe->proc.loadStrip(name)){safe->closeStripDrawer();safe->say("Dream strip: "+name);}else safe->say("Could not load strip: "+name);
+    });
+}
+void RackUI::closeStripDrawer(){stripsToggle.setToggleState(false,juce::dontSendNotification);stripDrawer.setVisible(false);}
+void RackUI::saveNamedStrip(const juce::String& name){if(proc.saveStrip(name)){stripName.clear();rebuildStripButtons();say("Saved dream strip: "+name);}else say("Could not save strip. Check folder permissions.");}
+void RackUI::refreshPresetDisplay(){if(!presetBox.isPopupActive()){const int id=proc.matchingFactoryPreset()+1;if(presetBox.getSelectedId()!=id)presetBox.setSelectedId(id,juce::dontSendNotification);}}
+void RackUI::clearDragFeedback(){for(auto& slot:strip.slots)slot->clearDragFeedback();}
+void RackUI::syncScaleButtons(float scale){const float values[]={.8f,.9f,1.f,1.25f,1.5f};for(int i=0;i<5;++i)scaleBtn[i].setToggleState(std::abs(scale-values[i])<.001f,juce::dontSendNotification);}
 void RackUI::handleAsyncUpdate() {
     const int anchor=strip.geometry().first(viewport.getViewPositionX());
     bool changed=false;
     for (int s=0;s<kNumSlots;++s) {
-        auto& slot=*strip.slots[(size_t)s];
+        auto& slot=*strip.slots[(size_t)s];slot.syncTransientState();
         if(slot.currentType()!=proc.slotType(s)){slot.rebuild();changed=true;}
         else slot.syncPowerVisual();
     }
     if(changed){strip.resized();viewport.setViewPosition(strip.geometry().anchor(anchor),0);}
     refreshRackNavigation();
     pathStrip.repaint();
-    if(changed&&!presetBox.isPopupActive())presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
+    if(changed)refreshPresetDisplay();
 }
 
 void RackUI::timerCallback() {
@@ -1304,12 +1369,13 @@ void RackUI::timerCallback() {
         }
         strip.slots[(size_t) s]->syncSolo();
         strip.slots[(size_t) s]->syncArtwork();
-        auto& slot=*strip.slots[(size_t)s];
+        auto& slot=*strip.slots[(size_t)s];slot.syncTransientState();
         // Ambient light follows the existing rack input peak, not a fabricated per-effect measurement.
         const float light=juce::jlimit(0.f,1.f,(inShown+48.f)/48.f);
         slot.advanceArtworkMotion(artworkDt,isShowing()&&slot.isShowing()&&viewport.getViewArea().intersects(slot.getBounds()),!bypass&&proc.slotOn(s)&&(solo<0||solo==s),light);
     }
-    if((presetRefreshTicks++%8)==0&&!presetBox.isPopupActive()){const int id=proc.matchingFactoryPreset()+1;if(presetBox.getSelectedId()!=id)presetBox.setSelectedId(id,juce::dontSendNotification);}
+    if((presetRefreshTicks++%8)==0)refreshPresetDisplay();
+    snapA.setToggleState(proc.currentSnapshot()==0,juce::dontSendNotification);snapB.setToggleState(proc.currentSnapshot()==1,juce::dontSendNotification);
     undoBtn.setEnabled(proc.canUndo());
     redoBtn.setEnabled(proc.canRedo());
     refreshRackNavigation();
@@ -1319,7 +1385,7 @@ void RackUI::setEditMode(bool enabled) {
     editing=enabled;editToggle.setToggleState(enabled,juce::dontSendNotification);
     for(auto* b:{&snapA,&snapB,&snapCopy,&undoBtn,&redoBtn,&clearBtn,&stripsToggle})b->setVisible(enabled);
     for(auto& b:scaleBtn)b.setVisible(enabled);
-    if(!enabled){stripsToggle.setToggleState(false,juce::dontSendNotification);stripDrawer.setVisible(false);}
+    if(!enabled)closeStripDrawer();
     for(auto& slot:strip.slots)if(slot)slot->setEditMode(enabled);
     resized();repaint();
 }
@@ -1342,7 +1408,10 @@ void RackUI::pageRack(int direction){
     refreshRackNavigation();
 }
 void RackUI::setLibraryVisible(bool visible) {
+    if(libraryVisible==visible)return;
     const int first=strip.geometry().first(viewport.getViewPositionX());
+    if(!visible&&library.hasKeyboardFocus(true))libraryToggle.grabKeyboardFocus();
+    clearDragFeedback();
     libraryVisible=visible;
     library.setVisible(visible);
     libraryToggle.setButtonText(visible?"HIDE LIBRARY":"SHOW LIBRARY");
@@ -1397,6 +1466,7 @@ void RackUI::resized() {
     stripDrawer.setBounds(8,105,1244,49);
     stripsLabel.setBounds(10,9,104,30);defaultStrip.setBounds(116,9,82,30);
     for(int k=0;k<stripButtons.size();++k)stripButtons[k]->setBounds(203+k*110,9,105,30);
+    moreStrips.setBounds(203+5*110,9,105,30);
     stripName.setBounds(892,9,192,30);saveStripBtn.setBounds(1090,9,132,30);
     libraryToggle.setBounds(editing?719:950,66,100,27);
     library.setBounds(libraryX,libraryY,libraryW,libraryH);
@@ -1470,7 +1540,9 @@ SkellierEditor::~SkellierEditor() {
     setLookAndFeel(nullptr);
 }
 
+void SkellierEditor::dragOperationEnded(const juce::DragAndDropTarget::SourceDetails&){if(ui)ui->clearDragFeedback();}
 void SkellierEditor::applyScale(float z) {
+    if(!std::isfinite(z))return;z=juce::jlimit(.8f,1.5f,z);ui->clearDragFeedback();ui->syncScaleButtons(z);
     ui->setTransform(juce::AffineTransform::scale(z));
     ui->setBounds(0, 0, skl::ui::RackUI::kW, skl::ui::RackUI::kH);
     setSize(juce::roundToInt((float) skl::ui::RackUI::kW * z), juce::roundToInt((float) skl::ui::RackUI::kH * z));
