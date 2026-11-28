@@ -357,11 +357,26 @@ int main(int argc, char** argv) {
     }
     if(!args.full){
         if(!result.passed()||result.captured!=int(options.scenes.size()))return 1;
-        juce::Image sheet(juce::Image::RGB,1260,435*int((options.scenes.size()+1)/2),true);juce::Graphics g(sheet);
-        int i=0;for(const auto& scene:options.scenes){
-            const auto im=juce::ImageFileFormat::loadFrom(output.getChildFile(juce::String(scene.id)+".png"));
-            if(!im.isValid())return 1;
-            g.drawImage(im,juce::Rectangle<float>(float((i%2)*630),float((i/2)*435),630.f,435.f));++i;
+        // CPU-backed sheet and source bitmaps avoid asynchronous native
+        // graphics readback on headless Windows runners. Destroy the drawing
+        // context before reading pixels or encoding the PNG.
+        juce::Image sheet(juce::Image::RGB,1260,435*int((options.scenes.size()+1)/2),true,juce::SoftwareImageType());
+        {
+            juce::Graphics g(sheet);
+            int i=0;for(const auto& scene:options.scenes){
+                const auto im=juce::ImageFileFormat::loadFrom(output.getChildFile(juce::String(scene.id)+".png"));
+                if(!im.isValid())return 1;
+                const auto source=juce::SoftwareImageType().convert(im);
+                g.drawImage(source,juce::Rectangle<float>(float((i%2)*630),float((i/2)*435),630.f,435.f));++i;
+            }
+        }
+        for(int i=0;i<int(options.scenes.size());++i){
+            int lit=0;
+            for(int y=8;y<435;y+=16)for(int x=8;x<630;x+=16){
+                const auto px=sheet.getPixelAt((i%2)*630+x,(i/2)*435+y);
+                if(px.getRed()>16||px.getGreen()>16||px.getBlue()>16)++lit;
+            }
+            if(lit<20){std::fprintf(stderr,"Blank contact sheet tile %d\n",i);return 1;}
         }
         auto file=output.getChildFile("contact-sheet.png");file.deleteFile();juce::FileOutputStream stream(file);juce::PNGImageFormat png;
         if(!stream.openedOk()||!png.writeImageToStream(sheet,stream))return 1;
