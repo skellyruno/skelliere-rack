@@ -24,7 +24,7 @@ inline void paintJetSilhouette(Graphics& g,juce::Rectangle<float> r,Colour c,flo
     auto P=[&](float a,float b){return juce::Point<float>(x+a*w,y+b*h);};
     juce::Path jet;jet.startNewSubPath(P(.98f,.50f));jet.quadraticTo(P(.84f,.40f),P(.66f,.43f));jet.lineTo(P(.37f,.06f));jet.lineTo(P(.24f,.09f));jet.lineTo(P(.43f,.43f));jet.lineTo(P(.20f,.44f));jet.lineTo(P(.10f,.22f));jet.lineTo(P(.04f,.23f));jet.lineTo(P(.10f,.50f));jet.lineTo(P(.04f,.77f));jet.lineTo(P(.10f,.78f));jet.lineTo(P(.20f,.56f));jet.lineTo(P(.43f,.57f));jet.lineTo(P(.24f,.91f));jet.lineTo(P(.37f,.94f));jet.lineTo(P(.66f,.57f));jet.quadraticTo(P(.84f,.60f),P(.98f,.50f));jet.closeSubPath();
     g.setColour(Colour(0xff060b10));g.fillPath(jet,juce::AffineTransform::translation(1,2));g.setGradientFill(juce::ColourGradient::vertical(c.brighter(.35f),y,c.darker(.65f),y+h));g.fillPath(jet);g.setColour(c.brighter(.55f));g.strokePath(jet,juce::PathStrokeType(.65f));
-    g.setColour(Colour(0xff294c63));g.fillEllipse(x+w*.70f,y+h*.455f,w*.13f,h*.09f);g.setColour(c.darker(.5f));g.drawLine(P(.12f,.50f),P(.68f,.50f),.8f);
+    g.setColour(Colour(0xff294c63));g.fillEllipse(x+w*.70f,y+h*.455f,w*.13f,h*.09f);g.setColour(c.darker(.5f));g.drawLine(juce::Line<float>(P(.12f,.50f),P(.68f,.50f)),.8f);
 }
 inline void paintHorizontalFillBar(Graphics& g, juce::Rectangle<float> r, Colour ink, float amount){
     signatureMetal(g,r.expanded(2.5f,2.f),Colour(0xff50554a),2.f);
