@@ -547,9 +547,14 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
     if(dragOver&&draggedModule>0){
         g.setColour(Colour(0xffa9d9ac).withAlpha(.09f));g.fillRoundedRectangle(inner,5.f);
         g.setColour(Colour(0xffa9d9ac).withAlpha(.85f));g.drawRoundedRectangle(inner.reduced(2),5.f,1.5f);
-        auto preview=Rectangle<float>(cx-48,cy-94,96,80);if(identityMeter(draggedModule)||identityArt(draggedModule))paintIdentityMini(g,preview,draggedModule);else paintOriginalMini(g,preview,draggedModule);
-        g.setColour(Colour(0xffc4e8bf));g.setFont(font(17.f,true));g.drawFittedText(displayName(draggedModule),Rectangle<float>(12,cy+38,b.getWidth()-24,24).toNearestInt(),juce::Justification::centred,1);
-        g.setFont(font(11.f,true));g.drawText("RELEASE TO ADD  /  SLOT "+slotLetter(index),Rectangle<float>(9,cy+66,b.getWidth()-18,18),juce::Justification::centred);
+        // The drop state replaces the idle add affordance, rather than
+        // painting both on top of each other.
+        auto preview=Rectangle<float>(cx-48,cy-77,96,80);if(identityMeter(draggedModule)||identityArt(draggedModule))paintIdentityMini(g,preview,draggedModule);else paintOriginalMini(g,preview,draggedModule);
+        g.setColour(Colour(0xffc4e8bf));g.setFont(font(17.f,true));g.drawFittedText(displayName(draggedModule),Rectangle<float>(12,cy+15,b.getWidth()-24,24).toNearestInt(),juce::Justification::centred,1);
+        const auto badge=Rectangle<float>(cx-std::min(85.f,b.getWidth()*.4f),cy+48,std::min(170.f,b.getWidth()*.8f),26.f);
+        g.setColour(Colour(0xff16291d));g.fillRoundedRectangle(badge,4.f);g.setColour(Colour(0xff83b789));g.drawRoundedRectangle(badge,4.f,.8f);
+        g.setFont(font(11.f,true));g.setColour(Colour(0xffc4e8bf));g.drawFittedText("RELEASE TO ADD  /  SLOT "+slotLetter(index),badge.reduced(5,2).toNearestInt(),juce::Justification::centred,1);
+        return;
     }
     // Discoverable insertion target, also in library-hidden mode.
     const auto add=Rectangle<float>(cx-22.f,cy-22.f,44.f,44.f);
@@ -559,7 +564,7 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
     g.drawLine(cx-11.0f,cy,cx+11.0f,cy,1.5f);
     g.drawLine(cx,cy-11.0f,cx,cy+11.0f,1.5f);
     g.setFont(font(13.f,false).withExtraKerningFactor(.08f));
-    g.drawText(dragOver&&draggedModule>0?"":dragOver?"DROP MODULE HERE":"CLICK TO ADD EFFECT",
+    g.drawText(dragOver?"DROP MODULE HERE":"CLICK TO ADD EFFECT",
                Rectangle<float>(10.0f,cy+23.0f,b.getWidth()-20.0f,18.0f),
                juce::Justification::centred,false);
 }
