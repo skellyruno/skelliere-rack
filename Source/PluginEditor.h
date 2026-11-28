@@ -138,6 +138,7 @@ private:
     double lastMeterTime=0;
     float outputDb=-60.f;
     ArtworkMotion artworkMotion;
+    float busRunner=0.f;int busTarget=0;
     IdentitySignalDisplay identityDisplay;
     double lastIdentityFrame=0.;
     uint32_t lastIdentitySequence=0;

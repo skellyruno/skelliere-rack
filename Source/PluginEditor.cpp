@@ -374,7 +374,7 @@ void SlotComponent::rebuild() {
                 auto previous=cell->slider.onValueChange;
                 cell->slider.onValueChange=[this,previous]{if(previous)previous();repaint(mixHeadBadgeBounds(getWidth()));};
             }
-            if(signatureEffect(type)||identityMeter(type)||identityArt(type)){auto previous=cell->slider.onValueChange;cell->slider.onValueChange=[this,previous]{if(previous)previous();auto l=originalLayout(type,getWidth(),editing);repaint(l.meter.getUnion(l.detail).expanded(2));};}
+            if(signatureEffect(type)||identityMeter(type)||identityArt(type)){auto previous=cell->slider.onValueChange;cell->slider.onValueChange=[this,previous,j]{if(previous)previous();if(type==BusComp)busTarget=std::clamp(j,0,4);auto l=originalLayout(type,getWidth(),editing);repaint(l.meter.getUnion(l.detail).expanded(2));};}
             if(type==SkellNoise&&j==1)cell->slider.setTooltip("Adaptive noise threshold: maximum tracked noise level in dB. Raise for louder background noise; lower to protect quiet vocal detail. Amount sets suppression strength.");
             if(type==SkellNoise&&j==2)cell->slider.setTooltip("Recovery time of the attenuation as signal level changes.");
             if(type==SkellNoise&&j==0){cell->slider.getProperties().set("hushFader",true);cell->slider.setSliderStyle(juce::Slider::LinearVertical);}
@@ -404,7 +404,7 @@ void SlotComponent::rebuild() {
             cells.push_back(std::move(cell));
         }
     }
-    needle = 0.0f; shownNeedle = -1.0f; lastMeterTime=0;outputDb=-60.f;artworkMotion={};
+    needle = 0.0f; shownNeedle = -1.0f; lastMeterTime=0;outputDb=-60.f;artworkMotion={};busRunner=0.f;busTarget=0;
     syncArtwork();
     syncSolo();
     resized();
@@ -438,6 +438,7 @@ void SlotComponent::syncArtwork() {
         // Restore the shared rotating skull cap for all standard effects.
         // SSL retains its established console-specific cap colours.
         if(type!=SkellSSL)c->slider.getProperties().remove("houseTint");
+        if(type==StereoUnified)c->slider.getProperties().set("houseTint",juce::String("ff6685a5"));
         c->slider.repaint();
     }
     resized();repaint();
@@ -620,7 +621,7 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
 juce::Rectangle<int> SlotComponent::artworkMotionBounds() const {
     if(type==DeEss&&!editing)return {16,434,38,62};
     if(type==SkellDeEsserFX)return {24,32,24,29};
-    if(type==Flanger)return originalLayout(type,getWidth(),editing).meter;
+    if(type==Flanger||type==BusComp)return originalLayout(type,getWidth(),editing).meter;
     if(type==Empty||type==Trim||type==DualFilter||importedType(type))return {};
     const auto detail=originalLayout(type,getWidth(),editing).detail;
     return type==Tune?tuneOrbBounds(detail.toFloat()).toNearestInt():detail;
@@ -635,7 +636,9 @@ bool SlotComponent::advanceEmptyLid(float seconds,bool visible,bool open){
 void SlotComponent::advanceArtworkMotion(float seconds,bool visible,bool enabled,float signal){
     if(type==Empty){advanceEmptyLid(seconds,visible,isMouseOver(true));return;}
     const auto bounds=artworkMotionBounds();
-    if(bounds.isEmpty()||!artworkMotion.advance(seconds,visible,enabled,signal))return;
+    if(bounds.isEmpty()||!visible)return;
+    if(type==BusComp&&std::isfinite(seconds)&&seconds>0.f){const float delta=float(busTarget)-busRunner;busRunner+=delta*(1.f-std::exp(-std::min(seconds,.1f)*24.f));if(std::abs(delta)>.01f)repaint(bounds.expanded(1));}
+    if(!artworkMotion.advance(seconds,visible,enabled,signal))return;
     repaint(bounds.expanded(1));
 }
 void SlotComponent::paintNativeFace(Graphics& g) {
@@ -761,7 +764,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         // Repaint only the optical scene; the heavy chassis/faceplate stays cached.
         juce::Graphics::ScopedSaveState scene(g);g.reduceClipRegion(detail);
         const auto r=detail.toFloat();const auto& m=artworkMotion;const int art=legacyArtworkType(type);
-        if(signatureDetail(type))paintSignatureLive(g,r,type,m.phase,m.level,signatureValues,needle,outputDb,&identityDisplay);else if(identityArt(type)){std::array<float,6> vals{};for(int j=0;j<std::min(int(cells.size()),6);++j)vals[j]=type==Tune&&j==5?float(cells[j]->slider.getValue()):toReal(info(type).knobs[j],float(cells[j]->slider.getValue()));const bool native=hasNativePanel(type);const auto nv=native?proc.nativeDisplayValues(index):NativeValues{};paintIdentityArt(g,r,type,m.phase,m.level,type==ClipUnified?int(vals[3]):0,false,vals,tuneHover,proc.tuneFlats.load(std::memory_order_relaxed),native?&nv:nullptr,type==DelayNative?proc.nativeDelayModel(index):-1,type==DelayNative&&proc.nativeDelayBlocked(index));}else if(type==SkellDemon)paintDemonDetail(g,r,m.phase,m.level,false);else if(isAirPanel(type))paintAirDetail(g,r,art,m.phase,m.level,false);
+        if(signatureDetail(type))paintSignatureLive(g,r,type,m.phase,m.level,signatureValues,needle,outputDb,&identityDisplay,busRunner,busTarget);else if(identityArt(type)){std::array<float,6> vals{};for(int j=0;j<std::min(int(cells.size()),6);++j)vals[j]=type==Tune&&j==5?float(cells[j]->slider.getValue()):toReal(info(type).knobs[j],float(cells[j]->slider.getValue()));const bool native=hasNativePanel(type);const auto nv=native?proc.nativeDisplayValues(index):NativeValues{};paintIdentityArt(g,r,type,m.phase,m.level,type==ClipUnified?int(vals[3]):0,false,vals,tuneHover,proc.tuneFlats.load(std::memory_order_relaxed),native?&nv:nullptr,type==DelayNative?proc.nativeDelayModel(index):-1,type==DelayNative&&proc.nativeDelayBlocked(index));}else if(type==SkellDemon)paintDemonDetail(g,r,m.phase,m.level,false);else if(isAirPanel(type))paintAirDetail(g,r,art,m.phase,m.level,false);
         else if(art==Reverb||art==Chorus)paintSpaceDetail(g,r,art,m.phase,m.level,false);
         else if(art==Delay||art==Slap)paintTapeDetail(g,r,art==Delay&&nativeChoice==1,m.left,m.right,m.phase);
         else paintWorkshopDetail(g,r,art,m.phase,m.level,false);
@@ -776,7 +779,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
     else if(type==SkellMixHead&&!vuRect.isEmpty()){
         paintMixHeadPeak(g,vuRect.toFloat(),outputDb,false);
     }else if(signatureMeter(type)&&!vuRect.isEmpty()){
-        paintSignatureLive(g,vuRect.toFloat(),type,artworkMotion.phase,artworkMotion.level,signatureValues,needle,outputDb,&identityDisplay);
+        paintSignatureLive(g,vuRect.toFloat(),type,artworkMotion.phase,artworkMotion.level,signatureValues,needle,outputDb,&identityDisplay,busRunner,busTarget);
     }else if(hasOutputPeak(type)&&!vuRect.isEmpty()){
         paintVU(g,vuRect.toFloat(),outputDb,true,MeterLayer::needle);
 

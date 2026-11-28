@@ -31,7 +31,9 @@ inline PanelSpec originalSpec(int type,int finish) {
         case Exciter:metal=Colour(0xff4b3525);break;
         case Doubler:metal=Colour(0xff243e40);break;
         case DualFilter:metal=Colour(0xff374a51);break;
-        case StereoUnified:metal=Colour(0xff444744);break;
+        case StereoUnified:metal=Colour(0xff434342);break;
+        case DeEsserUnified:metal=Colour(0xff283d47);break;
+        case DriveUnified:metal=Colour(0xff593025);break;
         case Tremolo:metal=Colour(0xff34463c);break;
         default:break;
     }}
@@ -68,7 +70,9 @@ inline OriginalLayout originalLayoutBase(int type,int width,bool editing=false) 
     if(type==Limiter){const int top=239,bottom=editing?520:548,hero=161;l.cells[1]={mid-73,top,146,hero};l.cells[0]={12,top+hero+4,half,bottom-top-hero-8};l.cells[2]={12+half,top+hero+4,half,bottom-top-hero-8};return l;}
     if(type==StereoUnified){l.meter={15,106,width-30,158};const int top=276,bottom=editing?520:548,row=(bottom-top)/2;
         l.cells[0]={12,top,half,row-4};l.cells[3]={12+half,top,half,row-4};l.cells[1]={12,top+row,half,bottom-top-row-4};l.cells[2]={12+half,top+row,half,bottom-top-row-4};return l;}
-    if(type==LevelUnified||type==DeEsserUnified){l.meter={15,106,width-30,type==LevelUnified?176:162};const int top=l.meter.getBottom()+10,bottom=editing?520:548,row=(bottom-top)/3;for(int k=0;k<6;++k)l.cells[k]={12+(k%2)*half,top+(k/2)*row,half,row-4};return l;}
+    if(type==LevelUnified){const int top=123,bottom=editing?520:548,row=(bottom-top)/3,lane=(width-56)/2;l.meter={mid-19,top,38,bottom-top-4};for(int k=0;k<6;++k)l.cells[k]={k%2?width-9-lane:9,top+(k/2)*row,lane,row-4};return l;}
+    if(type==DeEsserUnified){l.meter={15,106,width-30,185};const int top=302,bottom=editing?520:548,row=(bottom-top)/3;for(int k=0;k<6;++k)l.cells[k]={12+(k%2)*half,top+(k/2)*row,half,row-4};return l;}
+    if(type==DualFilter||type==Flanger){const int top=254,bottom=editing?520:548,row=(bottom-top)/2;auto plot=juce::Rectangle<int>(15,106,width-30,132);if(type==DualFilter)l.detail=plot;else l.meter=plot;for(int k=0;k<4;++k)l.cells[k]={12+(k%2)*half,top+(k/2)*row,half,row-4};return l;}
     if(type==VoxRider){const int top=243,bottom=editing?520:548,remaining=bottom-top;const int row=remaining/3;l.cells[0]={mid-76,top,152,row-4};for(int j=1;j<5;++j)l.cells[j]={12+((j-1)%2)*half,top+row+((j-1)/2)*row,half,row-4};return l;}
     if(type==BusComp||type==DynamicEQ){
         l.sideReadouts=true;const int top=240,bottom=editing?520:548,row=(bottom-top)/n;
