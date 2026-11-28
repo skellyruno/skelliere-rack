@@ -1203,15 +1203,39 @@ void PathStrip::paint(Graphics& g) {
         paintRaisedKey(g,r,Colour(focused?0xff49392a:lit?0xff292622:0xff211e1b),focused,false);
         if(focused){for(int halo=5;halo>=1;--halo){g.setColour(Colour(0xffeeb66e).withAlpha(.028f*float(6-halo)));g.drawRoundedRectangle(r.expanded(float(halo)),7.f,float(halo));}}
         g.setColour(focused?Colour(0xffffdfaa):lit?Colour(0xff96836a):Colour(0xff575043));g.drawRoundedRectangle(r.reduced(.7f),5,focused?1.55f:.7f);
-        if(model&&lit&&!focused){g.setColour(Colour(0xffa58c66));g.fillEllipse(r.getX()+6,r.getCentreY()-1.3f,2.6f,2.6f);}
+        if(model&&lit&&!focused&&count<=8){g.setColour(Colour(0xffa58c66));g.fillEllipse(r.getX()+6,r.getCentreY()-1.3f,2.6f,2.6f);}
         g.setColour(lit?pal::ink:pal::inkDim);g.setFont(font(count>6?11.5f:16.5f,false).withExtraKerningFactor(.025f));
-        g.drawFittedText(text,r.reduced(model?9.f:3.f,1.f).toNearestInt(),juce::Justification::centred,1);x+=width;
+        if(model&&count>8){
+            g.setFont(font(9.f,false));auto top=r.withHeight(13.f).translated(0,2.f);
+            g.drawFittedText(text.upToFirstOccurrenceOf("\n",false,false),top.toNearestInt(),juce::Justification::centred,1);
+            g.setFont(font(10.f,true));g.drawFittedText(text.fromFirstOccurrenceOf("\n",false,false),r.withTrimmedTop(14.f).reduced(3.f,1.f).toNearestInt(),juce::Justification::centred,1,.75f);
+        }else g.drawFittedText(text,r.reduced(model?9.f:3.f,1.f).toNearestInt(),juce::Justification::centred,1);
+        x+=width;
     };
     auto arrow=[&]{g.setColour(pal::inkDim);juce::Path p;const float cy=h*.5f,cx=x+arrowWidth*.5f;
         p.startNewSubPath(cx-2.5f,cy-4);p.lineTo(cx+1.5f,cy);p.lineTo(cx-2.5f,cy+4);g.strokePath(p,juce::PathStrokeType(1.2f));x+=arrowWidth;};
     key("IN",port,true,false);
     for(int s=0;s<kNumSlots;++s){const int t=proc.slotType(s);if(t==Empty)continue;arrow();
-        key(juce::String(displayName(t)),cell,!bypass&&proc.slotOn(s)&&(solo<0||solo==s),true,s==focusedSlot);}
+        auto label=juce::String(displayName(t));
+        if(count>8){
+            switch(t){
+                case NoiseGateUnified:label="GATE";break;
+                case Tune:label="TUNE";break;
+                case Eq:label="EQ";break;
+                case FastComp:label="76";break;
+                case ProgramOpto:label="OPTO";break;
+                case DeEsserUnified:label="ESS";break;
+                case FlangNative:label="FLANG";break;
+                case EchoUnified:label="ECHO";break;
+                case RoomUnified:label="VERB";break;
+                case Doubler:label="DBL";break;
+                case StereoUnified:label="STEREO";break;
+                case Limiter:label="LIMIT";break;
+                default:label=label.fromFirstOccurrenceOf("Skell ",false,false).toUpperCase().substring(0,6);break;
+            }
+            label=juce::String::charToString(juce::juce_wchar('A'+s))+"\n"+label;
+        }
+        key(label,cell,!bypass&&proc.slotOn(s)&&(solo<0||solo==s),true,s==focusedSlot);}
     arrow();key("OUT",port,true,false);
 }
 
