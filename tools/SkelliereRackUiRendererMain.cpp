@@ -88,6 +88,15 @@ int main(int argc, char** argv) {
         juce::DragAndDropTarget::SourceDetails wrong("mod:"+juce::String(skl::Exciter),tile,{});if(target.isInterestedInDragSource(wrong))return 1;
         processor.redo();sync();if(processor.slotType(1)!=tile->type)return 1;processor.undo();sync();
         std::puts("Library drag target, cancellation, exact empty-slot drop, occupied rejection, source identity and undo/redo passed");
+        processor.clearRack();if(!processor.addModule(skl::EchoUnified,1)||!processor.applyModulePreset(1,skl::EchoUnified,0))return 1;
+        sync();rackUI->revealSlot(1);auto& effect=*rack->slots[1];
+        if(!effect.artworkLayoutIsValid())return 1;
+        effect.showModulePresetMenu();bool effectMenu=false;
+        visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=3&&c.getWidth()<290)effectMenu=true;});
+        if(!effectMenu||!save("effect_preset_menu.png")){std::fprintf(stderr,"Compact effect preset popup missing\n");return 1;}
+        juce::PopupMenu::dismissAllActiveMenus();
+        std::puts("Compact effect preset popup and slim header layout passed");
+
     }
     skellcore::ui::headless::Options options;
     options.project="Skelliere Rack / "+juce::String(skl::activeCatalogCount())+" Skell effects";

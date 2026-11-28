@@ -294,7 +294,7 @@ void StripButton::mouseDown(const juce::MouseEvent& e) {
 SlotComponent::SlotComponent(SkellierProcessor& p, int i) : proc(p), index(i) {
     addAndMakeVisible(powerBtn);
     addChildComponent(modulePresetButton);modulePresetButton.setTooltip("Apply a starting-point preset to this effect only");modulePresetButton.getProperties().set("plain",true);modulePresetButton.getProperties().set("quiet",true);
-    modulePresetButton.onClick=[this]{const int originalType=type;const auto names=proc.modulePresetNames(type);if(names.isEmpty())return;juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());for(int j=0;j<names.size();++j)menu.addItem(j+1,names[j]);juce::Component::SafePointer<SlotComponent> safe(this);menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&modulePresetButton).withMinimumWidth(140),[safe,originalType](int choice){if(safe!=nullptr&&choice>0&&safe->type==originalType&&safe->proc.applyModulePreset(safe->index,originalType,choice-1))safe->repaint();});};
+    modulePresetButton.onClick=[this]{showModulePresetMenu();};
     addAndMakeVisible(artButton);addChildComponent(advancedButton);advancedButton.setTooltip("Open advanced DSP engine and controls");advancedButton.getProperties().set("plain",true);
     advancedButton.onClick=[this]{if(!hasAdvancedEngine(type)&&!hasNativePanel(type))return;auto* parent=findParentComponentOfClass<juce::AudioProcessorEditor>();if(!parent)return;std::unique_ptr<juce::Component> panel;if(hasNativePanel(type))panel=std::make_unique<NativePanel>(proc,index,type);else panel=std::make_unique<AdvancedPanel>(proc,index,type);juce::CallOutBox::launchAsynchronously(std::move(panel),parent->getLocalArea(this,advancedButton.getBounds()),parent);};
     artButton.setTooltip("Cycle original Skell metal finishes");
@@ -435,7 +435,7 @@ bool SlotComponent::artworkLayoutIsValid() const {
     if(cells.size()!=static_cast<size_t>(uiKnobCount(type)+(type==Tune?2:0)))return false;
     const auto body=getLocalBounds().withTrimmedTop(100).withTrimmedBottom(editing?46:23);
     if(!powerBtn.isVisible()||leftBtn.isVisible()!=editing||rightBtn.isVisible()!=editing||soloBtn.isVisible()!=editing||!removeBtn.isVisible()||artButton.isVisible()!=(editing&&type!=FastComp))return false;
-    const auto header=getLocalBounds().withHeight(26).reduced(4,0);
+    const auto header=getLocalBounds().withHeight(kHeaderHeight).reduced(4,0);
     if(modulePresetButton.isVisible()!=!proc.modulePresetNames(type).isEmpty())return false;
     if(modulePresetButton.isVisible()&&(!header.contains(modulePresetButton.getBounds())||modulePresetButton.getBounds().intersects(powerBtn.getBounds())||modulePresetButton.getBounds().intersects(removeBtn.getBounds())||(advancedButton.isVisible()&&modulePresetButton.getBounds().intersects(advancedButton.getBounds()))))return false;
     if(!header.contains(powerBtn.getBounds())||!header.contains(removeBtn.getBounds())||powerBtn.getBounds().intersects(removeBtn.getBounds()))return false;
@@ -521,11 +521,11 @@ void SlotComponent::resized() {
     const int w=getWidth(),h=getHeight();footRect=editing?Rectangle<int>(10,h-43,w-20,32):Rectangle<int>();
     if(type==Empty)return;
     // Single-row utility strip. Identity is engraved once on the faceplate.
-    powerBtn.setBounds(5,2,22,22);removeBtn.setBounds(w-27,2,22,22);
-    const int actionX=32,actionW=w-64;
+    powerBtn.setBounds(5,0,20,20);removeBtn.setBounds(w-25,0,20,20);
+    const int actionX=29,actionW=w-58;
     const bool both=advancedButton.isVisible()&&modulePresetButton.isVisible();
-    modulePresetButton.setBounds(actionX,4,both?actionW*2/3-2:actionW,18);
-    advancedButton.setBounds(both?actionX+actionW*2/3:actionX,4,both?actionW-actionW*2/3:actionW,18);
+    modulePresetButton.setBounds(actionX,2,both?actionW*2/3-2:actionW,16);
+    advancedButton.setBounds(both?actionX+actionW*2/3:actionX,2,both?actionW-actionW*2/3:actionW,16);
     advancedButton.getProperties().set("moduleHeader",true);modulePresetButton.getProperties().set("moduleHeader",true);modulePresetButton.getProperties().set("modulePreset",true);
     soloBtn.setBounds(25,h-38,27,23);leftBtn.setBounds(59,h-38,21,23);rightBtn.setBounds(84,h-38,21,23);
     artButton.setBounds(w-90,h-38,65,23);
@@ -592,11 +592,11 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         panelCache=juce::Image(juce::Image::ARGB,w*rasterScale,h*rasterScale,true);Graphics pg(panelCache);
         pg.addTransform(juce::AffineTransform::scale(float(rasterScale)));
         paintOriginalSurface(pg,getLocalBounds().toFloat(),type,nativeChoice);
-        const auto header=Rectangle<float>(0.f,0.f,float(w),26.f);
-        pg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff393a38),0.f,Colour(0xff0a0b0a),26.f));pg.fillRect(header);
+        const auto header=Rectangle<float>(0.f,0.f,float(w),float(kHeaderHeight));
+        pg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff43413b),0.f,Colour(0xff10110e),float(kHeaderHeight)));pg.fillRect(header);
         paintBrushed(pg,header,.20f);
         pg.setColour(Colour(0xffb0aaa0).withAlpha(.46f));pg.drawHorizontalLine(1,2.f,float(w-2));
-        pg.setColour(Colour(0xff050606));pg.drawHorizontalLine(25,0.f,float(w));
+        pg.setColour(Colour(0xff050606));pg.drawHorizontalLine(kHeaderHeight-1,0.f,float(w));
         if(type==SkellSSL){
             pg.setColour(Colour(0xff222625));pg.fillRect(juce::Rectangle<float>(9,38,float(w-18),30));
             pg.setColour(Colour(0xffa8aba4).withAlpha(.32f));pg.drawHorizontalLine(68,9.f,float(w-9));
@@ -605,7 +605,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
             pg.setColour(Colour(0xffaab1a9));pg.setFont(font(9.5f,true).withExtraKerningFactor(.14f));pg.drawText("SKELL / E-G CHANNEL",36,55,w-48,12,juce::Justification::centredLeft);
         }else{
         pg.setColour(ink);pg.setFont(font(14.5f,false).withExtraKerningFactor(.22f));
-        pg.drawText("SKELL",18,35,w-36,17,juce::Justification::centred,false);
+        pg.drawText("SKELL",18,31,w-36,17,juce::Justification::centred,false);
         pg.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultSerifFontName(),25.5f,juce::Font::bold|juce::Font::italic)).withExtraKerningFactor(.045f));
         const auto title=juce::String(displayName(type)).fromFirstOccurrenceOf(" ",false,false).toUpperCase();
         pg.setColour(p.light?Colour(0xfff8e5c5).withAlpha(.60f):juce::Colours::black.withAlpha(.65f));
@@ -767,6 +767,18 @@ void SlotComponent::mouseDown(const juce::MouseEvent& e) {
     if(!e.mods.isPopupMenu()&&(showTuneMenu(e.position)||selectTuneKey(e.position,true)))return;
     if(type!=Empty&&!e.mods.isPopupMenu())return;
     showSlotMenu();
+}
+void SlotComponent::showModulePresetMenu(){
+    const int originalType=type;const auto& presets=rackModulePresets(originalType);if(presets.empty())return;
+    juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
+    for(int j=0;j<int(presets.size());++j){const auto& preset=presets[size_t(j)];bool matches=int(preset.values.size())==info(originalType).numKnobs;
+        for(int k=0;matches&&k<info(originalType).numKnobs;++k)matches=std::abs(proc.apvts.getRawParameterValue(SkellierProcessor::knobId(index,k))->load()-toNorm(info(originalType).knobs[k],preset.values[size_t(k)]))<1e-5f;
+        menu.addItem(j+1,preset.name,true,matches);
+    }
+    auto options=juce::PopupMenu::Options().withTargetComponent(&modulePresetButton).withMinimumWidth(172).withStandardItemHeight(25).withMaximumNumColumns(1);
+    if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
+    juce::Component::SafePointer<SlotComponent> safe(this);
+    menu.showMenuAsync(options,[safe,originalType](int choice){if(safe!=nullptr&&choice>0&&safe->type==originalType&&safe->proc.applyModulePreset(safe->index,originalType,choice-1)){safe->repaint();if(safe->onNotice)safe->onNotice(juce::String(displayName(originalType))+" / "+rackModulePresets(originalType)[size_t(choice-1)].name);}});
 }
 void SlotComponent::showSlotMenu(){
     // Empty slots can add effects without opening the module library.
@@ -1083,9 +1095,8 @@ RackUI::RackUI(SkellierProcessor& p)
     for (auto* b : {&prevPreset, &nextPreset, &snapA, &snapB, &snapCopy, &undoBtn, &redoBtn, &clearBtn, &bypassBtn}) addAndMakeVisible(*b);
     // Keep factory IDs stable while showing the empty default first.
     presetBox.getProperties().set("rackPresetMenu",true);
+    presetBox.addSectionHeading("RACK MEMORY  /  FACTORY");
     presetBox.addItem(SkellierProcessor::factoryName(3),4);
-    presetBox.addSeparator();
-    presetBox.addSectionHeading("FACTORY RACKS");
     for (int i = 0; i < SkellierProcessor::numFactory(); ++i) if(i!=3)presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
     presetBox.setTextWhenNothingSelected("Custom rack");
     presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);

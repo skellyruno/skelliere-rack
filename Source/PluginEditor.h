@@ -69,7 +69,7 @@ public:
 
 class SlotComponent final : public juce::Component, public juce::DragAndDropTarget {
 public:
-    static constexpr int kWidth = rackgeo::width(true), kHeight = 654;
+    static constexpr int kWidth = rackgeo::width(true), kHeight = 654, kHeaderHeight = 20;
     int preferredWidth() const { return getWidth()>0?getWidth():kWidth; }
     SlotComponent(SkellierProcessor&, int index);
     int currentType() const { return type; }
@@ -90,6 +90,7 @@ public:
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
     void showSlotMenu();
+    void showModulePresetMenu();
     void mouseMove(const juce::MouseEvent&) override;
     void mouseEnter(const juce::MouseEvent& e) override { mouseMove(e);if(type==skl::Empty)repaint(); }
     void mouseExit(const juce::MouseEvent&) override { if(type==skl::Empty||tuneHover>=0){tuneHover=-1;repaint();} }
@@ -122,7 +123,7 @@ private:
     int appliedArtworkChoice = -1, nativeChoice = 0;
     juce::Rectangle<int> panelBounds;
     juce::Image panelCache;
-    juce::TextButton artButton{"FINISH"}, advancedButton{"ENGINE"}, modulePresetButton{"SELECT PRESET"};
+    juce::TextButton artButton{"FINISH"}, advancedButton{"ENGINE"}, modulePresetButton{"PRESET"};
     PowerButton powerBtn;
     std::unique_ptr<juce::ButtonParameterAttachment> powerAtt;
     juce::TextButton leftBtn{"<"}, rightBtn{">"}, removeBtn{"x"}, soloBtn{"S"};

@@ -620,11 +620,12 @@ inline void paintOriginalSurface(Graphics& g,juce::Rectangle<float> r,int type,i
     g.setGradientFill(juce::ColourGradient::vertical(juce::Colours::transparentBlack,f.getBottom()-8.f,juce::Colours::black.withAlpha(.30f),f.getBottom()));g.fillRect(f.withY(f.getBottom()-8.f).withHeight(8.f));
     paintIdentityFinish(g,f,type,p.light);
     if(type==Transient&&finish==1){juce::Graphics::ScopedSaveState st(g);juce::Path clip;clip.addRoundedRectangle(f,5.f);g.reduceClipRegion(clip);g.setOpacity(.90f);g.drawImage(impactOxideSurface(),f);g.setOpacity(1.f);g.setColour(Colour(0xfff4e8d1).withAlpha(.22f));g.fillRoundedRectangle(f,5.f);}
-    paintAnalogWear(g,f,p.light,0x521d+type*179+finish*11,1.30f);
+    paintAnalogWear(g,f,p.light,0x521d+type*179+finish*11,.72f);
     g.setColour((p.light?Colour(0xfffcf2d7):Colour(0xffc2b49a)).withAlpha(.25f));g.drawRoundedRectangle(r.reduced(3.f),5.f,.55f);
     g.setColour(juce::Colours::black.withAlpha(.62f));g.drawRoundedRectangle(r.reduced(5.f),4.f,.65f);
     g.setColour(p.accent.withAlpha(p.light?.20f:.32f));g.drawRoundedRectangle(r.reduced(7.5f),3.5f,.55f);
-    for(int i=0;i<4;++i)paintScrew(g,i%2?r.getRight()-15:r.getX()+15,i<2?r.getY()+15:r.getBottom()-15,6.8f,.8f*i);
+    // Power/remove actuators occupy the top rail; only the lower retaining screws remain visible.
+    for(int i=2;i<4;++i)paintScrew(g,i%2?r.getRight()-15:r.getX()+15,r.getBottom()-15,6.8f,.8f*i);
 }
 inline void paintOriginalMini(Graphics& g,juce::Rectangle<float> r,int type) {
     const auto p=originalSpec(type,1);

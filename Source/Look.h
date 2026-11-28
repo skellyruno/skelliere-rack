@@ -186,18 +186,18 @@ inline void paintHardwarePlate(Graphics& g,juce::Rectangle<float> r,Colour metal
         juce::Graphics::ScopedSaveState save(g);
         juce::Path clip;clip.addRoundedRectangle(face.getX(),face.getY(),face.getWidth(),face.getHeight(),rr);g.reduceClipRegion(clip);
         const bool light=metal.getPerceivedBrightness()>.46f;
-        juce::ColourGradient body(metal.interpolatedWith(Colour(0xfff8e9d6),light?.19f:.075f),face.getX(),face.getY(),
-            metal.interpolatedWith(Colour(0xff080a0a),light?.16f:.25f),face.getRight(),face.getBottom(),false);
+        juce::ColourGradient body(metal.interpolatedWith(Colour(0xfff8e9d6),light?.23f:.12f),face.getX(),face.getY(),
+            metal.interpolatedWith(Colour(0xff080a0a),light?.21f:.32f),face.getRight(),face.getBottom(),false);
         body.addColour(.44,metal);g.setGradientFill(body);g.fillRect(face);
-        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(light?.15f:.075f),
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(light?.17f:.10f),
             face.getX()+face.getWidth()*.22f,face.getY()+face.getHeight()*.14f,juce::Colours::transparentWhite,
             face.getRight(),face.getCentreY(),true));g.fillRect(face);
         if(brushed)paintBrushed(g,face,light?.82f:.72f);else {paintPeened(g,face,.65f);paintBrushed(g,face,.36f);}
-        if(r.getWidth()>90&&r.getHeight()>45){paintAnalogWear(g,face,light,739+int(r.getWidth())*13+int(r.getHeight())*7,.82f);
+        if(r.getWidth()>90&&r.getHeight()>45){paintAnalogWear(g,face,light,739+int(r.getWidth())*13+int(r.getHeight())*7,.48f);
             g.setGradientFill(juce::ColourGradient(Colour(0xffad8156).withAlpha(light?.085f:.045f),face.getX()+1,face.getBottom()-3,juce::Colours::transparentBlack,face.getX()+20,face.getBottom()-28,false));g.fillRect(face);
         }
         // Large reflected softbox and darker return, clipped to the metal.
-        g.setGradientFill(juce::ColourGradient(Colour(0xffffe9c7).withAlpha(light?.055f:.018f),face.getX()+face.getWidth()*.18f,face.getY()+face.getHeight()*.18f,juce::Colours::transparentWhite,face.getRight(),face.getBottom(),true));g.fillRect(face);
+        g.setGradientFill(juce::ColourGradient(Colour(0xffffe9c7).withAlpha(light?.075f:.035f),face.getX()+face.getWidth()*.18f,face.getY()+face.getHeight()*.18f,juce::Colours::transparentWhite,face.getRight(),face.getBottom(),true));g.fillRect(face);
         g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(light?.09f:.15f),face.getRight(),face.getBottom(),juce::Colours::transparentBlack,face.getX(),face.getCentreY(),true));g.fillRect(face);
         g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(.18f),face.getRight(),face.getCentreY(),juce::Colours::transparentBlack,face.getRight()-7.f,face.getCentreY(),false));g.fillRect(face);
         g.setGradientFill(juce::ColourGradient::vertical(juce::Colours::transparentBlack,face.getBottom()-8.f,
@@ -210,9 +210,9 @@ inline void paintHardwarePlate(Graphics& g,juce::Rectangle<float> r,Colour metal
     upper.lineTo(rim.getRight()-radius,rim.getY()+.9f);
     // Broad directional shoulder and a narrow specular peak. The same light
     // direction is used by the turned cap and recessed hardware fasteners.
-    g.setGradientFill(juce::ColourGradient(Colour(0xffe4e0d3).withAlpha(.36f),rim.getX(),rim.getY(),Colour(0xffbdab91).withAlpha(.08f),rim.getRight(),rim.getBottom(),false));
+    g.setGradientFill(juce::ColourGradient(Colour(0xffe4e0d3).withAlpha(.48f),rim.getX(),rim.getY(),Colour(0xffbdab91).withAlpha(.08f),rim.getRight(),rim.getBottom(),false));
     g.strokePath(upper,juce::PathStrokeType(2.4f,juce::PathStrokeType::curved),juce::AffineTransform::translation(.65f,.65f));
-    g.setColour(Colour(0xfff3e6ce).withAlpha(.36f));g.strokePath(upper,juce::PathStrokeType(.85f,juce::PathStrokeType::curved));
+    g.setColour(Colour(0xfff3e6ce).withAlpha(.48f));g.strokePath(upper,juce::PathStrokeType(.85f,juce::PathStrokeType::curved));
     juce::Path lower;lower.startNewSubPath(rim.getRight()-1.f,rim.getY()+radius);
     lower.lineTo(rim.getRight()-1.f,rim.getBottom()-radius);
     lower.quadraticTo(rim.getRight()-1.f,rim.getBottom()-1.f,rim.getRight()-radius,rim.getBottom()-1.f);
@@ -403,12 +403,12 @@ inline const juce::Image& capMount(){
             Colour(0xff100e0c),c+rad,c+rad,false);
         side.addColour(.38,Colour(0xff71624f));side.addColour(.74,Colour(0xff251e17));
         g.setGradientFill(side);
-        g.fillEllipse(c-rad*.985f,c-rad*.985f+17.f,rad*1.97f,rad*1.97f);
+        g.fillEllipse(c-rad*.985f,c-rad*.985f+22.f,rad*1.97f,rad*1.97f);
         g.setColour(juce::Colours::black.withAlpha(.46f));g.drawEllipse(c-rad*.982f,c-rad*.982f+7.f,rad*1.964f,rad*1.964f,1.3f);
         // Fluting on the exposed lower sidewall, not an added outer ring.
         for(int i=0;i<46;++i){const float a=.25f+float(i)*2.64f/45.f;
             const float x=c+std::cos(a)*rad*.968f,y=c+std::sin(a)*rad*.968f;
-            g.setColour(Colour(0xffc4ac88).withAlpha(.19f));g.drawLine(x,y+4.f,x,y+10.f,.75f);
+            g.setColour(Colour(0xffc4ac88).withAlpha(.29f));g.drawLine(x,y+5.f,x,y+15.f,.9f);
         }
         // The PNG skull is an alpha cutout. This backing is strictly inside
         // the original metal cap and makes its engraved mark legible.
@@ -610,37 +610,58 @@ public:
     juce::PopupMenu::Options getOptionsForComboBoxPopupMenu(juce::ComboBox& box,juce::Label& label) override {
         auto options=juce::LookAndFeel_V4::getOptionsForComboBoxPopupMenu(box,label);
         // Keep the main menu inside the editor rather than opening a separate desktop peer.
-        if(box.getProperties().contains("rackPresetMenu"))return options.withParentComponent(box.getParentComponent()).withMinimumWidth(360).withStandardItemHeight(56).withItemThatMustBeVisible(0);
+        if(box.getProperties().contains("rackPresetMenu"))return options.withParentComponent(box.getParentComponent()).withMinimumWidth(322).withStandardItemHeight(40).withItemThatMustBeVisible(0);
         return options;
     }
-    static int rackPresetIndex(const juce::String& name){
-        const auto& presets=skl::factory();for(int i=0;i<int(presets.size());++i)if(name==presets[size_t(i)].name)return i;return -1;
+    static bool rackMenu(const juce::PopupMenu::Options& options){
+        const auto* target=options.getTopLevelTargetComponent();
+        return target&&target->getProperties().contains("rackPresetMenu");
     }
-    juce::Font getPopupMenuFont() override { return font(15.0f); }
+    juce::Font getPopupMenuFont() override { return font(14.0f); }
     void getIdealPopupMenuItemSize(const juce::String& name,bool separator,int standardHeight,int& w,int& h) override {
         juce::LookAndFeel_V4::getIdealPopupMenuItemSize(name,separator,standardHeight,w,h);
-        if(!separator){h=juce::jmax(h,28);w=juce::jmax(w,170);if(rackPresetIndex(name)>=0){h=juce::jmax(h,56);w=juce::jmax(w,354);}}
+        if(!separator){h=juce::jmax(h,25);w=juce::jmax(w,158);}
     }
-    void drawPopupMenuItem(Graphics& g,const juce::Rectangle<int>& area,bool separator,bool active,bool highlighted,bool ticked,bool submenu,const juce::String& name,const juce::String& shortcut,const juce::Drawable* icon,const Colour* textColour) override {
-        const int id=rackPresetIndex(name);
-        if(separator||id<0){juce::LookAndFeel_V4::drawPopupMenuItem(g,area,separator,active,highlighted,ticked,submenu,name,shortcut,icon,textColour);return;}
-        const auto& preset=skl::factory()[size_t(id)];
-        const char* descriptions[]={"Pitch, polish & vocal control","Warmth, width & ambience","Balanced mix-bus control","Smooth lead vocal chain","Upfront vocal presence","Console colour & bus control"};
-        const int descIndex=id<3?id:id-1;const juce::String desc=id==3?"Start fresh / no effects":descIndex>=0&&descIndex<6?descriptions[descIndex]:"Factory effect chain";
-        auto row=area.toFloat().reduced(5.f,2.f);
-        g.setGradientFill(juce::ColourGradient::vertical(Colour(highlighted?0xff514431:ticked?0xff3a352b:0xff2a2925),row.getY(),Colour(highlighted?0xff30271b:0xff1b1a17),row.getBottom()));g.fillRoundedRectangle(row,5.f);
-        g.setColour((highlighted||ticked?pal::amber:Colour(0xff5a5449)).withAlpha(highlighted||ticked?.85f:.5f));g.drawRoundedRectangle(row,5.f,.8f);
-        auto left=row.removeFromLeft(37.f);g.setColour(Colour(0xff0b0d0b));g.fillRoundedRectangle(left.reduced(6,9),4);
-        g.setColour(ticked?Colour(0xffbce2a3):pal::amber);g.setFont(font(13.f,true));g.drawText(ticked?"OK":id==3?"00":juce::String(id<3?id+1:id).paddedLeft('0',2),left,juce::Justification::centred);
-        auto right=row.removeFromRight(106.f).reduced(7,6);auto text=row.reduced(3,5);
-        g.setFont(font(16.f,true));g.setColour(pal::ink.withAlpha(active?1.f:.4f));g.drawFittedText(name,text.removeFromTop(23).toNearestInt(),juce::Justification::centredLeft,1);
-        g.setFont(font(11.5f));g.setColour(Colour(0xffbdb19d));g.drawFittedText(desc,text.toNearestInt(),juce::Justification::centredLeft,1);
-        g.setFont(font(10.5f,true));g.setColour(ticked?Colour(0xffbce2a3):pal::inkDim);g.drawText(ticked?"LOADED":juce::String(int(preset.slots.size()))+" / 8",right.removeFromTop(17),juce::Justification::centredRight);
-        const auto strip=right.withHeight(12).withY(right.getY()+3);const float step=strip.getWidth()/8.f;
-        for(int j=0;j<8;++j){const auto cell=juce::Rectangle<float>(strip.getX()+step*j,strip.getY(),step-2.f,12.f);Colour ink(0xff45443d);if(j<int(preset.slots.size())){switch(skl::info(preset.slots[size_t(j)].type).cat){case CatDynamics:ink=Colour(0xffbf9260);break;case CatTone:ink=Colour(0xff88b09a);break;case CatSpace:ink=Colour(0xff8e9ebd);break;default:ink=Colour(0xffb8ada1);break;}}g.setColour(ink);g.fillRoundedRectangle(cell,2.f);}
+    void getIdealPopupMenuItemSizeWithOptions(const juce::String& name,bool separator,int height,int& w,int& h,const juce::PopupMenu::Options& options) override {
+        getIdealPopupMenuItemSize(name,separator,height,w,h);
+        if(rackMenu(options)&&!separator){h=40;w=juce::jmax(w,316);}
+    }
+    void drawPopupMenuItemWithOptions(Graphics& g,const juce::Rectangle<int>& area,bool highlighted,const juce::PopupMenu::Item& item,const juce::PopupMenu::Options& options) override {
+        if(!rackMenu(options)||item.isSeparator||item.itemID<1||item.itemID>int(skl::factory().size())){juce::LookAndFeel_V4::drawPopupMenuItemWithOptions(g,area,highlighted,item,options);return;}
+        const int id=item.itemID-1;const auto& preset=skl::factory()[size_t(id)];
+        auto r=area.toFloat().reduced(9.f,1.f);
+        // One continuous engraved selector, not stacked cards. The loaded row
+        // is a machined brass slide in the recessed black memory bank.
+        if(highlighted||item.isTicked){
+            juce::ColourGradient brass(Colour(highlighted?0xffbaa17b:0xff8b7656),r.getX(),r.getY(),Colour(0xff56432d),r.getRight(),r.getBottom(),false);
+            brass.addColour(.42,Colour(0xff8f7653));g.setGradientFill(brass);g.fillRoundedRectangle(r,2.f);
+            paintBrushed(g,r,.62f);g.setColour(Colour(0xffe9d1a4).withAlpha(.64f));g.drawHorizontalLine(int(r.getY()),r.getX()+2,r.getRight()-2);
+            g.setColour(Colour(0xff16120c));g.drawHorizontalLine(int(r.getBottom()-1),r.getX()+2,r.getRight()-2);
+        }else{g.setColour(Colour(0xff716451).withAlpha(.30f));g.drawHorizontalLine(int(r.getBottom()-1),r.getX()+7,r.getRight()-7);}
+        auto lamp=r.removeFromLeft(24.f);auto lens=juce::Rectangle<float>(lamp.getCentreX()-4,lamp.getCentreY()-4,8,8);
+        g.setColour(Colour(0xff070806));g.fillEllipse(lens.expanded(1.8f));g.setColour(Colour(0xff9b8667));g.drawEllipse(lens.expanded(.8f),.65f);
+        g.setGradientFill(juce::ColourGradient::vertical(Colour(item.isTicked?0xffe2ffbd:0xff53554a),lens.getY(),Colour(item.isTicked?0xff47794a:0xff181c17),lens.getBottom()));g.fillEllipse(lens);
+        const auto ink=(highlighted||item.isTicked)?Colour(0xffffefd5):pal::ink;
+        auto number=r.removeFromLeft(31.f);g.setColour(ink.withAlpha(.78f));g.setFont(font(12.f,true).withExtraKerningFactor(.10f));g.drawText(juce::String(id==3?0:id<3?id+1:id).paddedLeft('0',2),number,juce::Justification::centredLeft);
+        auto count=r.removeFromRight(61.f);g.setFont(font(10.5f,true).withExtraKerningFactor(.09f));g.drawText(juce::String(int(preset.slots.size()))+" FX",count.reduced(4,0),juce::Justification::centredRight);
+        g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultSerifFontName(),19.f,juce::Font::bold)).withExtraKerningFactor(.025f));g.setColour(Colour(0xff0b0906).withAlpha(.65f));g.drawFittedText(item.text,r.translated(0,1).toNearestInt(),juce::Justification::centredLeft,1);
+        g.setColour(ink);g.drawFittedText(item.text,r.toNearestInt(),juce::Justification::centredLeft,1);
     }
     void drawPopupMenuBackground(Graphics& g,int w,int h) override {
-        g.fillAll(Colour(0xff181715));g.setColour(Colour(0xff827664));g.drawRect(0,0,w,h,1);g.setColour(Colour(0xff302b24));g.drawRect(2,2,w-4,h-4,1);
+        g.fillAll(Colour(0xff181715));g.setColour(Colour(0xff93836c));g.drawRect(0,0,w,h,1);g.setColour(Colour(0xff302b24));g.drawRect(2,2,w-4,h-4,1);
+    }
+    void drawPopupMenuBackgroundWithOptions(Graphics& g,int w,int h,const juce::PopupMenu::Options& options) override {
+        if(!rackMenu(options)){drawPopupMenuBackground(g,w,h);return;}
+        auto b=juce::Rectangle<float>(0,0,float(w),float(h));g.fillAll(Colour(0xff0b0a08));paintHardwarePlate(g,b.reduced(1),Colour(0xff514737),true,5.f,3.f);
+        paintRecessedWindow(g,b.reduced(6),3.f);
+    }
+    void getIdealPopupMenuSectionHeaderSizeWithOptions(const juce::String& name,int height,int& w,int& h,const juce::PopupMenu::Options& options) override {
+        juce::LookAndFeel_V4::getIdealPopupMenuSectionHeaderSizeWithOptions(name,height,w,h,options);
+        if(rackMenu(options)){h=30;w=juce::jmax(w,316);}
+    }
+    void drawPopupMenuSectionHeaderWithOptions(Graphics& g,const juce::Rectangle<int>& area,const juce::String& name,const juce::PopupMenu::Options& options) override {
+        if(!rackMenu(options)){juce::LookAndFeel_V4::drawPopupMenuSectionHeaderWithOptions(g,area,name,options);return;}
+        g.setColour(Colour(0xffd8bc90));g.setFont(font(11.5f,true).withExtraKerningFactor(.16f));g.drawFittedText(name,area.reduced(15,3),juce::Justification::centredLeft,1);
     }
 
     void fillTextEditorBackground(Graphics& g,int w,int h,juce::TextEditor&) override {
@@ -838,7 +859,7 @@ public:
         // Fixed reflected studio light; the original cap itself still rotates.
         {juce::Graphics::ScopedSaveState save(g);
             juce::Path clip;clip.addEllipse(cx-capR*.94f,cy-capR*.94f,capR*1.88f,capR*1.88f);g.reduceClipRegion(clip);
-            juce::ColourGradient sheen(Colour(0xffffe8c5).withAlpha(.075f),cx-capR*.65f,cy-capR*.7f,
+            juce::ColourGradient sheen(Colour(0xffffe8c5).withAlpha(.11f),cx-capR*.65f,cy-capR*.7f,
                 juce::Colours::transparentWhite,cx+capR*.35f,cy+capR*.25f,true);
             sheen.addColour(.5,juce::Colours::transparentWhite);g.setGradientFill(sheen);
             g.fillEllipse(cx-capR*.94f,cy-capR*.94f,capR*1.88f,capR*1.88f);
