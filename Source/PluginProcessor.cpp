@@ -558,7 +558,7 @@ void SkellierProcessor::applyFactory(int index) {
     }
 }
 
-// Explicit one-shot import; no polling or audio-thread IPC.
+// Validated key import. Heartbeat filtering happens on the message thread.
 bool SkellierProcessor::applyReceivedTuning(int slot,const skellcore::world::MusicalTuning& tuning) {
     if(slot<0||slot>=kNumSlots||slotType(slot)!=Tune||!tuning.valid()||
        tuning.mask!=skellcore::world::diatonicMask(tuning.root,tuning.mode))return false;
@@ -573,6 +573,25 @@ bool SkellierProcessor::receiveSkellKey(int slot) {
     skellcore::world::LocalTuningBus bus;
     skellcore::world::MusicalTuning tuning;std::uint32_t version=0;
     return bus.open()&&bus.latest(tuning,version)&&applyReceivedTuning(slot,tuning);
+}
+
+bool SkellierProcessor::acceptSkellKeyPacket(const skellcore::world::MusicalTuning* tuning) {
+    if(!tuning){lastKeyPayload=0;return false;}
+    if(!tuning->valid()||tuning->mask!=skellcore::world::diatonicMask(tuning->root,tuning->mode))return false;
+    const auto payload=skellcore::world::packMusicalTuning(*tuning,1);
+    if(payload==lastKeyPayload)return false;
+    for(int s=0;s<kNumSlots;++s)if(slotType(s)==Tune){
+        if(!applyReceivedTuning(s,*tuning))return false;
+        lastKeyPayload=payload;return true;
+    }
+    return false;
+}
+void SkellierProcessor::pollSkellKey(){
+#if JUCE_WINDOWS
+    skellcore::world::MusicalTuning tuning;std::uint32_t version=0;
+    if(keyBus.open()&&keyBus.latest(tuning,version))acceptSkellKeyPacket(&tuning);
+    else acceptSkellKeyPacket(nullptr);
+#endif
 }
 
 // ------------------------------------------------------------------ undo, snapshots, strips
@@ -669,6 +688,56 @@ bool SkellierProcessor::loadStrip(const juce::String& name) {
 }
 void SkellierProcessor::deleteStrip(const juce::String& name) {
     stripsFolder().getChildFile(juce::File::createLegalFileName(name) + ".xml").deleteFile();
+}
+
+// Portable user presets: bounded XML, explicit format and module type.
+// Rack exports contain the rack's slots, not host automation or global trim.
+namespace {
+bool validUnit(const juce::XmlElement& xml,const juce::String& key){
+    if(!xml.hasAttribute(key))return false;
+    const auto v=xml.getStringAttribute(key);if(v.isEmpty()||v.containsOnly("0123456789.eE+-")==false)return false;
+    const auto d=v.getDoubleValue();return std::isfinite(d)&&d>=0.&&d<=1.;
+}
+std::unique_ptr<juce::XmlElement> readPresetXml(const juce::File& file){
+    if(!file.existsAsFile()||file.getSize()<=0||file.getSize()>262144)return {};
+    return juce::XmlDocument::parse(file.loadFileAsString());
+}
+}
+bool SkellierProcessor::saveRackPreset(const juce::File& file) const {
+    return file.replaceWithText(captureRack());
+}
+bool SkellierProcessor::loadRackPreset(const juce::File& file){
+    auto xml=readPresetXml(file);if(!xml||!xml->hasTagName("RACK")||xml->getNumChildElements()!=kNumSlots)return false;
+    bool seen[kNumSlots]{};
+    for(auto* e:xml->getChildWithTagNameIterator("SLOT")){
+        const int slot=e->getIntAttribute("i",-1),t=e->getIntAttribute("type",-1);
+        if(slot<0||slot>=kNumSlots||seen[slot]||t<0||t>=kNumRackTypes||!importedAvailable(t))return false;
+        seen[slot]=true;for(int k=0;k<kMaxKnobs;++k)if(!validUnit(*e,"k"+juce::String(k)))return false;
+    }
+    for(bool present:seen)if(!present)return false;
+    pushUndo();restoreRack(xml->toString());return true;
+}
+bool SkellierProcessor::saveEffectPreset(int slot,int expectedType,const juce::File& file) const {
+    if(slot<0||slot>=kNumSlots||expectedType<=Empty||slotType(slot)!=expectedType)return false;
+    const auto v=readSlot(slot);juce::XmlElement e("SKELL_EFFECT");e.setAttribute("version",1);e.setAttribute("type",v.type);
+    for(int k=0;k<kMaxKnobs;++k)e.setAttribute("k"+juce::String(k),double(v.k[k]));
+    e.setAttribute("humanize",double(v.humanize));
+    for(int k=0;k<kSslExtraCount;++k)e.setAttribute("ssl"+juce::String(k),double(v.ssl[k]));
+    for(int k=0;k<kAdvancedCount;++k)e.setAttribute("adv"+juce::String(k),double(v.advanced[k]));
+    for(int k=0;k<kNativeControlCount;++k)e.setAttribute("native"+juce::String(k),double(v.native[k]));
+    return file.replaceWithText(e.toString());
+}
+bool SkellierProcessor::loadEffectPreset(int slot,int expectedType,const juce::File& file){
+    if(slot<0||slot>=kNumSlots||expectedType<=Empty||slotType(slot)!=expectedType||!importedAvailable(expectedType))return false;
+    auto e=readPresetXml(file);if(!e||!e->hasTagName("SKELL_EFFECT")||e->getIntAttribute("version")!=1||e->getIntAttribute("type",-1)!=expectedType)return false;
+    auto v=readSlot(slot);
+    auto read=[&](const juce::String& key,float& target){if(!validUnit(*e,key))return false;target=float(e->getDoubleAttribute(key));return true;};
+    for(int k=0;k<kMaxKnobs;++k)if(!read("k"+juce::String(k),v.k[k]))return false;
+    if(!read("humanize",v.humanize))return false;
+    for(int k=0;k<kSslExtraCount;++k)if(!read("ssl"+juce::String(k),v.ssl[k]))return false;
+    for(int k=0;k<kAdvancedCount;++k)if(!read("adv"+juce::String(k),v.advanced[k]))return false;
+    for(int k=0;k<kNativeControlCount;++k)if(!read("native"+juce::String(k),v.native[k]))return false;
+    pushUndo();writeSlot(slot,v);return true;
 }
 
 // ------------------------------------------------------------------ state

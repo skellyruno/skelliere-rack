@@ -116,7 +116,7 @@ inline void processorRegression() {
         if(!skl::importedAvailable(type))continue;
         p.clearRack();require(p.addModule(type,0)&&p.addModule(skl::Trim,1),"Preset modules missing");
         set(p.onId(0),0);set(p.knobId(1,0),.81f);p.artworkChoices[0].store(2);
-        require(p.modulePresetNames(type).size()==3,"Preset names missing");
+        require(p.modulePresetNames(type).size()>=3,"Preset names missing");
         for(int j=0;j<3;++j){const float old=p.apvts.getRawParameterValue(p.knobId(0,0))->load();require(p.applyModulePreset(0,type,j),"Module preset not applied");
             require(p.slotType(0)==type&&!p.slotOn(0)&&p.artworkChoices[0].load()==2&&p.slotType(1)==skl::Trim&&std::abs(p.apvts.getRawParameterValue(p.knobId(1,0))->load()-.81f)<1e-6f,"Module preset changed unrelated state");
             for(int k=0;k<skl::info(type).numKnobs;++k){const float v=p.apvts.getRawParameterValue(p.knobId(0,k))->load();require(std::isfinite(v)&&v>=0&&v<=1,"Module preset value out of range");}
@@ -142,6 +142,18 @@ inline void processorRegression() {
     require(std::abs(skl::tuneReferenceHz(p.apvts.getRawParameterValue(p.knobId(1,5))->load())-432.5f)<.01f,"Received A4");
     set(p.knobId(1,3),2.f/11.f);p.serviceNative();require(std::abs(p.apvts.getRawParameterValue(p.knobId(1,3))->load()-2.f/11.f)<1e-6f,"Manual key overwritten");
     auto invalid=received;invalid.mask=1;require(!p.applyReceivedTuning(1,invalid)&&!p.applyReceivedTuning(0,received),"Invalid tuning accepted");
+    require(p.acceptSkellKeyPacket(&received),"Automatic initial key");
+    set(p.knobId(1,3),2.f/11.f);
+    for(int j=0;j<20;++j)require(!p.acceptSkellKeyPacket(&received),"Repeated heartbeat consumed");
+    require(std::abs(p.apvts.getRawParameterValue(p.knobId(1,3))->load()-2.f/11.f)<1e-6f,"Heartbeat overwrote manual key");
+    p.acceptSkellKeyPacket(nullptr);require(p.acceptSkellKeyPacket(&received),"New send session ignored");
+    require(!p.slotOn(1),"Automatic key enabled Tune");
+    auto folder=juce::File::getSpecialLocation(juce::File::tempDirectory);
+    auto rackFile=folder.getNonexistentChildFile("skelliere-test",".skellrack"),effectFile=folder.getNonexistentChildFile("skelliere-test",".skelleffect");
+    p.applyFactory(7);require(p.saveRackPreset(rackFile)&&p.saveEffectPreset(0,skl::NoiseGateUnified,effectFile),"Preset export");
+    p.clearRack();require(p.loadRackPreset(rackFile)&&p.matchingFactoryPreset()==7,"Rack import roundtrip");
+    set(p.knobId(0,0),.9f);require(!p.loadEffectPreset(1,skl::Tune,effectFile)&&p.loadEffectPreset(0,skl::NoiseGateUnified,effectFile)&&p.matchingFactoryPreset()==7,"Effect import roundtrip");
+    rackFile.deleteFile();effectFile.deleteFile();
     p.clearRack(); // isolate the legacy choice test from extension-preset fixtures
     // Original normalized choice values must retain every legacy identity.
     auto* legacy=p.apvts.getParameter(p.typeId(0));

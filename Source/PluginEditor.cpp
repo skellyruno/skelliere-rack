@@ -331,7 +331,7 @@ void SlotComponent::rebuild() {
     setTitle("Bay "+slotLetter(index)+(type==Empty?juce::String(" / Empty. Enter to add effect"):" / "+juce::String(displayName(type))));
     cells.clear();tuneHover=-1;
     const bool filled = type != Empty;
-    artButton.setVisible(filled&&editing&&type!=FastComp);advancedButton.setVisible(hasAdvancedEngine(type)||hasNativePanel(type));if(hasNativePanel(type))advancedButton.setButtonText(type==GlitchNative?"PATTERN":"ENGINE");modulePresetButton.setVisible(filled&&!proc.modulePresetNames(type).isEmpty());
+    artButton.setVisible(filled&&editing&&type!=FastComp);advancedButton.setVisible(hasAdvancedEngine(type)||hasNativePanel(type));if(hasNativePanel(type))advancedButton.setButtonText(type==GlitchNative?"PATTERN":"ENGINE");modulePresetButton.setVisible(filled);
     appliedArtworkChoice = -1; panelCache={};
     powerBtn.setVisible(filled);
     for(auto* c:{&leftBtn,&rightBtn,&soloBtn})c->setVisible(filled&&editing);removeBtn.setVisible(filled);
@@ -450,7 +450,7 @@ bool SlotComponent::artworkLayoutIsValid() const {
     const auto body=getLocalBounds().withTrimmedTop(100).withTrimmedBottom(editing?46:23);
     if(!powerBtn.isVisible()||leftBtn.isVisible()!=editing||rightBtn.isVisible()!=editing||soloBtn.isVisible()!=editing||!removeBtn.isVisible()||artButton.isVisible()!=(editing&&type!=FastComp))return false;
     const auto header=getLocalBounds().withHeight(kHeaderHeight).reduced(4,0);
-    if(modulePresetButton.isVisible()!=!proc.modulePresetNames(type).isEmpty())return false;
+    if(!modulePresetButton.isVisible())return false;
     if(modulePresetButton.isVisible()&&(!header.contains(modulePresetButton.getBounds())||modulePresetButton.getBounds().intersects(powerBtn.getBounds())||modulePresetButton.getBounds().intersects(removeBtn.getBounds())||(advancedButton.isVisible()&&modulePresetButton.getBounds().intersects(advancedButton.getBounds()))))return false;
     if(!header.contains(powerBtn.getBounds())||!header.contains(removeBtn.getBounds())||powerBtn.getBounds().intersects(removeBtn.getBounds()))return false;
     if(advancedButton.isVisible()&&(!header.contains(advancedButton.getBounds())||advancedButton.getBounds().intersects(powerBtn.getBounds())||advancedButton.getBounds().intersects(removeBtn.getBounds())))return false;
@@ -853,17 +853,37 @@ void SlotComponent::mouseDown(const juce::MouseEvent& e) {
 bool SlotComponent::keyPressed(const juce::KeyPress& key){if(key==juce::KeyPress::returnKey){showSlotMenu();return true;}return false;}
 void SlotComponent::showModulePresetMenu(){
     if(proc.slotType(index)!=type)return;
-    const int originalType=type;const auto& presets=rackModulePresets(originalType);if(presets.empty())return;
+    const int originalType=type;const auto& presets=rackModulePresets(originalType);if(originalType==Empty)return;
     juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
     for(int j=0;j<int(presets.size());++j){const auto& preset=presets[size_t(j)];bool matches=int(preset.values.size())==info(originalType).numKnobs;
         for(int k=0;matches&&k<info(originalType).numKnobs;++k)matches=std::abs(proc.apvts.getRawParameterValue(SkellierProcessor::knobId(index,k))->load()-toNorm(info(originalType).knobs[k],preset.values[size_t(k)]))<1e-5f;
         menu.addItem(j+1,preset.name,true,matches);
     }
-    auto options=juce::PopupMenu::Options().withTargetComponent(&modulePresetButton).withMinimumWidth(172).withStandardItemHeight(25).withMaximumNumColumns(1);
+    menu.addSeparator();menu.addItem(1001,"Save effect preset...");menu.addItem(1002,"Load effect preset...");
+    auto options=juce::PopupMenu::Options().withTargetComponent(&modulePresetButton).withMinimumWidth(208).withStandardItemHeight(24).withMaximumNumColumns(1);
     if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
     juce::Component::SafePointer<SlotComponent> safe(this);
     const auto revision=proc.slotRevision(index);
-    menu.showMenuAsync(options,[safe,originalType,revision](int choice){if(safe!=nullptr&&choice>0&&safe->type==originalType&&safe->actionStillValid(originalType,revision)&&safe->proc.applyModulePreset(safe->index,originalType,choice-1)){safe->repaint();if(safe->onNotice)safe->onNotice(juce::String(displayName(originalType))+" / "+rackModulePresets(originalType)[size_t(choice-1)].name);}});
+    menu.showMenuAsync(options,[safe,originalType,revision](int choice){
+        if(safe==nullptr||choice<=0||safe->type!=originalType||!safe->actionStillValid(originalType,revision))return;
+        if(choice==1001||choice==1002){safe->chooseEffectPresetFile(choice==1001);return;}
+        if(safe->proc.applyModulePreset(safe->index,originalType,choice-1)){safe->repaint();if(safe->onNotice)safe->onNotice(juce::String(displayName(originalType))+" / "+rackModulePresets(originalType)[size_t(choice-1)].name);}
+    });
+}
+void SlotComponent::chooseEffectPresetFile(bool save){
+    const int originalType=type;const auto revision=proc.slotRevision(index);
+    if(effectPresetChooser)return;
+    effectPresetChooser=std::make_unique<juce::FileChooser>(save?"Save effect preset":"Load effect preset",juce::File::getSpecialLocation(juce::File::userDocumentsDirectory),"*.skelleffect");
+    juce::Component::SafePointer<SlotComponent> safe(this);
+    effectPresetChooser->launchAsync((save?juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::warnAboutOverwriting:juce::FileBrowserComponent::openMode)|juce::FileBrowserComponent::canSelectFiles,[safe,save,originalType,revision](const juce::FileChooser& chooser){
+        if(safe==nullptr)return;auto file=chooser.getResult();if(file!=juce::File{}&&safe->actionStillValid(originalType,revision)){
+            if(save&&!file.hasFileExtension("skelleffect"))file=file.withFileExtension("skelleffect");
+            const bool ok=save?safe->proc.saveEffectPreset(safe->index,originalType,file):safe->proc.loadEffectPreset(safe->index,originalType,file);
+            if(safe->onNotice)safe->onNotice(ok?(save?"Effect preset saved":"Effect preset loaded"):"Invalid effect preset or file error");safe->repaint();
+        }
+        // Dispose after the chooser's callback returns.
+        juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->effectPresetChooser.reset();});
+    });
 }
 void SlotComponent::showSlotMenu(juce::Point<int> anchor){
     if(proc.slotType(index)!=type)rebuild();
@@ -1213,27 +1233,30 @@ RackUI::RackUI(SkellierProcessor& p)
     for (auto* b : {&prevPreset, &nextPreset, &snapA, &snapB, &snapCopy, &undoBtn, &redoBtn, &clearBtn, &bypassBtn}) addAndMakeVisible(*b);
     // Keep factory IDs stable while showing the empty default first.
     presetBox.getProperties().set("rackPresetMenu",true);
-    presetBox.addSectionHeading("RACK MEMORY  /  INIT");
+    presetBox.addSectionHeading("PRESET LIBRARY");
     presetBox.addItem(SkellierProcessor::factoryName(3),4);
-    presetBox.addSectionHeading("VOCAL CHAINS");
-    for(int i:{0,1,4,5})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
-    presetBox.addSectionHeading("MIX BUS CHAINS");
-    for(int i:{2,6})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
-    // Additional factory entries remain reachable if the catalog grows.
     presetBox.addSectionHeading("RECORDING READY");
-    for(int i=7;i<SkellierProcessor::numFactory();++i)presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
+    for(int i=7;i<SkellierProcessor::numFactory();++i)presetBox.addItem(SkellierProcessor::factoryName(i).replace("Record - ",""),i+1);
+    presetBox.addSectionHeading("CLASSIC VOCAL");
+    for(int i:{0,1,4,5})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
+    presetBox.addSectionHeading("MIX BUS");
+    for(int i:{2,6})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
+    presetBox.addSeparator();
+    presetBox.addItem("Save rack preset...",1001);
+    presetBox.addItem("Load rack preset...",1002);
     presetBox.setTextWhenNothingSelected("Custom rack");
     presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
     presetBox.beforeShow=[this]{refreshPresetDisplay();};
     presetBox.onChange = [this] {
-        const int selected=presetBox.getSelectedId()-1;if(selected<0)return;
+        const int id=presetBox.getSelectedId();if(id==1001||id==1002){refreshPresetDisplay();chooseRackPresetFile(id==1001);return;}
+        const int selected=id-1;if(selected<0||selected>=SkellierProcessor::numFactory())return;
         proc.applyFactory(selected);
         say("Rack preset: " + SkellierProcessor::factoryName(selected));
     };
     addAndMakeVisible(presetBox);
     auto stepPreset = [this](int d) {
         refreshPresetDisplay();
-        const int n=presetBox.getNumItems(),index=presetBox.getSelectedItemIndex();if(n==0)return;
+        const int n=SkellierProcessor::numFactory(),index=presetBox.getSelectedItemIndex();if(n==0)return;
         const int next=index<0?(d>0?0:n-1):(index+d+n)%n;
         presetBox.setSelectedItemIndex(next,juce::sendNotificationSync);
     };
@@ -1358,6 +1381,19 @@ void RackUI::showMoreStrips(){
 }
 void RackUI::closeStripDrawer(){stripsToggle.setToggleState(false,juce::dontSendNotification);stripDrawer.setVisible(false);}
 void RackUI::saveNamedStrip(const juce::String& name){if(proc.saveStrip(name)){stripName.clear();rebuildStripButtons();say("Saved dream strip: "+name);}else say("Could not save strip. Check folder permissions.");}
+void RackUI::chooseRackPresetFile(bool save){
+    if(rackPresetChooser)return;
+    rackPresetChooser=std::make_unique<juce::FileChooser>(save?"Save rack preset":"Load rack preset",juce::File::getSpecialLocation(juce::File::userDocumentsDirectory),"*.skellrack");
+    juce::Component::SafePointer<RackUI> safe(this);
+    rackPresetChooser->launchAsync((save?juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::warnAboutOverwriting:juce::FileBrowserComponent::openMode)|juce::FileBrowserComponent::canSelectFiles,[safe,save](const juce::FileChooser& chooser){
+        if(safe==nullptr)return;auto file=chooser.getResult();if(file!=juce::File{}){
+            if(save&&!file.hasFileExtension("skellrack"))file=file.withFileExtension("skellrack");
+            const bool ok=save?safe->proc.saveRackPreset(file):safe->proc.loadRackPreset(file);
+            safe->say(ok?(save?"Rack preset saved":"Rack preset loaded"):"Invalid rack preset or file error");safe->refreshPresetDisplay();
+        }
+        juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->rackPresetChooser.reset();});
+    });
+}
 void RackUI::refreshPresetDisplay(){if(!presetBox.isPopupActive()){const int id=proc.matchingFactoryPreset()+1;if(presetBox.getSelectedId()!=id)presetBox.setSelectedId(id,juce::dontSendNotification);}}
 void RackUI::clearDragFeedback(){for(auto& slot:strip.slots)slot->clearDragFeedback();}
 void RackUI::syncScaleButtons(float scale){const float values[]={.8f,.9f,1.f,1.25f,1.5f};for(int i=0;i<5;++i)scaleBtn[i].setToggleState(std::abs(scale-values[i])<.001f,juce::dontSendNotification);}

@@ -108,6 +108,8 @@ public:
     bool acceptsDrop(const SourceDetails&,bool copy) const;
     void showSlotMenu(juce::Point<int> anchor={-1,-1});
     void showModulePresetMenu();
+    void chooseEffectPresetFile(bool save);
+    std::unique_ptr<juce::FileChooser> effectPresetChooser;
     void mouseMove(const juce::MouseEvent&) override;
     void mouseEnter(const juce::MouseEvent& e) override { mouseMove(e);if(type==skl::Empty)repaint(); }
     void mouseExit(const juce::MouseEvent&) override { if(type==skl::Empty||tuneHover>=0){tuneHover=-1;repaint();} }
@@ -306,6 +308,8 @@ private:
         std::function<void()> beforeShow;
         void showPopup() override {if(!isPopupActive()&&beforeShow)beforeShow();juce::ComboBox::showPopup();}
     } presetBox;
+    void chooseRackPresetFile(bool save);
+    std::unique_ptr<juce::FileChooser> rackPresetChooser;
     std::unique_ptr<juce::ButtonParameterAttachment> bypassAtt;
     LcdDisplay lcd;
     LevelMeter meters;

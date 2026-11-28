@@ -59,9 +59,9 @@ int main(int argc, char** argv) {
         auto save=[&](const juce::String& name){auto image=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);auto f=output.getChildFile(name);f.deleteFile();juce::FileOutputStream stream(f);juce::PNGImageFormat png;return image.isValid()&&stream.openedOk()&&png.writeImageToStream(image,stream);};
         juce::ComboBox* preset=nullptr;visit(editor,[&](juce::Component& c){if(auto* box=dynamic_cast<juce::ComboBox*>(&c))if(box->getProperties().contains("rackPresetMenu"))preset=box;});
         if(!preset||preset->getSelectedId()!=4||preset->getItemId(0)!=4||!save("fresh_empty.png"))return 1;
-        const int expectedOrder[]={4,1,2,5,6,3,7,8,9,10,11,12,13,14};
-        if(preset->getNumItems()!=14)return 1;
-        for(int i=0;i<14;++i)if(preset->getItemId(i)!=expectedOrder[i])return 1;
+        const int expectedOrder[]={4,8,9,10,11,12,13,14,1,2,5,6,3,7,1001,1002};
+        if(preset->getNumItems()!=16)return 1;
+        for(int i=0;i<16;++i)if(preset->getItemId(i)!=expectedOrder[i])return 1;
         preset->showPopup();
         bool actualMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=10&&c.getWidth()>=376)actualMenu=true;});
         if(!actualMenu||!save("main_preset_menu.png")){std::fprintf(stderr,"Actual preset popup missing\n");return 1;}

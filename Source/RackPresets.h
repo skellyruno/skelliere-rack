@@ -2,6 +2,7 @@
 #include "Modules.h"
 #include <vector>
 #include <utility>
+#include <array>
 
 namespace skl {
 struct FSlot { int type; std::vector<std::pair<int, float>> set; bool on=true; };   // knob index -> real value
@@ -80,7 +81,7 @@ inline const std::vector<FPreset>& factory() {
         { "Record - Bright Pop", {
             {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
-            {Eq,{{0,80.0f},{1,-1.0f},{2,-2.0f},{3,1.5f},{4,2.7f}}},
+            {Eq,{{0,80.0f},{1,-1.0f},{2,-2.0f},{3,1.4f},{4,2.3f}}},
             {LevelUnified,{{0,0.0f},{1,0.0f},{2,-22.0f},{3,5.0f},{4,250.0f},{5,1.0f}}},
             {ProgramOpto,{{0,-25.0f},{1,2.5f},{2,20.0f},{3,240.0f},{4,120.0f},{5,3.0f}}},
             {DeEsserUnified,{{0,7200.0f},{1,-33.0f},{2,5.5f},{3,95.0f},{4,0.0f},{5,1.0f}}},
@@ -89,21 +90,21 @@ inline const std::vector<FPreset>& factory() {
         { "Record - Velvet RnB", {
             {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
-            {Eq,{{0,65.0f},{1,0.4f},{2,-1.5f},{3,0.3f},{4,-0.4f}}},
+            {Eq,{{0,65.0f},{1,0.6f},{2,-1.7f},{3,0.25f},{4,-0.6f}}},
             {LevelUnified,{{0,0.0f},{1,0.0f},{2,-23.0f},{3,5.0f},{4,320.0f},{5,1.0f}}},
             {ProgramOpto,{{0,-28.0f},{1,2.5f},{2,25.0f},{3,320.0f},{4,80.0f},{5,3.0f}}},
             {DeEsserUnified,{{0,6200.0f},{1,-32.0f},{2,4.5f},{3,115.0f},{4,0.0f},{5,1.0f}}},
-            {RoomUnified,{{0,1.8f},{1,30.0f},{2,5800.0f},{3,0.14f},{4,0.45f},{5,0.0f}}},
+            {RoomUnified,{{0,1.65f},{1,32.0f},{2,6200.0f},{3,0.12f},{4,0.5f},{5,0.0f}}},
             {Limiter,{{0,9.0f},{1,-2.0f},{2,135.0f}}} } },
         { "Record - Underground Rap", {
             {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
-            {Eq,{{0,85.0f},{1,-0.8f},{2,-2.0f},{3,0.9f},{4,1.7f}}},
-            {ProgramOpto,{{0,-27.0f},{1,2.7f},{2,12.0f},{3,240.0f},{4,100.0f},{5,4.0f}}},
-            {DeEsserUnified,{{0,6700.0f},{1,-32.0f},{2,5.0f},{3,95.0f},{4,0.0f},{5,1.0f}}},
+            {Eq,{{0,85.0f},{1,-0.9f},{2,-2.2f},{3,1.35f},{4,2.5f}}},
+            {ProgramOpto,{{0,-27.0f},{1,2.7f},{2,12.0f},{3,220.0f},{4,100.0f},{5,7.0f}}},
+            {DeEsserUnified,{{0,6700.0f},{1,-33.0f},{2,5.5f},{3,90.0f},{4,0.0f},{5,1.0f}}},
             (importedAvailable(FlangNative)?FSlot{FlangNative,{{0,2.0f},{1,.36f},{2,.24f},{3,.38f},{4,.72f},{5,.14f}}}:FSlot{Flanger,{{0,.23f},{1,.42f},{2,.16f},{3,.12f}}}),
-            {EchoUnified,{{0,235.0f},{1,0.24f},{2,4700.0f},{3,0.18f},{4,0.55f},{5,1.0f}}},
-            {Limiter,{{0,8.0f},{1,-2.0f},{2,120.0f}}} } },
+            {EchoUnified,{{0,235.0f},{1,0.24f},{2,5600.0f},{3,0.16f},{4,0.65f},{5,1.0f}}},
+            {RoomUnified,{{0,1.05f},{1,24.0f},{2,6800.0f},{3,0.075f},{4,0.55f},{5,0.0f}}} } },
         { "Record - Intimate Vocal", {
             {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -119,14 +120,14 @@ inline const std::vector<FPreset>& factory() {
             {Eq,{{0,110.0f},{1,-1.5f},{2,-2.5f},{3,1.3f},{4,1.2f}}},
             {ProgramOpto,{{0,-28.0f},{1,2.6f},{2,12.0f},{3,210.0f},{4,120.0f},{5,4.0f}}},
             {DeEsserUnified,{{0,6900.0f},{1,-32.0f},{2,5.0f},{3,90.0f},{4,0.0f},{5,1.0f}}},
-            {Doubler,{{0,19.0f},{1,7.0f},{2,0.45f},{3,0.9f},{4,0.23f}}},
+            {Doubler,{{0,21.0f},{1,8.0f},{2,0.48f},{3,0.9f},{4,0.29f}}},
             {RoomUnified,{{0,2.1f},{1,30.0f},{2,7000.0f},{3,0.18f},{4,0.5f},{5,1.0f}}},
             {Limiter,{{0,7.0f},{1,-2.0f},{2,110.0f}}} } }
     };
     return list;
 }
 struct ModulePreset { const char* name; std::vector<float> values; };
-inline const std::vector<ModulePreset>& rackModulePresets(int type) {
+inline const std::vector<ModulePreset>& baseModulePresets(int type) {
     // Original real-unit starting points, not copies of vendor presets.
     static const std::vector<ModulePreset> echo={{"Vocal Slap",{115,0,7000,.22f,0,2}}, {"Wide Echo",{320,.28f,6000,.25f,.30f,1}}, {"Quarter Note",{320,.35f,5500,.24f,.40f,3}}};
     static const std::vector<ModulePreset> room={{"Short Plate",{1.2f,20,9000,.20f,.35f,0}}, {"Dark Hall",{3.2f,35,4500,.28f,.35f,1}}, {"Small Room",{.65f,8,11000,.17f,.15f,2}}};
@@ -143,5 +144,23 @@ inline const std::vector<ModulePreset>& rackModulePresets(int type) {
     static const std::vector<ModulePreset> glitch={{"Soft Gate",{1,2,.5f,.35f,0,.5f}}, {"Reverse Accent",{2,2,.65f,.3f,0,.45f}}, {"Octave Fragments",{0,1,.6f,.4f,-12,.4f}}};
     static const std::vector<ModulePreset> empty;
     switch(type){case EchoUnified:return echo;case RoomUnified:return room;case DriveUnified:return drive;case FastComp:return fast;case BusComp:return bus;case ProgramOpto:return opto;case SkellRubyQ:return ruby;case Resonance:return soothe;case AirUnified:return air;case SkellMixHead:return mixhead;case FlangNative:return flang;case DelayNative:return delay;case GlitchNative:return glitch;default:return empty;}
+}
+// Derive the effect versions from the exact factory chains, not duplicated recipes.
+// Old effect presets remain in their original order; new entries append.
+inline const std::vector<ModulePreset>& rackModulePresets(int type){
+    static const auto all=[]{
+        std::array<std::vector<ModulePreset>,kNumRackTypes> out;
+        for(int t=1;t<kNumRackTypes;++t)out[size_t(t)]=baseModulePresets(t);
+        for(size_t i=7;i<factory().size();++i)for(const auto& slot:factory()[i].slots){
+            if(slot.type<=Empty||slot.type>=kNumRackTypes)continue;
+            ModulePreset p{factory()[i].name,{}};
+            const auto& m=info(slot.type);
+            for(int k=0;k<m.numKnobs;++k)p.values.push_back(m.knobs[k].def);
+            for(const auto& kv:slot.set)if(kv.first>=0&&kv.first<m.numKnobs)p.values[size_t(kv.first)]=kv.second;
+            out[size_t(slot.type)].push_back(std::move(p));
+        }
+        return out;
+    }();
+    return all[size_t(std::clamp(type,0,int(kNumRackTypes)-1))];
 }
 } // namespace

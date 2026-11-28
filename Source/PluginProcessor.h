@@ -3,7 +3,7 @@
 #include "IdentitySignal.h"
 #include <JuceHeader.h>
 #include "RackModuleFactory.h"
-#include <SkellCore/WorldTuning.h>
+#include <SkellCore/LocalTuningBus.h>
 #include <mutex>
 class SkellierProcessor final : public juce::AudioProcessor,
                                 private juce::AudioProcessorValueTreeState::Listener, private juce::Timer {
@@ -76,6 +76,12 @@ public:
     void applyFactory(int);
     bool applyReceivedTuning(int slot,const skellcore::world::MusicalTuning& tuning);
     bool receiveSkellKey(int slot);
+    // Called only by the message-thread timer; identical heartbeat packets are ignored.
+    bool acceptSkellKeyPacket(const skellcore::world::MusicalTuning* tuning);
+    bool saveRackPreset(const juce::File&) const;
+    bool loadRackPreset(const juce::File&);
+    bool saveEffectPreset(int slot,int expectedType,const juce::File&) const;
+    bool loadEffectPreset(int slot,int expectedType,const juce::File&);
     int matchingFactoryPreset() const;
     static int numFactory();
     static juce::String factoryName(int);
@@ -99,7 +105,10 @@ public:
 private:
     static std::unique_ptr<skl::ModuleBase> makeModule(int t) { return skl::makeRackModule(t); }
     struct SlotValues { int type=0; int artwork=-1; bool on=true; float k[skl::kMaxKnobs]={.5f,.5f,.5f,.5f,.5f,.5f}; std::array<float,skl::kSslExtraCount> ssl=skl::sslDefaults(); skl::AdvancedValues advanced=skl::advancedDefaults(); float humanize=0.f; skl::NativeValues native=skl::nativeDefaults(); };
-    void timerCallback() override {serviceNative();}
+    void timerCallback() override {serviceNative();pollSkellKey();}
+    void pollSkellKey();
+    skellcore::world::LocalTuningBus keyBus;
+    std::uint64_t lastKeyPayload=0;
     void serviceNativeLocked();
     void releasePreparedStorage();
     void clearMeterTelemetry() noexcept;
