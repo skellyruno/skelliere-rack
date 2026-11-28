@@ -87,8 +87,14 @@ public:
                 const float fb=mode==2?0.f:v[1];delay[0].write(sane((ping&&ch==2?.5f*(x+y):x)+fb*(ping&&ch==2?lp[1]:lp[0])));delay[1].write(sane((ping&&ch==2?0.f:y)+fb*(ping&&ch==2?lp[0]:lp[1])));
                 energy[0]=smooth(energy[0],peak*peak,bp,cp);const float duck=1.f/(1.f+v[4]*30.f*std::sqrt(energy[0]));for(int c=0;c<ch;++c)out[c]=in[c]+lp[c]*v[3]*duck;break;}
             case RoomUnified:{
+#if SKELL_IR_REVERB_RESEARCH
+                // Crossfade excitation rather than existing tail output. Old rooms ring out.
+                const float mode=p[5]*2.f;std::array<float,2> result{};
+                for(int j=0;j<3;++j){const float w=active?std::max(0.f,1.f-std::abs(float(j)-mode)):0.f;const auto f=rooms[j].processFrame(x*w,y*w);for(int c=0;c<2;++c)result[c]+=f[c];}
+#else
                 const float mode=p[5]*2.f;delay[0].write(x);delay[1].write(y);const float pd=v[1]*float(rate*.001);const float dl=pd<1?x:delay[0].read(pd),dr=pd<1?y:delay[1].read(pd);
                 std::array<float,2> result{};for(int j=0;j<3;++j){const auto f=rooms[j].processFrame(dl,dr);const float weight=std::max(0.f,1.f-std::abs(float(j)-mode));for(int c=0;c<2;++c)result[c]+=weight*f[c];}
+#endif
                 energy[0]=smooth(energy[0],peak*peak,a,bp);const float duck=1.f/(1.f+v[4]*30.f*std::sqrt(energy[0]));for(int c=0;c<ch;++c)out[c]=in[c]*(1-v[3])+result[c]*v[3]*duck*1.7f;break;}
             case DriveUnified:{
                 const int mode=int(v[3]);for(int c=0;c<ch;++c){const float input=in[c],pre=gainCache[0],z=input*pre;float color=0;
@@ -124,13 +130,23 @@ private:
         case AirUnified:gainCache[3]=db2g(v[3]);air.set(v[0],v[1],v[2],p[3]);filters[0].highShelf(rate,4000,v[0]*8);filters[1].highShelf(rate,v[4],v[1]*12);break;
         case DeEsserUnified:detect[0].highPass(rate,v[0]);break;
         case EchoUnified:a=float(std::exp(-2*kPi*Biquad::clampF(rate,v[2])/rate));bp=onePole(rate,5);cp=onePole(rate,180);break;
-        case RoomUnified:for(int j=0;j<3;++j)rooms[j].setParameters(v[0],std::clamp(.9f*(1.f-std::log(v[2]/2000.f)/std::log(8.f)),0.f,.95f),1.f);a=onePole(rate,10);bp=onePole(rate,200);break;
+        case RoomUnified:for(int j=0;j<3;++j){rooms[j].setParameters(v[0],std::clamp(.9f*(1.f-std::log(v[2]/2000.f)/std::log(8.f)),0.f,.95f),1.f);
+#if SKELL_IR_REVERB_RESEARCH
+            rooms[j].setPredelay(v[1]);
+#endif
+        }a=onePole(rate,10);bp=onePole(rate,200);break;
         case DriveUnified:gainCache[0]=db2g(v[0]);detect[0].highPass(rate,20);detect[1].highPass(rate,3000);filters[0].lowPass(rate,v[1]);break;
         case ClipUnified:gainCache[0]=db2g(v[0]);gainCache[1]=db2g(v[1]);break;
         case StereoUnified:gainCache[2]=db2g(v[2]);filters[0].highPass(rate,v[1]);a=onePole(rate,100);break;
         default:break;}
     }
-    static constexpr double roomSize[3]={1.,1.65,.55};skellcore::FDNReverb rooms[3];AlignedTape4x clip;
+    static constexpr double roomSize[3]={1.,1.65,.55};
+#if SKELL_IR_REVERB_RESEARCH
+    skellcore::experimental::convolution::HybridRoom rooms[3];
+#else
+    skellcore::FDNReverb rooms[3];
+#endif
+    AlignedTape4x clip;
     int type;double rate=48000,tempo=120;float p[6]{},v[6]{},freq[8]{},a=0,bp=0,cp=0,dp=0,phase=0,wet=1,curDelay=-1;unsigned tick=0;bool seed=false,dirty=true;
     float gainCache[4]{1,1,1,1},panCos=1,panSin=0;
     std::array<float,8>energy{},gain{};std::array<float,2>lp{};Biquad filters[8],detect[8];DelayLine delay[2];

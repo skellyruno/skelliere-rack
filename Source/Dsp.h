@@ -4,6 +4,9 @@
 // Knob values arrive normalised 0..1 and are converted with the table in Modules.h.
 #include <JuceHeader.h>
 #include <SkellCore/Core.h>
+#if SKELL_IR_REVERB_RESEARCH
+#include <SkellCore/experimental/research/convolution/HybridRoom.h>
+#endif
 #include <SkellCore/backends/SkellyTuneBackend.h>
 #include <SkellCore/backends/deesser/PhraseAwareDetector.h>
 #include "Modules.h"
@@ -338,6 +341,32 @@ private:
 };
 
 // ---------------------------------------------------------------- Reverb (SkellCore FDN)
+#if SKELL_IR_REVERB_RESEARCH
+// Explicit A/B build only. Keep all historical IDs and control mappings.
+class PlateRoom final : public ModuleBase {
+public:
+    void prepare(double s,int,int) override {sr=s;room.prepare(s);reset();}
+    void reset() override {room.reset();seed=false;mix=0.f;}
+    void process(juce::AudioBuffer<float>& b,const float* k,bool active) override {
+        const int n=b.getNumSamples(),ch=std::min(2,b.getNumChannels());if(!ch||!n)return;
+        const float decay=realOf(Reverb,0,k),pre=realOf(Reverb,1,k),damp=realOf(Reverb,2,k);
+        const float target=active?realOf(Reverb,3,k):0.f;
+        room.setParameters(decay,std::clamp(.9f*(1.f-std::log(damp/2000.f)/std::log(8.f)),0.f,.95f),1.f);
+        room.setPredelay(pre);
+        if(!seed){mix=target;seed=true;}
+        const float step=float(1./(.01*sr));auto* l=b.getWritePointer(0);auto* r=ch==2?b.getWritePointer(1):nullptr;
+        for(int i=0;i<n;++i){
+            const float x=l[i],y=r?r[i]:x;
+            const auto w=room.processFrame(active?x:0.f,active?y:0.f);
+            if(!active){mix=0.f;continue;}
+            mix+=std::clamp(target-mix,-step,step);
+            if(mix>0.f){l[i]=x*(1.f-mix)+w[0]*mix*2.4f;if(r)r[i]=y*(1.f-mix)+w[1]*mix*2.4f;}
+        }
+    }
+private:
+    double sr=48000.;skellcore::experimental::convolution::HybridRoom room;float mix=0.f;bool seed=false;
+};
+#else
 class PlateRoom final : public ModuleBase {
 public:
     void prepare(double s, int, int) override { sr = s; fdn.prepare(s); for (auto& d : pre) d.prepare((int) (s * 0.11) + 8); reset(); }
@@ -361,6 +390,8 @@ public:
 private:
     double sr = 48000; skellcore::FDNReverb fdn; DelayLine pre[2];
 };
+
+#endif
 
 // ---------------------------------------------------------------- Limiter (zero latency)
 class Brick final : public ModuleBase {
