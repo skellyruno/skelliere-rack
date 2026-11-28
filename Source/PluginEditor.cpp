@@ -1213,6 +1213,7 @@ RackUI::RackUI(SkellierProcessor& p)
     presetBox.addSectionHeading("MIX BUS CHAINS");
     for(int i:{2,6})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
     // Additional factory entries remain reachable if the catalog grows.
+    presetBox.addSectionHeading("RECORDING READY");
     for(int i=7;i<SkellierProcessor::numFactory();++i)presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
     presetBox.setTextWhenNothingSelected("Custom rack");
     presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
