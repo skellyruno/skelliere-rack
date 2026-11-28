@@ -266,7 +266,7 @@ inline void processorRegression() {
     auto twelveFile=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("skelliere-twelve",".skellrack");
     require(p.saveRackPreset(twelveFile),"Save twelve-bay rack");p.clearRack();require(p.loadRackPreset(twelveFile)&&p.slotType(finalBay)==skl::Trim,"Recall twelve-bay rack");
     auto previousFormat=juce::XmlDocument::parse(twelveFile.loadFileAsString());require(previousFormat!=nullptr,"Parse rack");
-    while(previousFormat->getNumChildElements()>8)previousFormat->removeChildElement(previousFormat->getLastChildElement(),true);
+    while(previousFormat->getNumChildElements()>8)previousFormat->removeChildElement(previousFormat->getChildElement(8),true);
     require(twelveFile.replaceWithText(previousFormat->toString())&&p.loadRackPreset(twelveFile)&&p.slotType(7)==skl::Trim&&p.slotType(finalBay)==skl::Empty,"Eight-bay import leaves new bays empty");
     twelveFile.deleteFile();for(int i=8;i<skl::kNumSlots;++i)require(p.addModule(skl::Trim,i),"Restore full rack");
     std::puts("Twelve-bay serial signal path and rack preset recall passed");
