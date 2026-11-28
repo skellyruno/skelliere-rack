@@ -42,10 +42,16 @@ private:
 
 class LcdDisplay final : public juce::Component {
 public:
-    void setText(const juce::String& t) { text = t.toUpperCase(); repaint(); }
+    void setText(const juce::String& t) { idle=t.toUpperCase();clearNotice(); }
+    void setNotice(const juce::String& t,double now) { expires=now+3500.;setDisplay(t.toUpperCase()); }
+    void update(double now){if(expires>0.&&now>=expires)clearNotice();}
+    void clearNotice(){expires=0.;setDisplay(idle);}
+    const juce::String& currentText()const noexcept{return text;}
     void paint(juce::Graphics&) override;
 private:
-    juce::String text;
+    void setDisplay(const juce::String& value){if(text!=value){text=value;repaint();}}
+    juce::String text,idle;
+    double expires=0.;
 };
 
 class LevelMeter final : public juce::Component, public juce::SettableTooltipClient {
@@ -91,7 +97,7 @@ public:
     void paint(juce::Graphics&) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
-    void showSlotMenu();
+    void showSlotMenu(juce::Point<int> anchor={-1,-1});
     void showModulePresetMenu();
     void mouseMove(const juce::MouseEvent&) override;
     void mouseEnter(const juce::MouseEvent& e) override { mouseMove(e);if(type==skl::Empty)repaint(); }
@@ -149,8 +155,11 @@ public:
     int type;
     bool selected = false;
     void paint(juce::Graphics&) override;
-    void mouseDown(const juce::MouseEvent&) override { if (onSelect) onSelect(type); }
-    void mouseDoubleClick(const juce::MouseEvent&) override { if (onAdd) onAdd(type); }
+    void mouseDown(const juce::MouseEvent& e) override { if (!e.mods.isPopupMenu()&&onSelect) onSelect(type); }
+    void mouseDoubleClick(const juce::MouseEvent& e) override { if(!e.mods.isPopupMenu())activate(); }
+    void mouseEnter(const juce::MouseEvent&) override {repaint();}
+    void mouseExit(const juce::MouseEvent&) override {repaint();}
+    void activate(){if(onAdd)onAdd(type);}
     void mouseDrag(const juce::MouseEvent&) override;
     juce::Image dragPreview();
 private:
@@ -162,9 +171,11 @@ public:
     explicit LibraryPanel(SkellierProcessor&);
     void resized() override;
     void paint(juce::Graphics&) override;
+    std::function<void(int)> onAdded;
+    std::function<void(const juce::String&)> onNotice;
 private:
     static constexpr int rowHeight=49, listTop=142;
-    void refresh();
+    void refresh(bool restart=false);
     void select(int type);
     void paintHardware(juce::Graphics&);
     juce::Image hardwareCache;
@@ -174,7 +185,7 @@ private:
     juce::Component tileContent;
     juce::Viewport tileViewport;
     juce::OwnedArray<ModuleTile> tiles;
-    juce::Label infoLabel;
+    juce::Label infoLabel,emptyResults;
     int category = -1;
     int selectedType = 0;
 };
@@ -222,6 +233,7 @@ public:
     std::function<void(float)> onScale;
     // Same live update used by the timer; lets the real-editor test capture measured I/O.
     void refreshLiveState(){timerCallback();}
+    void clearNotice(){lcd.clearNotice();}
     void setEditMode(bool enabled);
     void setLibraryVisible(bool visible);
     bool isLibraryVisible() const noexcept { return libraryVisible; }

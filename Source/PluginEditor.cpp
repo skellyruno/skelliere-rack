@@ -283,7 +283,9 @@ void StripButton::mouseDown(const juce::MouseEvent& e) {
         m.setLookAndFeel(&getLookAndFeel());
         m.addItem(1, "Delete strip");
         juce::Component::SafePointer<StripButton> safeThis(this);
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [safeThis](int result) {
+        auto options=juce::PopupMenu::Options().withTargetComponent(this).withMinimumWidth(148);
+        if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
+        m.showMenuAsync(options, [safeThis](int result) {
             if (result == 1 && safeThis != nullptr && safeThis->onDelete) safeThis->onDelete();
         });
         return;
@@ -551,10 +553,13 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
         }
         pg.setColour(Colour(0xffa09077).withAlpha(.26f));pg.drawRoundedRectangle(liner.reduced(.5f),3.f,.65f);
         for(int i=0;i<4;++i)paintScrew(pg,i%2?b.getWidth()-9.f:9.f,i<2?9.f:b.getHeight()-9.f,4.f,.7f*(index+i));
-        pg.setColour(Colour(0xff9f9582).withAlpha(.78f));pg.setFont(font(10.f,true).withExtraKerningFactor(.15f));
-        pg.drawText("BAY  "+slotLetter(index),b.withY(30).withHeight(16),juce::Justification::centred);
+        // Engraving is drawn outside the 1x texture cache below, so it
+        // remains sharp at the existing 125/150% host scaling options.
     }
-    g.drawImageAt(panelCache,0,0);
+    g.setImageResamplingQuality(Graphics::mediumResamplingQuality);g.drawImageAt(panelCache,0,0);
+    const auto engraving=b.withY(30.f).withHeight(16.f);
+    g.setFont(font(10.5f,true).withExtraKerningFactor(.12f));g.setColour(Colour(0xff0b0907));g.drawText("BAY  "+slotLetter(index),engraving.translated(0,1),juce::Justification::centred);
+    g.setColour(Colour(0xffb6a994));g.drawText("BAY  "+slotLetter(index),engraving,juce::Justification::centred);
     auto inner=b.reduced(13.f,18.f);
     const float cx=b.getCentreX(),cy=b.getCentreY();
     const bool hot=dragOver||isMouseOver(true);
@@ -581,14 +586,12 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
         juce::Image image(juce::Image::ARGB,260,398,true,juce::SoftwareImageType());Graphics cg(image);cg.addTransform(juce::AffineTransform::scale(2.f));
         const auto bounds=Rectangle<float>(12.f,12.f,106.f,175.f);paintCoffinBody(cg,bounds);
         juce::Graphics::ScopedSaveState saved(cg);cg.reduceClipRegion(coffinPath(bounds.reduced(9.f,11.f)));
-        const auto figure=bounds.reduced(23.f,22.f);
-        paintBoneFigure(cg,figure.translated(1.f,1.5f),Colour(0xff080605),BonePose::warm);
-        paintBoneFigure(cg,figure,Colour(0xffa99b7f),BonePose::warm);
-        paintBoneFigure(cg,figure.translated(-.45f,-.55f),Colour(0xffe5d5b5).withAlpha(.58f),BonePose::warm);
+        const auto figure=bounds.reduced(19.f,17.f);
+        paintCoffinRelief(cg,figure);
         cg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff0d0907).withAlpha(.35f),bounds.getY()+5.f,juce::Colours::transparentBlack,bounds.getY()+35.f));cg.fillRect(bounds);return image;
     }();
     const auto padded=r.expanded(12.f*w/106.f,12.f*h/175.f);g.setOpacity(1.f);g.drawImage(body,padded);
-    paintProjectedCoffinLid(g,r,amount);paintCoffinHinges(g,r);
+    paintCoffinMounts(g,r);paintProjectedCoffinLid(g,r,amount);paintCoffinHinges(g,r);
     g.setColour(hot?Colour(0xffead8b8):Colour(0xffc3b398));g.setFont(font(11.f,true).withExtraKerningFactor(.10f));
     g.drawText("ADD EFFECT",Rectangle<float>(10,r.getBottom()+15,b.getWidth()-20,17),juce::Justification::centred);
     g.setColour(Colour(0xffa69a88));g.setFont(font(10.f));g.drawText("Click or drop",Rectangle<float>(10,r.getBottom()+34,b.getWidth()-20,14),juce::Justification::centred);
@@ -607,7 +610,8 @@ juce::Rectangle<int> SlotComponent::artworkMotionBounds() const {
 bool SlotComponent::advanceEmptyLid(float seconds,bool visible,bool open){
     if(type!=Empty)return false;
     if(!emptyLid.advance(seconds,visible,open&&!dragOver))return false;
-    if(visible&&!dragOver)repaint(getLocalBounds().withSizeKeepingCentre(std::min(208,getWidth()),std::min(294,getHeight())));
+    if(visible&&!dragOver){const auto b=getLocalBounds().toFloat();const float w=std::min(106.f,b.getWidth()*.49f),h=w*1.65f;
+        repaint(Rectangle<float>(b.getCentreX()-w*.5f,b.getCentreY()-h*.57f,w,h).expanded(15.f,18.f).toNearestInt());}
     return true;
 }
 void SlotComponent::advanceArtworkMotion(float seconds,bool visible,bool enabled,float signal){
@@ -788,7 +792,9 @@ bool SlotComponent::showTuneMenu(juce::Point<float> point){
     if(root){const bool flats=proc.tuneFlats.load(std::memory_order_relaxed);for(int n=0;n<12;++n)menu.addItem(n+1,tuneNoteName(n,flats),true,n==current);menu.addSeparator();menu.addItem(30,"Use sharps (#)",true,!flats);menu.addItem(31,"Use flats (b)",true,flats);}
     else{const char* labels[]={"Chromatic","Major","Minor"};for(int n=0;n<3;++n)menu.addItem(n+1,labels[n],true,n==current);}
     juce::Component::SafePointer<SlotComponent> safe(this);const auto target=localAreaToGlobal((root?roots:modes).toNearestInt());
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(target).withMinimumWidth(120),[safe,root](int choice){
+    auto options=juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(target).withMinimumWidth(120);
+    if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
+    menu.showMenuAsync(options,[safe,root](int choice){
         if(safe==nullptr||safe->type!=Tune||safe->proc.slotType(safe->index)!=Tune||safe->cells.size()!=7||choice==0)return;
         if(root&&(choice==30||choice==31)){safe->proc.tuneFlats.store(choice==31,std::memory_order_relaxed);safe->repaint();return;}
         if(choice>=1&&choice<=(root?12:3)){safe->cells[root?3:4]->slider.setValue(double(choice-1)/(root?11:2),juce::sendNotificationSync);safe->repaint();}
@@ -799,7 +805,7 @@ void SlotComponent::mouseDown(const juce::MouseEvent& e) {
     dragging=false;
     if(!e.mods.isPopupMenu()&&(showTuneMenu(e.position)||selectTuneKey(e.position,true)))return;
     if(type!=Empty&&!e.mods.isPopupMenu())return;
-    showSlotMenu();
+    showSlotMenu(e.getPosition());
 }
 void SlotComponent::showModulePresetMenu(){
     const int originalType=type;const auto& presets=rackModulePresets(originalType);if(presets.empty())return;
@@ -813,7 +819,7 @@ void SlotComponent::showModulePresetMenu(){
     juce::Component::SafePointer<SlotComponent> safe(this);
     menu.showMenuAsync(options,[safe,originalType](int choice){if(safe!=nullptr&&choice>0&&safe->type==originalType&&safe->proc.applyModulePreset(safe->index,originalType,choice-1)){safe->repaint();if(safe->onNotice)safe->onNotice(juce::String(displayName(originalType))+" / "+rackModulePresets(originalType)[size_t(choice-1)].name);}});
 }
-void SlotComponent::showSlotMenu(){
+void SlotComponent::showSlotMenu(juce::Point<int> anchor){
     // Empty slots can add effects without opening the module library.
     // Popups are asynchronous; do not retain an unsafe editor pointer.
     juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
@@ -843,7 +849,11 @@ void SlotComponent::showSlotMenu(){
     }
     juce::Component::SafePointer<SlotComponent> safe(this);
     const int originalType=type;
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMinimumWidth(230).withStandardItemHeight(29),[safe,originalType](int choice){
+    if(anchor.x<0||anchor.y<0)anchor=getLocalBounds().getCentre();
+    const auto screen=localPointToGlobal(anchor);
+    auto options=juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({screen.x,screen.y,1,1}).withMinimumWidth(230).withStandardItemHeight(29);
+    if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
+    menu.showMenuAsync(options,[safe,originalType](int choice){
         if(safe==nullptr||choice==0||safe->proc.slotType(safe->index)!=originalType)return;
         auto& p=safe->proc;const int slot=safe->index;
         if(choice>=101&&choice<100+kNumRackTypes){
@@ -972,13 +982,13 @@ LibraryPanel::LibraryPanel(SkellierProcessor& p) : proc(p) {
         cats[i].setClickingTogglesState(true);
         cats[i].setRadioGroupId(31);
         cats[i].getProperties().set("plain", true);
-        cats[i].onClick = [this, i] { category = map[i]; refresh(); };
+        cats[i].onClick = [this, i] { category = map[i]; refresh(true); };
         addAndMakeVisible(cats[i]);
     }
     cats[0].setToggleState(true, juce::dontSendNotification);
     search.setTextToShowWhenEmpty("Search modules...", pal::inkDim);
     search.setFont(font(13.f));search.setIndents(29,6);search.getProperties().set("skellSearch",true);
-    search.onTextChange = [this] { refresh(); };
+    search.onTextChange = [this] { refresh(true); };
     addAndMakeVisible(search);
     tileViewport.setViewedComponent(&tileContent, false);
     tileViewport.setScrollBarsShown(true, false);
@@ -988,7 +998,11 @@ LibraryPanel::LibraryPanel(SkellierProcessor& p) : proc(p) {
     for(int t=Eq;t<kNumRackTypes;++t)if(std::find(order.begin(),order.end(),t)==order.end())order.push_back(t);
     for(int t:order) {
         if(!catalogVisible(t))continue;
-        auto* tile = new ModuleTile(t, [this](int type) { select(type); }, [this](int type) { proc.addModule(type, -1); });
+        auto* tile = new ModuleTile(t,[this](int type){select(type);},[this](int type){
+            int target=-1;for(int s=0;s<kNumSlots;++s)if(proc.slotType(s)==Empty){target=s;break;}
+            if(target<0||!proc.addModule(type,target)){if(onNotice)onNotice("Rack full / remove an effect to make space");return;}
+            if(onAdded)onAdded(target);if(onNotice)onNotice(juce::String(displayName(type))+" added to bay "+slotLetter(target));
+        });
         tiles.add(tile);
         tileContent.addAndMakeVisible(tile);
     }
@@ -998,12 +1012,15 @@ LibraryPanel::LibraryPanel(SkellierProcessor& p) : proc(p) {
     infoLabel.setMinimumHorizontalScale(1.0f);
     infoLabel.setText(juce::String(skl::activeCatalogCount())+" Skell effects. Drag to an empty slot or double-click to add.",juce::dontSendNotification);
     addAndMakeVisible(infoLabel);
+    emptyResults.setComponentID("library.emptyResults");emptyResults.setText("NO MATCHING EFFECTS\nTry another search or category",juce::dontSendNotification);
+    emptyResults.setFont(font(12.f));emptyResults.setColour(juce::Label::textColourId,Colour(0xffbfb3a0));emptyResults.setJustificationType(juce::Justification::centred);
+    emptyResults.setInterceptsMouseClicks(false,false);tileContent.addChildComponent(emptyResults);
     refresh();
 }
 
 void LibraryPanel::select(int type) {
     selectedType = type;
-    for (auto* t : tiles) { t->selected = t->type == type; t->repaint(); }
+    for (auto* t : tiles) { const bool selected=t->type==type;if(t->selected!=selected){t->selected=selected;t->repaint();} }
     const auto& mi = info(type);
     const juce::String hint = (type == Eq || type == Air)
         ? "\n\nChoose a Skell metal finish at the bottom of the slot. All knobs remain active."
@@ -1012,18 +1029,22 @@ void LibraryPanel::select(int type) {
     infoLabel.setText(juce::String(displayName(type))+"\n"+mi.sub+"\nDrag to an empty slot / double-click to add.",juce::dontSendNotification);
 }
 
-void LibraryPanel::refresh() {
+void LibraryPanel::refresh(bool restart) {
     const auto q = search.getText().trim().toLowerCase();
-    int n = 0;
+    int n = 0;bool selectionVisible=false;
     const int w=juce::jmax(80,tileViewport.getWidth()-6);
     for (auto* t : tiles) {
         const auto& mi = info(t->type);
         const bool show = (category < 0 || (int) mi.cat == category) &&
                           (q.isEmpty() || (juce::String(displayName(t->type)) + " " + mi.sub).toLowerCase().contains(q));
         t->setVisible(show);
-        if(show){t->setBounds(0,n*rowHeight,w,rowHeight-1);++n;}
+        if(show){t->setBounds(0,n*rowHeight,w,rowHeight-1);++n;selectionVisible|=t->type==selectedType;}
     }
-    tileContent.setSize(w,n*rowHeight);
+    if(!selectionVisible){selectedType=0;for(auto* t:tiles)if(t->selected){t->selected=false;t->repaint();}}
+    tileContent.setSize(w,std::max(n*rowHeight,tileViewport.getHeight()));
+    emptyResults.setBounds(5,8,w-10,82);emptyResults.setVisible(n==0);
+    if(restart)tileViewport.setViewPosition(0,0);
+    if(selectedType==0){infoLabel.setTooltip({});const auto count=juce::String(n)+" / "+juce::String(skl::activeCatalogCount())+" effects";infoLabel.setText(count+(n==0?"\nClear search or change category.":"\nDrag or double-click to add."),juce::dontSendNotification);}
 }
 
 void LibraryPanel::resized() {
@@ -1176,7 +1197,7 @@ RackUI::RackUI(SkellierProcessor& p)
     lcd.setText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");
     addAndMakeVisible(lcd); addAndMakeVisible(meters); addAndMakeVisible(inKnob); addAndMakeVisible(outKnob);
     meters.setTooltip("Input/output peak meter. Click for optional -1 dBFS output peak protection (not true peak). Green OUT indicates guard enabled; red IN or unguarded OUT indicates over 0 dBFS.");
-    meters.onOptions=[this]{juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());const bool enabled=proc.apvts.getRawParameterValue("output_guard")->load()>.5f;menu.addSectionHeader("OUTPUT HEADROOM");menu.addItem(1,"Sample peak guard (-1 dBFS)",true,enabled);juce::Component::SafePointer<RackUI> safe(this);menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&meters).withMinimumWidth(230),[safe](int choice){if(safe==nullptr||choice!=1)return;auto* parameter=safe->proc.apvts.getParameter("output_guard");parameter->beginChangeGesture();parameter->setValueNotifyingHost(parameter->getValue()>.5f?0.f:1.f);parameter->endChangeGesture();safe->say(parameter->getValue()>.5f?"Output peak guard ON (-1 dBFS)":"Output peak guard OFF");});};
+    meters.onOptions=[this]{juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());const bool enabled=proc.apvts.getRawParameterValue("output_guard")->load()>.5f;menu.addSectionHeader("OUTPUT HEADROOM");menu.addItem(1,"Sample peak guard (-1 dBFS)",true,enabled);juce::Component::SafePointer<RackUI> safe(this);menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&meters).withParentComponent(this).withMinimumWidth(230),[safe](int choice){if(safe==nullptr||choice!=1)return;auto* parameter=safe->proc.apvts.getParameter("output_guard");parameter->beginChangeGesture();parameter->setValueNotifyingHost(parameter->getValue()>.5f?0.f:1.f);parameter->endChangeGesture();safe->say(parameter->getValue()>.5f?"Output peak guard ON (-1 dBFS)":"Output peak guard OFF");});};
     stripsLabel.setText("DREAM STRIPS", juce::dontSendNotification);
     stripsLabel.setFont(font(12.0f, true));
     stripsLabel.setColour(juce::Label::textColourId, pal::inkDim);
@@ -1202,6 +1223,8 @@ RackUI::RackUI(SkellierProcessor& p)
     stripDrawer.addAndMakeVisible(saveStripBtn);
     rebuildStripButtons();
     addAndMakeVisible(library);
+    library.onAdded=[this](int slot){handleUpdateNowIfNeeded();revealSlot(slot);};
+    library.onNotice=[this](const juce::String& notice){say(notice);};
     libraryToggle.setComponentID("rack.library.toggle");
     libraryToggle.setWantsKeyboardFocus(true);
     libraryToggle.setTooltip("Hide the module library to see five full rack slots");
@@ -1214,7 +1237,7 @@ RackUI::RackUI(SkellierProcessor& p)
     addAndMakeVisible(pathStrip);
     pathStrip.onNavigate=[this](int slot){revealSlot(slot);};
     pathStrip.onPage=[this](int direction){pageRack(direction);};
-    for(auto& slot:strip.slots){slot->onSelected=[this](int i){revealSlot(i);};slot->onNotice=[this](const juce::String& message){say(message);};}
+    for(auto& slot:strip.slots){slot->onSelected=[this](int i){handleUpdateNowIfNeeded();revealSlot(i);};slot->onNotice=[this](const juce::String& message){say(message);};}
     stripDrawer.toFront(false);
     for (int s = 0; s < kNumSlots; ++s) { proc.apvts.addParameterListener(SkellierProcessor::typeId(s), this); proc.apvts.addParameterListener(SkellierProcessor::extraId(s), this); proc.apvts.addParameterListener(SkellierProcessor::onId(s), this); }
     proc.apvts.addParameterListener("bypass",this);
@@ -1227,7 +1250,7 @@ RackUI::~RackUI() {
     for (int s = 0; s < kNumSlots; ++s) { proc.apvts.removeParameterListener(SkellierProcessor::typeId(s), this); proc.apvts.removeParameterListener(SkellierProcessor::extraId(s), this); proc.apvts.removeParameterListener(SkellierProcessor::onId(s), this); }
 }
 
-void RackUI::say(const juce::String& t) { lcd.setText(t); }
+void RackUI::say(const juce::String& t) { lcd.setNotice(t,juce::Time::getMillisecondCounterHiRes()); }
 
 void RackUI::rebuildStripButtons() {
     stripButtons.clear();
@@ -1256,8 +1279,7 @@ void RackUI::handleAsyncUpdate() {
         if(slot.currentType()!=proc.slotType(s)){slot.rebuild();changed=true;}
         else slot.syncPowerVisual();
     }
-    strip.resized();
-    if(changed)viewport.setViewPosition(strip.geometry().anchor(anchor),0);
+    if(changed){strip.resized();viewport.setViewPosition(strip.geometry().anchor(anchor),0);}
     refreshRackNavigation();
     pathStrip.repaint();
     if(changed&&!presetBox.isPopupActive())presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
@@ -1266,7 +1288,7 @@ void RackUI::handleAsyncUpdate() {
 void RackUI::timerCallback() {
     const double artworkNow=juce::Time::getMillisecondCounterHiRes();
     const float artworkDt=lastArtworkTick>0.0?float((artworkNow-lastArtworkTick)*.001):0.f;
-    lastArtworkTick=artworkNow;
+    lastArtworkTick=artworkNow;lcd.update(artworkNow);
     const int solo=proc.soloSlot.load();
     if(solo!=shownSolo){shownSolo=solo;pathStrip.repaint();}
     const bool bypass=proc.apvts.getRawParameterValue("bypass")->load()>.5f;

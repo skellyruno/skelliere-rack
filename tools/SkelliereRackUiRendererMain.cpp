@@ -50,6 +50,7 @@ int main(int argc, char** argv) {
     // Capture the actual new-instance editor before loading scene fixtures.
     using Clock=std::chrono::steady_clock;
     auto ms=[](Clock::time_point t){return std::chrono::duration<double,std::milli>(Clock::now()-t).count();};
+    {skl::ui::LcdDisplay display;display.setText("idle");display.setNotice("added",100.);display.update(3599.);if(display.currentText()!="ADDED")return 1;display.update(3600.);if(display.currentText()!="IDLE")return 1;display.setNotice("first",4000.);display.setNotice("second",5000.);display.update(7500.);if(display.currentText()!="SECOND")return 1;display.update(8500.);if(display.currentText()!="IDLE")return 1;}
     const auto startEditor=Clock::now();
     SkellierEditor editor(processor);
     const auto editorMs=ms(startEditor);
@@ -74,6 +75,12 @@ int main(int argc, char** argv) {
         processor.clearRack();skl::ui::RackStrip* rack=nullptr;skl::ui::ModuleTile* tile=nullptr;skl::ui::RackUI* rackUI=nullptr;
         visit(editor,[&](juce::Component& c){if(auto* r=dynamic_cast<skl::ui::RackStrip*>(&c))rack=r;if(auto* t=dynamic_cast<skl::ui::ModuleTile*>(&c))if(t->type==skl::NoiseGateUnified)tile=t;if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))rackUI=ui;});
         if(!rack||!tile||!rackUI)return 1;
+        juce::TextEditor* search=nullptr;juce::Component* emptyResults=nullptr;skl::ui::LevelMeter* meters=nullptr;
+        visit(editor,[&](juce::Component& c){if(auto* text=dynamic_cast<juce::TextEditor*>(&c))if(text->getProperties().contains("skellSearch"))search=text;if(c.getComponentID()=="library.emptyResults")emptyResults=&c;if(auto* m=dynamic_cast<skl::ui::LevelMeter*>(&c))meters=m;});
+        if(!search||!emptyResults||!meters)return 1;
+        search->setText("zz-no-matching-effect-zz",false);search->onTextChange();if(!emptyResults->isVisible()||tile->isVisible()||!save("library_no_results.png"))return 1;
+        search->clear();search->onTextChange();if(emptyResults->isVisible()||!tile->isVisible())return 1;
+        meters->onOptions();bool outputMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getWidth()>=230)outputMenu=true;});if(!outputMenu||!save("output_options.png"))return 1;juce::PopupMenu::dismissAllActiveMenus();
         auto sync=[&]{for(auto& slot:rack->slots)slot->rebuild();rack->resized();for(int i=0;i<8;++i)rackUI->refreshLiveState();};sync();rackUI->revealSlot(1);
         auto& target=*rack->slots[1];juce::DragAndDropTarget::SourceDetails details("mod:"+juce::String(tile->type),tile,target.getLocalBounds().getCentre());
         // Test the actual coffin lid on the real empty component, independently
@@ -87,6 +94,7 @@ int main(int argc, char** argv) {
         const auto reclosed=target.createComponentSnapshot(target.getLocalBounds());
         for(int y=0;y<closed.getHeight();++y)for(int x=0;x<closed.getWidth();++x)if(closed.getPixelAt(x,y)!=reclosed.getPixelAt(x,y))return 1;
         std::puts("Empty coffin lid: open, settled, exact close and unchanged rack state passed");
+        target.showSlotMenu();bool slotMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=4)slotMenu=true;});if(!slotMenu||!save("empty_slot_menu.png"))return 1;juce::PopupMenu::dismissAllActiveMenus();
         const auto baseline=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);
         if(!target.isInterestedInDragSource(details)||!tile->dragPreview().isValid())return 1;
         target.itemDragEnter(details);if(!save("library_drop_target.png"))return 1;
@@ -102,8 +110,11 @@ int main(int argc, char** argv) {
         juce::DragAndDropTarget::SourceDetails wrong("mod:"+juce::String(skl::Exciter),tile,{});if(target.isInterestedInDragSource(wrong))return 1;
         processor.redo();sync();if(processor.slotType(1)!=tile->type)return 1;processor.undo();sync();
         std::puts("Library drag target, cancellation, exact empty-slot drop, occupied rejection, source identity and undo/redo passed");
+        for(int s=0;s<7;++s)if(!processor.addModule(skl::Eq,s))return 1;sync();tile->activate();if(processor.slotType(7)!=tile->type||!rackUI->slotIsFullyVisible(7))return 1;
+        tile->activate();for(int s=0;s<7;++s)if(processor.slotType(s)!=skl::Eq)return 1;
+        std::puts("Library double-click insertion, full rack rejection, no-result search, internal context menus and notice timeout passed");
         processor.clearRack();if(!processor.addModule(skl::EchoUnified,1)||!processor.applyModulePreset(1,skl::EchoUnified,0))return 1;
-        sync();rackUI->revealSlot(1);auto& effect=*rack->slots[1];
+        sync();rackUI->revealSlot(1);rackUI->clearNotice();auto& effect=*rack->slots[1];
         if(!effect.artworkLayoutIsValid())return 1;
         effect.showModulePresetMenu();bool effectMenu=false;
         visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=3&&c.getWidth()<290)effectMenu=true;});
@@ -194,7 +205,7 @@ int main(int argc, char** argv) {
         juce::AudioBuffer<float> signal(2,512);juce::MidiBuffer midi;
         for(int b=0;b<64;++b){for(int c=0;c<2;++c)for(int n=0;n<512;++n)signal.setSample(c,n,.65f*std::sin(float((b*512+n)*.057595865)));processor.processBlock(signal,midi);}
         // Use the production timer update so I/O and GR are measured rather than painted as fake data.
-        visit(editor,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))ui->refreshLiveState();});
+        visit(editor,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c)){ui->clearNotice();ui->refreshLiveState();}});
     };
     options.inspect=[&]{
         juce::StringArray errors;if(!bindings)errors.add("Live parameter binding failed");

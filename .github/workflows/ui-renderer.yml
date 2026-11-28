@@ -43,7 +43,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Quick4 failed: $LASTEXITCODE" }
           $manifest = Get-Content quick4/manifest.json -Raw | ConvertFrom-Json
           if ($manifest.count -ne 5) { throw 'Quick4 scene count mismatch' }
-          foreach ($capture in @('fresh_empty.png','empty_coffin_open.png','main_preset_menu.png','effect_preset_menu.png','guard_on.png','library_drag_preview.png','library_drop_target.png','library_drop_complete.png')) { if (-not (Test-Path (Join-Path 'quick4' $capture))) { throw "Missing capture: $capture" } }
+          foreach ($capture in @('fresh_empty.png','empty_coffin_open.png','main_preset_menu.png','library_no_results.png','empty_slot_menu.png','output_options.png','effect_preset_menu.png','guard_on.png','library_drag_preview.png','library_drop_target.png','library_drop_complete.png')) { if (-not (Test-Path (Join-Path 'quick4' $capture))) { throw "Missing capture: $capture" } }
           if (-not (Test-Path quick4/contact-sheet.png)) { throw 'Quick4 contact sheet missing' }
       - uses: actions/upload-artifact@v4
         with:
@@ -58,7 +58,7 @@ jobs:
           if (-not $exe) { throw 'SkelliereRackUIRenderer.exe missing' }
           & $exe.FullName --output (Join-Path (Get-Location) 'ui-screenshots') --full
           if ($LASTEXITCODE -ne 0) { throw "Renderer failed: $LASTEXITCODE" }
-          if (@(Get-ChildItem ui-screenshots -Filter *.png).Count -ne 53) { throw 'Expected 46 scenes, startup, open coffin, two menus and three drag captures' }
+          if (@(Get-ChildItem ui-screenshots -Filter *.png).Count -ne 56) { throw 'Expected 46 scenes plus startup, coffin, menus, drag and empty-search captures' }
           if (-not (Test-Path ui-screenshots/manifest.json)) { throw 'Screenshot manifest missing' }
           $manifest = Get-Content ui-screenshots/manifest.json -Raw | ConvertFrom-Json
           if ($manifest.count -ne 46) { throw 'Screenshot manifest count mismatch' }

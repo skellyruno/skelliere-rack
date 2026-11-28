@@ -723,7 +723,7 @@ public:
         g.drawFittedText(b.getButtonText(), r, juce::Justification::centred, 1);
     }
 
-    void drawComboBox(Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override {
+    void drawComboBox(Graphics& g, int w, int h, bool buttonDown, int, int, int, int, juce::ComboBox& box) override {
         auto r = juce::Rectangle<float>(0, 0, (float) w, (float) h);
         if(box.getProperties().contains("rackPresetMenu")){
             paintHardwarePlate(g,r.reduced(.5f),Colour(0xff66594a),true,5.f,2.6f);
@@ -732,6 +732,7 @@ public:
             g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff171b16),display.getY(),Colour(0xff2e2c22),display.getBottom()));g.fillRoundedRectangle(display,2.f);
             const auto port=juce::Rectangle<float>(8.f,h*.5f-7.f,17.f,14.f);paintRecessedWindow(g,port,2.f);
             g.setColour(Colour(box.getSelectedId()>0?0xffbcce9d:0xff9c9684));g.setFont(font(9.f,true));g.drawText(box.getSelectedId()==4?juce::String("00"):box.getSelectedId()>0?juce::String(box.getSelectedId()<4?box.getSelectedId():box.getSelectedId()-1).paddedLeft('0',2):juce::String("--"),port,juce::Justification::centred);
+            if(box.isPopupActive()||buttonDown||box.hasKeyboardFocus(true)){g.setColour(Colour(0xffd7bf96).withAlpha(.86f));g.drawRoundedRectangle(r.reduced(2.f),4.f,.8f);}
             g.setColour(Colour(0xffbdab8c).withAlpha(.35f));g.drawVerticalLine(w-25,7,h-7);
             juce::Path arrow;arrow.addTriangle(w-19.f,h*.43f,w-9.f,h*.43f,w-14.f,h*.62f);g.setColour(Colour(0xffd7bf96));g.fillPath(arrow);return;
         }

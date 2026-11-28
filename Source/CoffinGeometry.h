@@ -14,8 +14,12 @@ struct Projection {
     }
 };
 inline Projection project(float amount) noexcept {
-    const float a=std::clamp(std::isfinite(amount)?amount:0.f,0.f,1.f)*1.46607657f; // 84 degrees
-    const float s=std::sin(a);return {std::cos(a),s,.16f*s};
+    const float a=std::clamp(std::isfinite(amount)?amount:0.f,0.f,1.f)*1.29154365f; // 74 degrees
+    const float s=std::sin(a);return {std::cos(a),s,.105f*s};
 }
+inline constexpr float leftEdge(float y) noexcept {
+    return y<=.25f?.27f*(1.f-std::clamp(y,0.f,.25f)/.25f):.28f*(std::clamp(y,.25f,1.f)-.25f)/.75f;
+}
+inline constexpr std::array<float,2> hingeHeights{{.34f,.72f}};
 inline constexpr std::array<Point,6> outline{{{.27f,0.f},{.73f,0.f},{1.f,.25f},{.72f,1.f},{.28f,1.f},{0.f,.25f}}};
 }
