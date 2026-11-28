@@ -825,7 +825,12 @@ bool SlotComponent::showTuneMenu(juce::Point<float> point){
     juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());const int current=int(std::lround(cells[root?3:4]->slider.getValue()*(root?11:2)));
     if(root){const bool flats=proc.tuneFlats.load(std::memory_order_relaxed);for(int n=0;n<12;++n)menu.addItem(n+1,tuneNoteName(n,flats),true,n==current);menu.addSeparator();menu.addItem(30,"Use sharps (#)",true,!flats);menu.addItem(31,"Use flats (b)",true,flats);}
     else{const char* labels[]={"Chromatic","Major","Minor"};for(int n=0;n<3;++n)menu.addItem(n+1,labels[n],true,n==current);}
-    menu.addSeparator();menu.addItem(40,"Receive from Skell Key",JUCE_WINDOWS!=0);
+    menu.addSeparator();
+#if JUCE_WINDOWS
+    menu.addItem(40,"Receive from Skell Key",true);
+#else
+    menu.addItem(40,"Receive from Skell Key (Windows)",false);
+#endif
     juce::Component::SafePointer<SlotComponent> safe(this);const auto target=localAreaToGlobal((root?roots:modes).toNearestInt());
     auto options=juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(target).withMinimumWidth(120);
     if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
