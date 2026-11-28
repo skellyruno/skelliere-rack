@@ -603,7 +603,8 @@ bool SkellierProcessor::acceptSkellKeyPacket(const skellcore::world::MusicalTuni
 void SkellierProcessor::pollSkellKey(){
 #if JUCE_WINDOWS
     skellcore::world::MusicalTuning tuning;std::uint32_t version=0;
-    if(keyBus.open()&&keyBus.latest(tuning,version))acceptSkellKeyPacket(&tuning);
+    if(!keyBus)keyBus=std::make_unique<skellcore::world::LocalTuningBus>();
+    if(keyBus->open()&&keyBus->latest(tuning,version))acceptSkellKeyPacket(&tuning);
     else acceptSkellKeyPacket(nullptr);
 #endif
 }

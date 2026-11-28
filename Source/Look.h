@@ -615,8 +615,9 @@ public:
         // Keep the main menu inside the editor rather than opening a separate desktop peer.
         if(box.getProperties().contains("rackPresetMenu")){
             if(auto* parent=box.getParentComponent()){
-                const int width=660, height=320;
-                const auto anchor=parent->localAreaToGlobal(juce::Rectangle<int>(parent->getLocalBounds().getCentreX()-width/2,parent->getLocalBounds().getCentreY()-height/2-1,width,1));
+                const int width=660;
+                // Open beneath the header selector, not in the vertical middle of the rack.
+                const auto anchor=parent->localAreaToGlobal(juce::Rectangle<int>(box.getBounds().getCentreX()-width/2,box.getBottom()+4,width,1));
                 return options.withParentComponent(parent).withTargetScreenArea(anchor).withMinimumWidth(width).withStandardItemHeight(27).withMinimumNumColumns(3).withMaximumNumColumns(3).withItemThatMustBeVisible(0);
             }
         }
@@ -640,7 +641,7 @@ public:
         auto r=area.toFloat().reduced(8.f,1.f);
         if(item.isSeparator){g.setColour(Colour(0xff867159));g.drawHorizontalLine(area.getCentreY(),r.getX()+8,r.getRight()-8);return;}
         const bool selected=item.isTicked,action=item.itemID>=1000;
-        if(highlighted||selected){g.setGradientFill(juce::ColourGradient::vertical(Colour(highlighted?0xff776344:0xff64563d),r.getY(),Colour(0xff42382a),r.getBottom()));g.fillRoundedRectangle(r,3.f);g.setColour(Colour(0xffb19a70));g.drawRoundedRectangle(r.reduced(.5f),3.f,.6f);}
+        if(highlighted||selected){g.setGradientFill(juce::ColourGradient::vertical(Colour(highlighted?0xff514637:0xff423b2e),r.getY(),Colour(0xff26231d),r.getBottom()));g.fillRoundedRectangle(r,3.f);g.setColour(Colour(0xffb19a70));g.drawRoundedRectangle(r.reduced(.5f),3.f,.6f);}
         if(selected){g.setColour(Colour(0xffe6d1a3));g.fillEllipse(r.getX()+6,r.getCentreY()-2,4,4);}
         g.setColour(Colour(item.isEnabled?0xffe5dac5:0xff8f8471));g.setFont(font(action?12.5f:13.5f,selected));
         g.drawFittedText(item.text,r.withTrimmedLeft(16).withTrimmedRight(5).toNearestInt(),juce::Justification::centredLeft,1);
@@ -653,7 +654,7 @@ public:
         if(!rackMenu(options)){drawPopupMenuBackground(g,w,h);return;}
         const auto r=juce::Rectangle<float>(0,0,float(w),float(h));g.fillAll(Colour(0xff151310));
         // Smoked vellum, bronze rolled edges and aged engraved border.
-        g.setGradientFill(juce::ColourGradient(Colour(0xff655846),w*.46f,h*.36f,Colour(0xff302922),w*.98f,h*.95f,true));g.fillRoundedRectangle(r.reduced(4),4);
+        g.setGradientFill(juce::ColourGradient(Colour(0xff37342e),w*.46f,h*.36f,Colour(0xff1c1a17),w*.98f,h*.95f,true));g.fillRoundedRectangle(r.reduced(4),4);
         // Subtle folded vellum surfaces, not a flat yellow pop-up.
         for(int page=0;page<3;++page){const float x=w*page/3.f,pw=w/3.f;auto paper=juce::Rectangle<float>(x+5,6,pw-10,float(h-12));
             juce::ColourGradient fold(Colour(0xff1b1712).withAlpha(.42f),paper.getX(),0,Colour(0xff140f0b).withAlpha(.46f),paper.getRight(),0,false);
@@ -674,7 +675,23 @@ public:
             for(int dir:{-1,1}){float bx=x+dir*33;g.drawLine(bx-4,y-4,bx+4,y+4,1.8f);g.fillEllipse(bx-6,y-6,4,4);g.fillEllipse(bx+2,y+2,4,4);}
         }
         for(int side:{0,1}){const float x=side?float(w-5):5.f;auto roll=juce::Rectangle<float>(x-3,8,6,float(h-16));juce::ColourGradient rolled(Colour(0xff211b14),roll.getX(),0,Colour(0xff292219),roll.getRight(),0,false);rolled.addColour(.46,Colour(0xffa38b63));g.setGradientFill(rolled);g.fillRoundedRectangle(roll,2.6f);}
-        g.setColour(Colour(0xffa28b64));g.drawRoundedRectangle(r.reduced(3),3,1.1f);g.setColour(Colour(0xff201a14));g.drawRoundedRectangle(r.reduced(6),3,.7f);
+        // An etched continuous double-line frame with mirrored knotwork at
+        // the corners. Confine flourishes to the border and outer gutter.
+        g.setColour(Colour(0xff80725b));g.drawRoundedRectangle(r.reduced(3),5,1.1f);
+        g.setColour(Colour(0xff151310));g.drawRoundedRectangle(r.reduced(7),4,.8f);
+        for(int sx:{-1,1})for(int sy:{-1,1}){
+            const float ox=sx>0?8.f:float(w-8),oy=sy>0?8.f:float(h-8);
+            juce::Path knot;
+            knot.startNewSubPath(0,30);knot.cubicTo(0,12,2,4,13,4);
+            knot.cubicTo(25,4,25,15,16,15);knot.cubicTo(7,15,5,4,17,0);
+            knot.cubicTo(25,-1,30,0,48,0);
+            juce::Path inner;inner.startNewSubPath(0,20);inner.cubicTo(2,10,15,3,19,9);
+            inner.cubicTo(22,14,11,18,8,10);inner.cubicTo(6,2,21,0,35,0);
+            auto mirror=juce::AffineTransform::scale(float(sx),float(sy)).translated(ox,oy);
+            g.setColour(Colour(0xff12100d));g.strokePath(knot,juce::PathStrokeType(2.6f),mirror);
+            g.setColour(Colour(0xffa89472));g.strokePath(knot,juce::PathStrokeType(.85f),mirror);
+            g.setColour(Colour(0xff76654c));g.strokePath(inner,juce::PathStrokeType(.6f),mirror);
+        }
     }
     void getIdealPopupMenuSectionHeaderSizeWithOptions(const juce::String& name,int height,int& w,int& h,const juce::PopupMenu::Options& options) override {
         juce::LookAndFeel_V4::getIdealPopupMenuSectionHeaderSizeWithOptions(name,height,w,h,options);

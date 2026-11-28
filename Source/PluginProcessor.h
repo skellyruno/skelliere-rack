@@ -3,7 +3,9 @@
 #include "IdentitySignal.h"
 #include <JuceHeader.h>
 #include "RackModuleFactory.h"
-#include <SkellCore/LocalTuningBus.h>
+#include <SkellCore/WorldTuning.h>
+#include <memory>
+namespace skellcore::world { class LocalTuningBus; }
 #include <mutex>
 class SkellierProcessor final : public juce::AudioProcessor,
                                 private juce::AudioProcessorValueTreeState::Listener, private juce::Timer {
@@ -107,7 +109,7 @@ private:
     struct SlotValues { int type=0; int artwork=-1; bool on=true; float k[skl::kMaxKnobs]={.5f,.5f,.5f,.5f,.5f,.5f}; std::array<float,skl::kSslExtraCount> ssl=skl::sslDefaults(); skl::AdvancedValues advanced=skl::advancedDefaults(); float humanize=0.f; skl::NativeValues native=skl::nativeDefaults(); };
     void timerCallback() override {serviceNative();pollSkellKey();}
     void pollSkellKey();
-    skellcore::world::LocalTuningBus keyBus;
+    std::unique_ptr<skellcore::world::LocalTuningBus> keyBus;
     std::uint64_t lastKeyPayload=0;
     int keyAppliedSlot=-1;
     bool keyManualOverride=false;
