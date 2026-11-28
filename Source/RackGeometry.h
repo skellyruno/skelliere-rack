@@ -3,9 +3,9 @@
 #include <array>
 namespace skl::ui::rackgeo {
 constexpr int pad=4,gap=4,slotCount=8;
-constexpr int width(bool library){return library?238:240;}
+constexpr int width(bool library){return library?246:240;}
 constexpr int count(bool library){return library?4:5;}
-constexpr int left(bool library){return library?270:18;}
+constexpr int left(bool library){return library?238:18;}
 constexpr int extent(int n,int w){return 2*pad+n*w+(n-1)*gap;}
 constexpr int viewWidth(bool library){return extent(count(library),width(library));}
 constexpr int end(bool library){return left(library)+viewWidth(library);}

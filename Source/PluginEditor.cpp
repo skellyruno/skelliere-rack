@@ -141,14 +141,14 @@ void KnobCell::resized() {
         const int size=juce::jmax(1,juce::jmin(getHeight(),getWidth(),48));
         slider.setBounds(0,(getHeight()-size)/2,size,size);
     }else if(sideReadout_){
-        const int size=juce::jmax(1,juce::jmin(getHeight()-4,getWidth()/2,88));
+        const int size=juce::jmax(1,juce::jmin(getHeight()-4,getWidth()/2,96));
         slider.setBounds(6,(getHeight()-size)/2,size,size);
     }else{
-        // VMR-style control proportions. At 100% a paired metal face is
-        // roughly 62px, not 85px; single controls can be slightly larger.
-        const int limit=bool(slider.getProperties().getWithDefault("tapeSelector",false))?70:bool(slider.getProperties().getWithDefault("dopeSwitch",false))?76:getWidth()<90?58:getWidth()<125?76:96;
-        const int size=juce::jmax(1,juce::jmin(getWidth()-4,getHeight()-32,limit));
-        slider.setBounds((getWidth()-size)/2,juce::jmax(0,(getHeight()-size-32)/2),size,size);
+        // Let the hardware dominate the smaller engraved legends. The
+        // height cap leaves room for both label and value even in dense rows.
+        const int limit=bool(slider.getProperties().getWithDefault("tapeSelector",false))?70:bool(slider.getProperties().getWithDefault("dopeSwitch",false))?76:getWidth()<90?62:getWidth()<125?86:104;
+        const int size=juce::jmax(1,juce::jmin(getWidth()-4,getHeight()-30,limit));
+        slider.setBounds((getWidth()-size)/2,juce::jmax(0,(getHeight()-size-30)/2),size,size);
     }
 }
 bool KnobCell::controlGeometryValid() const noexcept {
@@ -162,9 +162,9 @@ bool KnobCell::controlGeometryValid() const noexcept {
     if(bool(slider.getProperties().getWithDefault("hushFader",false))&&!compact_)return b.getBottom()+28<=getHeight();
     if(b.getWidth()!=b.getHeight())return false;
     if(compact_)return b.getWidth()<=48;
-    if(sideReadout_)return b.getWidth()<=88&&b.getRight()+12<getWidth();
-    const int limit=bool(slider.getProperties().getWithDefault("tapeSelector",false))?70:bool(slider.getProperties().getWithDefault("dopeSwitch",false))?76:getWidth()<90?58:getWidth()<125?76:96;
-    return b.getWidth()<=limit&&b.getBottom()+28<=getHeight();
+    if(sideReadout_)return b.getWidth()<=96&&b.getRight()+12<getWidth();
+    const int limit=bool(slider.getProperties().getWithDefault("tapeSelector",false))?70:bool(slider.getProperties().getWithDefault("dopeSwitch",false))?76:getWidth()<90?62:getWidth()<125?86:104;
+    return b.getWidth()<=limit&&b.getBottom()+29<=getHeight();
 }
 
 void KnobCell::paint(Graphics& g) {
@@ -186,21 +186,21 @@ void KnobCell::paint(Graphics& g) {
     }
     if (compact_) {
         auto r = getLocalBounds().withTrimmedLeft(slider.getRight() + 6);
-        g.setColour(pal::ink); g.setFont(font(14.0f,false).withExtraKerningFactor(.085f));
+        g.setColour(pal::ink); g.setFont(font(12.5f,false).withExtraKerningFactor(.065f));
         g.drawText(label_, r.removeFromTop(getHeight() / 2 + 2), juce::Justification::bottomLeft, false);
-        g.setColour(pal::ink); g.setFont(font(13.0f));
+        g.setColour(pal::ink); g.setFont(font(12.0f));
         g.drawText(text_, r, juce::Justification::topLeft, false);
         return;
     }
     if(sideReadout_) {
         const auto readout=getLocalBounds().withTrimmedLeft(slider.getRight()+12).reduced(5,0);
         const int cy=getHeight()/2;
-        g.setColour(lightFace_?Colour(0xff292219):pal::ink);g.setFont(font(16.5f,false).withExtraKerningFactor(.075f));
+        g.setColour(lightFace_?Colour(0xff292219):pal::ink);g.setFont(font(13.5f,false).withExtraKerningFactor(.065f));
         g.drawFittedText(label_,readout.withY(cy-24).withHeight(21),juce::Justification::centred,1);
         auto pill=readout.withY(cy+1).withHeight(20).toFloat().reduced(4,0);
         g.setGradientFill(juce::ColourGradient::vertical(lightFace_?Colour(0xff30291f).withAlpha(.22f):Colour(0xff090e12).withAlpha(.72f),pill.getY(),lightFace_?Colour(0xffe0c6a0).withAlpha(.15f):Colour(0xff414a52).withAlpha(.38f),pill.getBottom()));g.fillRoundedRectangle(pill,10);
         g.setColour((lightFace_?Colour(0xff504638):pal::ink).withAlpha(.72f));g.drawRoundedRectangle(pill,10,.85f);
-        g.setColour(lightFace_?Colour(0xff292219):Colour(0xffeee3cc));g.setFont(font(14.5f));
+        g.setColour(lightFace_?Colour(0xff292219):Colour(0xffeee3cc));g.setFont(font(12.0f));
         g.drawFittedText(text_,pill.reduced(4,1).toNearestInt(),juce::Justification::centred,1);
         // Only display genuine bipolar endpoints. Bell's sweep and Q are
         // not relabeled as the reference concept's three shelving bands.
@@ -213,7 +213,7 @@ void KnobCell::paint(Graphics& g) {
         }
         return;
     }
-    const int y=juce::jmin(getHeight()-30,slider.getBottom()+3);
+    const int y=juce::jmin(getHeight()-26,slider.getBottom()+3);
     if(bool(slider.getProperties().getWithDefault("sslAux",false))){
         auto text=getLocalBounds().withTrimmedLeft(slider.getRight()+2);const int cy=getHeight()/2;
         g.setColour(Colour(0xffe8e5d9));g.setFont(font(9.6f,true));g.drawFittedText(label_,text.withY(cy-10).withHeight(10),juce::Justification::centred,1);
@@ -235,10 +235,10 @@ void KnobCell::paint(Graphics& g) {
         g.setColour(lightFace_?Colour(0xff37332a):Colour(0xffb4c2b9));g.setFont(font(fs));
         g.drawFittedText(text_,Rectangle<int>(0,yy+10,getWidth(),9),juce::Justification::centred,1);return;
     }
-    g.setColour(lightFace_?Colour(0xff211b14):Colour(0xffffecd1));g.setFont(font(15.5f,true).withExtraKerningFactor(.055f));
-    g.drawFittedText(label_,Rectangle<int>(2,y,getWidth()-4,15),juce::Justification::centred,1);
-    g.setColour(lightFace_?Colour(0xff30261b):Colour(0xffeee0c8));g.setFont(font(14.5f));
-    g.drawFittedText(text_,Rectangle<int>(2,y+15,getWidth()-4,15),juce::Justification::centred,1);
+    g.setColour(lightFace_?Colour(0xff211b14):Colour(0xffffecd1));g.setFont(font(13.0f,true).withExtraKerningFactor(.045f));
+    g.drawFittedText(label_,Rectangle<int>(2,y,getWidth()-4,13),juce::Justification::centred,1);
+    g.setColour(lightFace_?Colour(0xff30261b):Colour(0xffeee0c8));g.setFont(font(12.0f));
+    g.drawFittedText(text_,Rectangle<int>(2,y+13,getWidth()-4,13),juce::Justification::centred,1);
 }
 
 // =================================================================== small displays
@@ -604,19 +604,19 @@ void SlotComponent::paintNativeFace(Graphics& g) {
             pg.setColour(Colour(0xffe0ded2));pg.setFont(font(16.f,true).withExtraKerningFactor(.045f));pg.drawText("SSL STRIP",36,37,w-48,19,juce::Justification::centredLeft);
             pg.setColour(Colour(0xffaab1a9));pg.setFont(font(9.5f,true).withExtraKerningFactor(.14f));pg.drawText("SKELL / E-G CHANNEL",36,55,w-48,12,juce::Justification::centredLeft);
         }else{
-        pg.setColour(ink);pg.setFont(font(14.5f,false).withExtraKerningFactor(.22f));
+        pg.setColour(ink);pg.setFont(font(11.5f,false).withExtraKerningFactor(.20f));
         pg.drawText("SKELL",18,31,w-36,17,juce::Justification::centred,false);
-        pg.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultSerifFontName(),25.5f,juce::Font::bold|juce::Font::italic)).withExtraKerningFactor(.045f));
+        pg.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultSerifFontName(),21.f,juce::Font::bold|juce::Font::italic)).withExtraKerningFactor(.045f));
         const auto title=juce::String(displayName(type)).fromFirstOccurrenceOf(" ",false,false).toUpperCase();
         pg.setColour(p.light?Colour(0xfff8e5c5).withAlpha(.60f):juce::Colours::black.withAlpha(.65f));
-        pg.drawFittedText(title,Rectangle<int>(14,51,w-28,30),juce::Justification::centred,1);
-        pg.setColour(ink);pg.drawFittedText(title,Rectangle<int>(14,50,w-28,30),juce::Justification::centred,1);
+        pg.drawFittedText(title,Rectangle<int>(18,50,w-36,27),juce::Justification::centred,1);
+        pg.setColour(ink);pg.drawFittedText(title,Rectangle<int>(18,49,w-36,27),juce::Justification::centred,1);
         pg.setColour(ink.withAlpha(.58f));
         const int titleWidth=juce::jlimit(70,w-40,textWidth(pg.getCurrentFont(),title)+16);
-        pg.drawHorizontalLine(65,20,float(w-titleWidth)*.5f);
-        pg.drawHorizontalLine(65,float(w+titleWidth)*.5f,w-20);
+        pg.drawHorizontalLine(62,20,float(w-titleWidth)*.5f);
+        pg.drawHorizontalLine(62,float(w+titleWidth)*.5f,w-20);
         pg.setColour((p.light?juce::Colours::white:juce::Colours::black).withAlpha(.24f));
-        pg.drawHorizontalLine(66,20,float(w-titleWidth)*.5f);pg.drawHorizontalLine(66,float(w+titleWidth)*.5f,w-20);
+        pg.drawHorizontalLine(63,20,float(w-titleWidth)*.5f);pg.drawHorizontalLine(63,float(w+titleWidth)*.5f,w-20);
         }
         if(type==FastComp){pg.setFont(font(8.f,true).withExtraKerningFactor(.075f));pg.setColour(ink.withAlpha(.78f));pg.drawFittedText("FET LIMITING AMPLIFIER",Rectangle<int>(12,80,w-24,13),juce::Justification::centred,1);}
         const auto layout=originalLayout(type,w,editing);
@@ -897,7 +897,7 @@ void ModuleTile::paint(Graphics& g) {
     g.setColour(Colour(0xff090807));g.drawHorizontalLine(int(r.getBottom())-1,r.getX()+3,r.getRight()-3);
     if(active){g.setColour(pal::amber);g.drawRoundedRectangle(r,4,1.2f);}
     g.setColour(juce::Colours::white.withAlpha(hover?.18f:.055f));g.drawHorizontalLine(int(r.getY())+1,r.getX()+4,r.getRight()-4);
-    auto sw=r.reduced(6).removeFromLeft(44);
+    auto sw=r.reduced(6).removeFromLeft(38);
     g.setColour(juce::Colours::black.withAlpha(.55f));g.fillRoundedRectangle(sw.expanded(1.2f).translated(0,1),4);
     // Cache icon at fixed logical dimensions (not the whole tile or its hover state).
     static std::array<juce::Image,skl::kNumRackTypes> minis;
@@ -907,10 +907,10 @@ void ModuleTile::paint(Graphics& g) {
         mg.addTransform(juce::AffineTransform::scale(2.f));if(identityMeter(type)||identityArt(type))paintIdentityMini(mg,Rectangle<float>(0,0,42,35),type);else paintOriginalMini(mg,Rectangle<float>(0,0,42,35),type);
     }
     g.setOpacity(1.f);g.drawImage(mini,sw);
-    auto text=r.reduced(5).withTrimmedLeft(57);
-    g.setColour(pal::ink);g.setFont(font(17.f,true).withExtraKerningFactor(.012f));
+    auto text=r.reduced(5).withTrimmedLeft(48);
+    g.setColour(pal::ink);g.setFont(font(14.5f,true).withExtraKerningFactor(.012f));
     g.drawFittedText(juce::String(displayName(type)),text.removeFromTop(21).toNearestInt(),juce::Justification::centredLeft,1);
-    g.setColour(Colour(0xffd8cbb7));g.setFont(font(12.5f));
+    g.setColour(Colour(0xffd8cbb7));g.setFont(font(11.f));
     g.drawFittedText(mi.sub,text.toNearestInt(),juce::Justification::centredLeft,1);
 }
 
@@ -944,7 +944,7 @@ LibraryPanel::LibraryPanel(SkellierProcessor& p) : proc(p) {
     }
     cats[0].setToggleState(true, juce::dontSendNotification);
     search.setTextToShowWhenEmpty("Search modules...", pal::inkDim);
-    search.setFont(font(14.5f));search.setIndents(29,6);search.getProperties().set("skellSearch",true);
+    search.setFont(font(13.f));search.setIndents(29,6);search.getProperties().set("skellSearch",true);
     search.onTextChange = [this] { refresh(); };
     addAndMakeVisible(search);
     tileViewport.setViewedComponent(&tileContent, false);
@@ -959,7 +959,7 @@ LibraryPanel::LibraryPanel(SkellierProcessor& p) : proc(p) {
         tiles.add(tile);
         tileContent.addAndMakeVisible(tile);
     }
-    infoLabel.setFont(font(12.f));
+    infoLabel.setFont(font(11.f));
     infoLabel.setColour(juce::Label::textColourId, pal::inkDim);
     infoLabel.setJustificationType(juce::Justification::topLeft);
     infoLabel.setMinimumHorizontalScale(1.0f);
@@ -1015,7 +1015,7 @@ void LibraryPanel::paint(Graphics& g) {
 void LibraryPanel::paintHardware(Graphics& g) {
     auto r=getLocalBounds().toFloat().reduced(.5f);
     paintHardwarePlate(g,r,Colour(0xff24201d),true,11.f,4.5f);
-    g.setColour(pal::ink);g.setFont(font(17.5f,false).withExtraKerningFactor(.15f));
+    g.setColour(pal::ink);g.setFont(font(14.5f,false).withExtraKerningFactor(.13f));
     g.drawText("MODULE LIBRARY",r.withY(15).withHeight(30),juce::Justification::centred,false);
     auto list=r.reduced(16).withY(float(listTop-2)).withHeight(float(tileViewport.getHeight()+4));
     paintRecessedWindow(g,list,8.f);
@@ -1372,12 +1372,12 @@ void RackUI::paintChassis(Graphics& g) {
     g.setColour(juce::Colours::black.withAlpha(.75f));g.drawHorizontalLine(62,20,1240);g.setColour(Colour(0xff777064).withAlpha(.5f));
     g.drawHorizontalLine(100,12,1248);
     paintMonogram(g,Rectangle<float>(21,12,27,38),pal::ink);
-    g.setColour(Colour(0xfff4e5c8));g.setFont(font(27.f,true).withExtraKerningFactor(.075f));
+    g.setColour(Colour(0xfff4e5c8));g.setFont(font(24.f,true).withExtraKerningFactor(.065f));
     g.setColour(juce::Colours::black.withAlpha(.75f));g.drawFittedText("SKELLIERE RACK",Rectangle<int>(65,11,349,43),juce::Justification::centredLeft,1);
     g.setColour(Colour(0xfff4e5c8));g.drawFittedText("SKELLIERE RACK",Rectangle<int>(65,10,349,43),juce::Justification::centredLeft,1);
     g.setColour(Colour(0xffc8b99c).withAlpha(.52f));
     g.drawVerticalLine(54,14,49);g.drawVerticalLine(427,14,49);g.drawVerticalLine(754,14,49);
-    const float railLeft=libraryVisible?269.f:8.f;
+    const float railLeft=libraryVisible?float(rackgeo::left(true)-1):8.f;
     const auto frame=Rectangle<float>(railLeft,103,1252.f-railLeft,675);
     g.setColour(juce::Colours::black.withAlpha(.9f));g.fillRoundedRectangle(frame.expanded(2.f).translated(0.f,2.f),11);
     paintHardwarePlate(g,frame,Colour(0xff262827),true,8.f,4.5f);

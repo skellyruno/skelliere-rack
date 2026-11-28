@@ -209,7 +209,7 @@ class RackUI final : public juce::Component,
 public:
     static constexpr int kW = 1260, kH = 870;
     // Logical geometry: zoom never alters parameter state.
-    static constexpr int rackY=110, rackH=666, libraryX=8, libraryY=108, libraryW=260, libraryH=668;
+    static constexpr int rackY=110, rackH=666, libraryX=8, libraryY=108, libraryW=228, libraryH=668;
     static constexpr int visibleRackX=rackgeo::left(true), hiddenRackX=rackgeo::left(false);
     bool fittedRackIsValid() const;
     explicit RackUI(SkellierProcessor&);
