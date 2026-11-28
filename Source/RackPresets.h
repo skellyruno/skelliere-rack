@@ -78,7 +78,7 @@ inline const std::vector<FPreset>& factory() {
             {ProgramOpto,{{0,-27.0f},{1,2.5f},{2,11.0f},{3,150.0f},{4,110.0f},{5,3.5f}}},
             {DriveUnified,{{0,3.f},{1,14000.f},{2,.08f},{3,0.f}}},
             {DeEsserUnified,{{0,6800.0f},{1,-32.0f},{2,5.5f},{3,65.0f},{4,0.0f},{5,1.0f}}},
-            {Limiter,{{0,9.0f},{1,-2.0f},{2,80.0f}}} } },
+            {Limiter,{{0,8.5f},{1,-2.0f},{2,80.0f}}} } },
         { "Record - Bright Pop", {
             {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -108,7 +108,7 @@ inline const std::vector<FPreset>& factory() {
             {FlangNative,{{0,2.0f},{1,0.48f},{2,0.27f},{3,0.43f},{4,0.84f},{5,0.34f}}},
             {EchoUnified,{{0,229.0f},{1,0.43f},{2,6800.0f},{3,0.32f},{4,0.23f},{5,4.0f}}},
             {RoomUnified,{{0,0.95f},{1,24.0f},{2,7200.0f},{3,0.04f},{4,0.5f},{5,0.0f}}},
-            {Limiter,{{0,0.f},{1,-2.f},{2,110.f}}} } },
+            {Limiter,{{0,0.6f},{1,-2.f},{2,110.f}}} } },
         { "Record - Intimate Vocal", {
             {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -118,7 +118,7 @@ inline const std::vector<FPreset>& factory() {
             {DriveUnified,{{0,3.f},{1,15000.f},{2,.07f},{3,0.f}}},
             {AirUnified,{{0,0.08f},{1,0.16f},{2,1.0f},{3,-0.4f},{4,13000.0f},{5,1.0f}}},
             {DeEsserUnified,{{0,6800.0f},{1,-33.0f},{2,5.0f},{3,105.0f},{4,0.0f},{5,1.0f}}},
-            {Limiter,{{0,5.5f},{1,-2.0f},{2,125.0f}}} } },
+            {Limiter,{{0,4.7f},{1,-2.0f},{2,125.0f}}} } },
         { "Record - Wide Adlibs", {
             {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -183,7 +183,7 @@ inline const std::vector<FPreset>& factory() {
             {AirUnified,{{0,0.06f},{1,0.19f},{2,1.0f},{3,-0.7f},{4,13500.0f},{5,1.0f}}},
             {DeEsserUnified,{{0,7100.0f},{1,-34.0f},{2,5.0f},{3,120.0f},{4,0.0f},{5,1.0f}}},
             {RoomUnified,{{0,1.25f},{1,40.0f},{2,9200.0f},{3,0.09f},{4,0.5f},{5,0.0f}}},
-            {Limiter,{{0,1.5f},{1,-3.0f},{2,130.0f}}} } },
+            {Limiter,{{0,0.f},{1,-3.0f},{2,130.0f}}} } },
         { "Adlib - Wide Halo", {
             {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -193,7 +193,7 @@ inline const std::vector<FPreset>& factory() {
             {Doubler,{{0,29.0f},{1,12.0f},{2,0.55f},{3,1.0f},{4,0.48f}}},
             {EchoUnified,{{0,109.0f},{1,0.25f},{2,6500.0f},{3,0.2f},{4,0.32f},{5,4.0f}}},
             {RoomUnified,{{0,3.0f},{1,28.0f},{2,7800.0f},{3,0.23f},{4,0.25f},{5,1.0f}}},
-            {Limiter,{{0,0.f},{1,-3.f},{2,140.f}}} } }
+            {Limiter,{{0,1.5f},{1,-3.f},{2,140.f}}} } }
     };
     return list;
 }
