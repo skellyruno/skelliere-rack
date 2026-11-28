@@ -3,6 +3,7 @@
 #include "AdvancedPanel.h"
 #include "NativePanel.h"
 #include "IdentityPanels.h"
+#include "CoffinBay.h"
 
 using namespace skl;
 using namespace skl::ui;
@@ -538,12 +539,17 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
     if(!panelCache.isValid()||panelCache.getWidth()!=getWidth()||panelCache.getHeight()!=getHeight()){
         panelCache=juce::Image(juce::Image::ARGB,getWidth(),getHeight(),true,juce::SoftwareImageType());
         Graphics pg(panelCache);
-        paintHardwarePlate(pg,b,Colour(0xff413d36),false,9.f,3.4f);
+        paintHardwarePlate(pg,b,Colour(0xff494139),true,9.f,4.6f);
         auto recess=b.reduced(13.f,18.f);
-        pg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff282923),recess.getY(),Colour(0xff151813),recess.getBottom()));
-        pg.fillRoundedRectangle(recess,4.f);
-        pg.setColour(Colour(0xff080a08));pg.drawRoundedRectangle(recess,4.f,1.4f);
-        pg.setColour(Colour(0xff827563).withAlpha(.38f));pg.drawRoundedRectangle(recess.reduced(2.f),3.f,.75f);
+        paintRecessedWindow(pg,recess,5.f);
+        const auto liner=recess.reduced(3.5f);
+        {juce::Graphics::ScopedSaveState saved(pg);juce::Path clip;clip.addRoundedRectangle(liner.getX(),liner.getY(),liner.getWidth(),liner.getHeight(),3.f);pg.reduceClipRegion(clip);
+            juce::ColourGradient anodised(Colour(0xff3a3631),liner.getX(),liner.getY(),Colour(0xff151311),liner.getRight(),liner.getBottom(),false);anodised.addColour(.53,Colour(0xff292623));pg.setGradientFill(anodised);pg.fillRect(liner);
+            paintBrushed(pg,liner,.32f);paintPeened(pg,liner,.23f);
+            pg.setGradientFill(juce::ColourGradient(Colour(0xffc1aa86).withAlpha(.10f),liner.getCentreX(),liner.getY()+80.f,juce::Colours::transparentWhite,liner.getRight(),liner.getCentreY(),true));pg.fillRect(liner);
+            pg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff070605).withAlpha(.63f),liner.getY(),juce::Colours::transparentBlack,liner.getY()+12.f));pg.fillRect(liner.withHeight(12.f));
+        }
+        pg.setColour(Colour(0xffa09077).withAlpha(.26f));pg.drawRoundedRectangle(liner.reduced(.5f),3.f,.65f);
         for(int i=0;i<4;++i)paintScrew(pg,i%2?b.getWidth()-9.f:9.f,i<2?9.f:b.getHeight()-9.f,4.f,.7f*(index+i));
         pg.setColour(Colour(0xff9f9582).withAlpha(.78f));pg.setFont(font(10.f,true).withExtraKerningFactor(.15f));
         pg.drawText("BAY  "+slotLetter(index),b.withY(30).withHeight(16),juce::Justification::centred);
@@ -564,47 +570,28 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
         g.setFont(font(11.f,true));g.setColour(Colour(0xffc4e8bf));g.drawFittedText("RELEASE TO ADD  /  SLOT "+slotLetter(index),badge.reduced(5,2).toNearestInt(),juce::Justification::centred,1);
         return;
     }
-    // Small blackened-brass coffin emblem, not a full decorative faceplate.
-    // The lid opens on hover to reveal the engraved skeleton; click anywhere
-    // in the empty slot still opens the existing add-effect menu.
+    // A compact sculpted hardware insert, with the existing Skell figure
+    // seated in a dark fitted recess. No decorative animation at rest.
     const float amount=emptyLid.amount();
-    const float w=std::min(88.f,b.getWidth()*.47f),h=w*1.63f;
-    const float x=cx-w*.5f,y=cy-h*.57f;
-    auto coffin=[&](float left,float top,float width,float height){
-        juce::Path p;p.startNewSubPath(left+width*.27f,top);p.lineTo(left+width*.73f,top);p.lineTo(left+width,top+height*.25f);p.lineTo(left+width*.72f,top+height);p.lineTo(left+width*.28f,top+height);p.lineTo(left,top+height*.25f);p.closeSubPath();return p;
-    };
-    const auto body=coffin(x,y,w,h);
-    g.setColour(Colour(0xff070906).withAlpha(.8f));g.fillPath(body,juce::AffineTransform::translation(2,5));
-    g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff847662),y,Colour(0xff302b21),y+h));g.fillPath(body);
-    g.setColour(Colour(0xffb1a28b).withAlpha(.65f));g.strokePath(body,juce::PathStrokeType(.9f));
-    const auto cavity=coffin(x+4,y+5,w-8,h-10);
-    g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff080a08),y,Colour(0xff24251f),y+h));g.fillPath(cavity);
-    if(amount>.001f){
-        juce::Graphics::ScopedSaveState state(g);g.reduceClipRegion(cavity);
-        const float sy=y+h*.18f,unit=w/88.f;
-        const auto bone=Colour(0xffc5bba2).withAlpha(.8f*amount);
-        g.setColour(bone);g.fillEllipse(cx-10*unit,sy,20*unit,21*unit);g.fillRoundedRectangle(cx-6*unit,sy+15*unit,12*unit,10*unit,2*unit);
-        g.setColour(Colour(0xff11140e));for(float dx:{-4.8f,4.8f})g.fillEllipse(cx+(dx-2.8f)*unit,sy+8*unit,5.6f*unit,6*unit);g.fillEllipse(cx-1.6f*unit,sy+15*unit,3.2f*unit,3.5f*unit);
-        g.setColour(bone);const float neck=sy+27*unit;
-        g.drawLine(cx,neck,cx,neck+38*unit,2.4f*unit);
-        for(int j=0;j<5;++j){const float yy=neck+(4+j*4.8f)*unit,span=(11.f-j*.9f)*unit;for(float dir:{-1.f,1.f}){juce::Path rib;rib.startNewSubPath(cx,yy);rib.quadraticTo(cx+dir*span,yy-2*unit,cx+dir*span*.55f,yy+3*unit);g.strokePath(rib,juce::PathStrokeType(1.7f*unit,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));}}
-        for(float dir:{-1.f,1.f}){g.drawLine(cx+dir*4*unit,neck+3*unit,cx+dir*16*unit,neck+9*unit,2.2f*unit);g.drawLine(cx+dir*16*unit,neck+9*unit,cx+dir*18*unit,neck+23*unit,2.2f*unit);g.drawLine(cx+dir*18*unit,neck+23*unit,cx+dir*11*unit,neck+36*unit,2.f*unit);g.drawLine(cx+dir*4*unit,neck+38*unit,cx+dir*8*unit,neck+52*unit,2.8f*unit);g.drawLine(cx+dir*8*unit,neck+52*unit,cx+dir*7*unit,neck+68*unit,2.3f*unit);g.drawLine(cx+dir*7*unit,neck+68*unit,cx+dir*12*unit,neck+69*unit,2.f*unit);}
-        g.drawEllipse(cx-8*unit,neck+32*unit,16*unit,10*unit,2*unit);
-    }
-    // Project the hinged lid around its left edge. All geometry stays in the
-    // original footprint, so neither a neighbouring slot nor a drag is obscured.
-    const float lidW=w*(1.f-.89f*amount);const auto lid=coffin(x,y-amount*3.f,lidW,h);
-    juce::ColourGradient metal(Colour(0xff59564a),x,y,Colour(0xff242820),x+lidW,y+h,false);metal.addColour(.48,Colour(0xff393d32));
-    g.setGradientFill(metal);g.fillPath(lid);g.setColour(Colour(0xffa29680));g.strokePath(lid,juce::PathStrokeType(.85f));
-    if(amount<.9f){
-        const float mx=x+lidW*.5f,my=y+h*.47f;
-        g.setColour(Colour(0xff171a15).withAlpha(1.f-amount));g.fillEllipse(mx-11*(1-amount),my-11,22*(1-amount),22);
-        g.setColour(Colour(0xffd1c4ac).withAlpha(1.f-amount));g.drawLine(mx-6*(1-amount),my,mx+6*(1-amount),my,1.3f);g.drawLine(mx,my-6,mx,my+6,1.3f);
-    }
-    g.setColour(Colour(0xff9b8d72));for(float frac:{.37f,.70f})g.fillRoundedRectangle(x-2,y+h*frac,5,9,1.f);
-    g.setColour(hot?Colour(0xffddd0b5):Colour(0xffa89e89));g.setFont(font(11.f,true).withExtraKerningFactor(.10f));
-    g.drawText("ADD EFFECT",Rectangle<float>(10,y+h+14,b.getWidth()-20,17),juce::Justification::centred);
-    g.setColour(Colour(0xff8e8b7e));g.setFont(font(10.f));g.drawText("Click or drop",Rectangle<float>(10,y+h+33,b.getWidth()-20,14),juce::Justification::centred);
+    const float w=std::min(106.f,b.getWidth()*.49f),h=w*1.65f;
+    const auto r=Rectangle<float>(cx-w*.5f,cy-h*.57f,w,h);
+    // Shared cached body/engraving; the moving lid is cached separately.
+    // Both are rendered by the actual editor at 2x and transformed on demand.
+    static const auto body=[] {
+        juce::Image image(juce::Image::ARGB,260,398,true,juce::SoftwareImageType());Graphics cg(image);cg.addTransform(juce::AffineTransform::scale(2.f));
+        const auto bounds=Rectangle<float>(12.f,12.f,106.f,175.f);paintCoffinBody(cg,bounds);
+        juce::Graphics::ScopedSaveState saved(cg);cg.reduceClipRegion(coffinPath(bounds.reduced(9.f,11.f)));
+        const auto figure=bounds.reduced(23.f,22.f);
+        paintBoneFigure(cg,figure.translated(1.f,1.5f),Colour(0xff080605),BonePose::warm);
+        paintBoneFigure(cg,figure,Colour(0xffa99b7f),BonePose::warm);
+        paintBoneFigure(cg,figure.translated(-.45f,-.55f),Colour(0xffe5d5b5).withAlpha(.58f),BonePose::warm);
+        cg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff0d0907).withAlpha(.35f),bounds.getY()+5.f,juce::Colours::transparentBlack,bounds.getY()+35.f));cg.fillRect(bounds);return image;
+    }();
+    const auto padded=r.expanded(12.f*w/106.f,12.f*h/175.f);g.setOpacity(1.f);g.drawImage(body,padded);
+    paintProjectedCoffinLid(g,r,amount);paintCoffinHinges(g,r);
+    g.setColour(hot?Colour(0xffead8b8):Colour(0xffc3b398));g.setFont(font(11.f,true).withExtraKerningFactor(.10f));
+    g.drawText("ADD EFFECT",Rectangle<float>(10,r.getBottom()+15,b.getWidth()-20,17),juce::Justification::centred);
+    g.setColour(Colour(0xffa69a88));g.setFont(font(10.f));g.drawText("Click or drop",Rectangle<float>(10,r.getBottom()+34,b.getWidth()-20,14),juce::Justification::centred);
 
 }
 
@@ -620,7 +607,7 @@ juce::Rectangle<int> SlotComponent::artworkMotionBounds() const {
 bool SlotComponent::advanceEmptyLid(float seconds,bool visible,bool open){
     if(type!=Empty)return false;
     if(!emptyLid.advance(seconds,visible,open&&!dragOver))return false;
-    if(visible&&!dragOver)repaint(getLocalBounds().withSizeKeepingCentre(std::min(170,getWidth()),std::min(240,getHeight())));
+    if(visible&&!dragOver)repaint(getLocalBounds().withSizeKeepingCentre(std::min(208,getWidth()),std::min(294,getHeight())));
     return true;
 }
 void SlotComponent::advanceArtworkMotion(float seconds,bool visible,bool enabled,float signal){
@@ -1410,7 +1397,7 @@ void RackUI::paint(Graphics& g) {
 }
 void RackUI::paintChassis(Graphics& g) {
     g.fillAll(Colour(0xff11100f));
-    paintHardwarePlate(g,getLocalBounds().toFloat().reduced(1.f),Colour(0xff1c1b19),true,8.f,4.f);
+    paintHardwarePlate(g,getLocalBounds().toFloat().reduced(1.f),Colour(0xff28241f),true,8.f,4.f);
     const auto header=Rectangle<float>(8,4,1244,95);
     // Keep the exposed chassis dark like the original reference; do not
     // darken the more colorful module panels or attenuate the real LEDs.
@@ -1431,12 +1418,12 @@ void RackUI::paintChassis(Graphics& g) {
     const float railLeft=libraryVisible?float(rackgeo::left(true)-1):8.f;
     const auto frame=Rectangle<float>(railLeft,103,1252.f-railLeft,675);
     g.setColour(juce::Colours::black.withAlpha(.9f));g.fillRoundedRectangle(frame.expanded(2.f).translated(0.f,2.f),11);
-    paintHardwarePlate(g,frame,Colour(0xff262827),true,8.f,4.5f);
+    paintHardwarePlate(g,frame,Colour(0xff343029),true,8.f,4.5f);
     g.setColour(Colour(0xff070605));g.fillRoundedRectangle(frame.reduced(3.5f),6);
     // A machined upper and lower lip, not a flat gold outline.
     auto rail=frame.reduced(5.f).withHeight(6.f);
-    g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff756f63),rail.getY(),Colour(0xff080807),rail.getBottom()));g.fillRoundedRectangle(rail,2.f);
-    rail=rail.withY(frame.getBottom()-6.f);g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff090908),rail.getY(),Colour(0xff746a59),rail.getBottom()));g.fillRoundedRectangle(rail,2.f);
+    g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff9c8a6c),rail.getY(),Colour(0xff080807),rail.getBottom()));g.fillRoundedRectangle(rail,2.f);
+    rail=rail.withY(frame.getBottom()-6.f);g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff090908),rail.getY(),Colour(0xff8e7a60),rail.getBottom()));g.fillRoundedRectangle(rail,2.f);
     g.setColour(Colour(0xff0e0c0a));g.drawRoundedRectangle(frame.reduced(4),7,1.7f);
     paintScrew(g,1245,117,4.5f,.6f);paintScrew(g,1245,765,4.5f,1.5f);
     if(!libraryVisible){paintScrew(g,14,117,4.2f,.9f);paintScrew(g,14,765,4.2f,1.3f);}
