@@ -1227,11 +1227,15 @@ RackUI::RackUI(SkellierProcessor& p)
     for (auto* b : {&prevPreset, &nextPreset, &snapA, &snapB, &snapCopy, &undoBtn, &redoBtn, &clearBtn, &bypassBtn}) addAndMakeVisible(*b);
     // Keep factory IDs stable while showing the empty default first.
     presetBox.getProperties().set("rackPresetMenu",true);
-    presetBox.addSectionHeading("PRESET LIBRARY");
+    presetBox.addSectionHeading("LEAD VOCALS");
+    for(int i=7;i<14;++i)presetBox.addItem(SkellierProcessor::factoryName(i).replace("Record - ","").replace("Wide Adlibs","Wide Melodic"),i+1);
+    presetBox.getRootMenu()->addColumnBreak();
+    presetBox.addSectionHeading("ADLIB COMPANIONS");
+    for(int i=14;i<21;++i)presetBox.addItem(SkellierProcessor::factoryName(i).replace("Adlib - ",""),i+1);
+    presetBox.getRootMenu()->addColumnBreak();
+    presetBox.addSectionHeading("RACK MEMORY");
     presetBox.addItem(SkellierProcessor::factoryName(3),4);
-    presetBox.addSectionHeading("RECORDING READY");
-    for(int i=7;i<SkellierProcessor::numFactory();++i)presetBox.addItem(SkellierProcessor::factoryName(i).replace("Record - ",""),i+1);
-    presetBox.addSectionHeading("CLASSIC VOCAL");
+    presetBox.addSectionHeading("CLASSIC");
     for(int i:{0,1,4,5})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
     presetBox.addSectionHeading("MIX BUS");
     for(int i:{2,6})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);

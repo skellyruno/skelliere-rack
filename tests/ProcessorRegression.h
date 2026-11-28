@@ -131,7 +131,7 @@ inline void processorRegression() {
     require(p.resetSlotControls(0,skl::Resonance)&&p.apvts.getRawParameterValue(p.advancedId(0,skl::advMode))->load()==0,"Reset effect controls");p.undo();require(p.apvts.getRawParameterValue(p.advancedId(0,skl::advMode))->load()==1,"Reset undo");
     require(p.toggleSlotPower(0,skl::Resonance)&&!p.slotOn(0),"Context power action");p.undo();require(p.slotOn(0),"Context power undo");
     p.applyFactory(0);require(p.matchingFactoryPreset()==0,"Factory preset identity");set(p.knobId(0,0),.42f);require(p.matchingFactoryPreset()==-1,"Edited preset should be custom");p.applyFactory(0);require(p.matchingFactoryPreset()==0,"Factory reload identity");
-    require(p.numFactory()==14&&p.factoryName(0)=="Silk Lead"&&p.factoryName(3)=="Empty rack","Factory indices changed");
+    require(p.numFactory()==21&&p.factoryName(0)=="Silk Lead"&&p.factoryName(3)=="Empty rack","Factory indices changed");
     for(int i=4;i<p.numFactory();++i){
         p.applyFactory(i);require(p.matchingFactoryPreset()==i,"Factory preset identity");if(i>=7){require(p.slotType(0)==skl::NoiseGateUnified&&p.slotOn(0)&&p.slotType(1)==skl::Tune&&!p.slotOn(1),"Recording front stages");require(p.rackLatency()==p.latencyOfTune()&&p.latencyOfTune()>0,"Recording Tune latency contract");}int occupied=0;for(int slot=0;slot<skl::kNumSlots;++slot)if(p.slotType(slot)!=skl::Empty)++occupied;
         require(occupied>=7,"Incomplete factory rack");juce::MemoryBlock state;p.getStateInformation(state);const int first=p.slotType(0);p.clearRack();p.setStateInformation(state.getData(),int(state.getSize()));require(p.slotType(0)==first&&p.matchingFactoryPreset()==i,"Factory rack recall");

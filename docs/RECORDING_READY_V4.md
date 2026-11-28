@@ -1,0 +1,3 @@
+# Recording Ready Vol. 4
+
+Seven lead recipes plus seven matched adlib recipes. Existing indices 0–13 preserved. Gate and disabled Tune remain first. Underground Rap: mandatory native Flangus, quarter-note host-sync ping-pong (43% feedback, 32% wet), 4% short plate. Eight bays leave no dedicated limiter; test headroom. Wide Adlibs retains its previous internal name but appears as Wide Melodic in the lead menu. Parchment layout has three columns. Proposed future slot expansion: append four bays preserving A–H, verify APVTS IDs, state migration, latency, navigation and memory before release. Sound settings require listening and host validation.
