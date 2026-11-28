@@ -4,7 +4,7 @@
 #include <utility>
 
 namespace skl {
-struct FSlot { int type; std::vector<std::pair<int, float>> set; };   // knob index -> real value
+struct FSlot { int type; std::vector<std::pair<int, float>> set; bool on=true; };   // knob index -> real value
 struct FPreset { const char* name; std::vector<FSlot> slots; };
 
 inline const std::vector<FPreset>& factory() {
@@ -58,51 +58,70 @@ inline const std::vector<FPreset>& factory() {
             {ClipUnified,{{0,0.f},{1,-1.f},{2,.35f},{3,2.f}}},
             {Limiter,{{0,0.f},{1,-1.5f}}} } }
 ,
-        // Recording-first: preserve legacy IDs; no pitch/key assumption or hard gate.
+        // Gentle gate and optional Tune occupy the first two of eight bays.
         { "Record - Clean Studio", {
-            {Eq,{{0,75.0f},{1,-0.5f},{2,-1.8f},{3,1.0f},{4,1.0f}}},
+            {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
+            {Tune,{{0,25.0f}},false},
+            {Eq,{{0,75.0f},{1,-0.5f},{2,-1.8f},{3,1.0f},{4,1.1f}}},
             {LevelUnified,{{0,0.0f},{1,0.0f},{2,-22.0f},{3,5.0f},{4,240.0f},{5,1.0f}}},
             {FastComp,{{0,-2.0f},{1,0.0f},{2,0.65f},{3,150.0f},{4,-1.0f},{5,1.0f}}},
             {ProgramOpto,{{0,-25.0f},{1,2.0f},{2,18.0f},{3,220.0f},{4,100.0f},{5,2.0f}}},
-            {AirUnified,{{0,0.04f},{1,0.1f},{2,1.0f},{3,0.0f},{4,12000.0f},{5,1.0f}}},
             {DeEsserUnified,{{0,6800.0f},{1,-32.0f},{2,4.0f},{3,80.0f},{4,0.0f},{5,1.0f}}},
             {Limiter,{{0,8.5f},{1,-2.0f},{2,100.0f}}} } },
         { "Record - Forward Rap", {
+            {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
+            {Tune,{{0,25.0f}},false},
             {Eq,{{0,85.0f},{1,-1.0f},{2,-2.8f},{3,2.0f},{4,0.8f}}},
             {LevelUnified,{{0,0.0f},{1,0.0f},{2,-20.0f},{3,5.0f},{4,180.0f},{5,1.0f}}},
             {FastComp,{{0,1.0f},{1,0.0f},{2,0.55f},{3,125.0f},{4,-1.0f},{5,0.0f}}},
             {ProgramOpto,{{0,-27.0f},{1,2.4f},{2,13.0f},{3,165.0f},{4,100.0f},{5,3.0f}}},
-            {DriveUnified,{{0,5.0f},{1,15000.0f},{2,0.12f},{3,0.0f}}},
             {DeEsserUnified,{{0,7000.0f},{1,-31.0f},{2,5.0f},{3,65.0f},{4,0.0f},{5,1.0f}}},
-            {EchoUnified,{{0,80.0f},{1,0.0f},{2,6200.0f},{3,0.08f},{4,0.4f},{5,2.0f}}},
             {Limiter,{{0,8.5f},{1,-2.0f},{2,75.0f}}} } },
         { "Record - Bright Pop", {
-            {Eq,{{0,80.0f},{1,-1.0f},{2,-2.0f},{3,1.3f},{4,2.3f}}},
+            {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
+            {Tune,{{0,25.0f}},false},
+            {Eq,{{0,80.0f},{1,-1.0f},{2,-2.0f},{3,1.5f},{4,2.7f}}},
             {LevelUnified,{{0,0.0f},{1,0.0f},{2,-22.0f},{3,5.0f},{4,250.0f},{5,1.0f}}},
-            {FastComp,{{0,0.0f},{1,0.0f},{2,0.65f},{3,175.0f},{4,-1.0f},{5,1.0f}}},
             {ProgramOpto,{{0,-25.0f},{1,2.5f},{2,20.0f},{3,240.0f},{4,120.0f},{5,3.0f}}},
-            {AirUnified,{{0,0.1f},{1,0.2f},{2,1.0f},{3,0.0f},{4,11000.0f},{5,1.0f}}},
             {DeEsserUnified,{{0,7200.0f},{1,-33.0f},{2,5.5f},{3,95.0f},{4,0.0f},{5,1.0f}}},
             {RoomUnified,{{0,1.15f},{1,25.0f},{2,9000.0f},{3,0.09f},{4,0.35f},{5,0.0f}}},
             {Limiter,{{0,8.5f},{1,-2.0f},{2,95.0f}}} } },
         { "Record - Velvet RnB", {
+            {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
+            {Tune,{{0,25.0f}},false},
             {Eq,{{0,65.0f},{1,0.4f},{2,-1.5f},{3,0.3f},{4,-0.4f}}},
             {LevelUnified,{{0,0.0f},{1,0.0f},{2,-23.0f},{3,5.0f},{4,320.0f},{5,1.0f}}},
-            {FastComp,{{0,0.0f},{1,0.0f},{2,0.6f},{3,220.0f},{4,-1.0f},{5,1.0f}}},
             {ProgramOpto,{{0,-28.0f},{1,2.5f},{2,25.0f},{3,320.0f},{4,80.0f},{5,3.0f}}},
-            {DriveUnified,{{0,7.0f},{1,10500.0f},{2,0.23f},{3,0.0f}}},
             {DeEsserUnified,{{0,6200.0f},{1,-32.0f},{2,4.5f},{3,115.0f},{4,0.0f},{5,1.0f}}},
-            {RoomUnified,{{0,1.8f},{1,30.0f},{2,5800.0f},{3,0.16f},{4,0.35f},{5,0.0f}}},
-            {Limiter,{{0,10.0f},{1,-2.0f},{2,135.0f}}} } },
-        { "Record - Dream Space", {
-            {Eq,{{0,85.0f},{1,-0.8f},{2,-2.0f},{3,0.7f},{4,1.7f}}},
-            {LevelUnified,{{0,0.0f},{1,0.0f},{2,-22.0f},{3,5.0f},{4,270.0f},{5,1.0f}}},
+            {RoomUnified,{{0,1.8f},{1,30.0f},{2,5800.0f},{3,0.14f},{4,0.45f},{5,0.0f}}},
+            {Limiter,{{0,9.0f},{1,-2.0f},{2,135.0f}}} } },
+        { "Record - Underground Rap", {
+            {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
+            {Tune,{{0,25.0f}},false},
+            {Eq,{{0,85.0f},{1,-0.8f},{2,-2.0f},{3,0.9f},{4,1.7f}}},
             {ProgramOpto,{{0,-27.0f},{1,2.7f},{2,12.0f},{3,240.0f},{4,100.0f},{5,4.0f}}},
             {DeEsserUnified,{{0,6700.0f},{1,-32.0f},{2,5.0f},{3,95.0f},{4,0.0f},{5,1.0f}}},
-            {Chorus,{{0,0.65f},{1,0.24f},{2,0.075f}}},
-            {EchoUnified,{{0,235.0f},{1,0.22f},{2,4700.0f},{3,0.16f},{4,0.55f},{5,1.0f}}},
-            {RoomUnified,{{0,2.4f},{1,35.0f},{2,6600.0f},{3,0.19f},{4,0.5f},{5,1.0f}}},
-            {Limiter,{{0,8.0f},{1,-2.0f},{2,120.0f}}} } }
+            (importedAvailable(FlangNative)?FSlot{FlangNative,{{0,2.0f},{1,.36f},{2,.24f},{3,.38f},{4,.72f},{5,.14f}}}:FSlot{Flanger,{{0,.23f},{1,.42f},{2,.16f},{3,.12f}}}),
+            {EchoUnified,{{0,235.0f},{1,0.24f},{2,4700.0f},{3,0.18f},{4,0.55f},{5,1.0f}}},
+            {Limiter,{{0,8.0f},{1,-2.0f},{2,120.0f}}} } },
+        { "Record - Intimate Vocal", {
+            {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
+            {Tune,{{0,25.0f}},false},
+            {Eq,{{0,65.0f},{1,0.4f},{2,-1.3f},{3,0.8f},{4,0.5f}}},
+            {LevelUnified,{{0,0.0f},{1,0.0f},{2,-23.0f},{3,4.0f},{4,340.0f},{5,1.0f}}},
+            {ProgramOpto,{{0,-24.0f},{1,1.8f},{2,26.0f},{3,310.0f},{4,85.0f},{5,2.0f}}},
+            {DriveUnified,{{0,4.0f},{1,12500.0f},{2,0.14f},{3,0.0f}}},
+            {DeEsserUnified,{{0,6400.0f},{1,-32.0f},{2,4.0f},{3,105.0f},{4,0.0f},{5,1.0f}}},
+            {Limiter,{{0,7.0f},{1,-2.0f},{2,125.0f}}} } },
+        { "Record - Wide Adlibs", {
+            {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
+            {Tune,{{0,25.0f}},false},
+            {Eq,{{0,110.0f},{1,-1.5f},{2,-2.5f},{3,1.3f},{4,1.2f}}},
+            {ProgramOpto,{{0,-28.0f},{1,2.6f},{2,12.0f},{3,210.0f},{4,120.0f},{5,4.0f}}},
+            {DeEsserUnified,{{0,6900.0f},{1,-32.0f},{2,5.0f},{3,90.0f},{4,0.0f},{5,1.0f}}},
+            {Doubler,{{0,19.0f},{1,7.0f},{2,0.45f},{3,0.9f},{4,0.23f}}},
+            {RoomUnified,{{0,2.1f},{1,30.0f},{2,7000.0f},{3,0.18f},{4,0.5f},{5,1.0f}}},
+            {Limiter,{{0,7.0f},{1,-2.0f},{2,110.0f}}} } }
     };
     return list;
 }

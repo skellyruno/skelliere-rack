@@ -3,6 +3,7 @@
 #include "IdentitySignal.h"
 #include <JuceHeader.h>
 #include "RackModuleFactory.h"
+#include <SkellCore/WorldTuning.h>
 #include <mutex>
 class SkellierProcessor final : public juce::AudioProcessor,
                                 private juce::AudioProcessorValueTreeState::Listener, private juce::Timer {
@@ -73,6 +74,8 @@ public:
     void moveSlot(int,int,bool);
     void clearRack();
     void applyFactory(int);
+    bool applyReceivedTuning(int slot,const skellcore::world::MusicalTuning& tuning);
+    bool receiveSkellKey(int slot);
     int matchingFactoryPreset() const;
     static int numFactory();
     static juce::String factoryName(int);

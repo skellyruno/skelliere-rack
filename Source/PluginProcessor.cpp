@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "RackPresets.h"
+#include <SkellCore/LocalTuningBus.h>
 
 using namespace skl;
 
@@ -22,7 +23,7 @@ int SkellierProcessor::matchingFactoryPreset() const {
     for(int index=0;index<int(list.size());++index){const auto& preset=list[size_t(index)];bool match=true;
         // Compare inexpensive type/power first. Only a matching layout needs
         // detailed parameter checks, at a low UI polling rate.
-        for(int slot=0;slot<kNumSlots;++slot){const int t=slot<int(preset.slots.size())?preset.slots[size_t(slot)].type:Empty;if(slotType(slot)!=t||(t!=Empty&&!slotOn(slot))){match=false;break;}}
+        for(int slot=0;slot<kNumSlots;++slot){const int t=slot<int(preset.slots.size())?preset.slots[size_t(slot)].type:Empty;if(slotType(slot)!=t||(t!=Empty&&slotOn(slot)!=preset.slots[size_t(slot)].on)){match=false;break;}}
         if(!match)continue;
         for(int slot=0;slot<int(preset.slots.size())&&match;++slot){const auto& fs=preset.slots[size_t(slot)];const int t=fs.type;if(t==Empty)continue;
             float want[kMaxKnobs]{};for(int j=0;j<kMaxKnobs;++j)want[j]=j<info(t).numKnobs?defaultNorm(t,j):.5f;
@@ -550,11 +551,28 @@ void SkellierProcessor::applyFactory(int index) {
     for (int s = 0; s < kNumSlots; ++s) {
         if (s >= (int) p.slots.size()) { writeEmpty(s); continue; }
         const auto& fs = p.slots[(size_t) s];
-        SlotValues v; v.type = fs.type;
+        SlotValues v; v.type = fs.type; v.on = fs.on;
         for (int k = 0; k < kMaxKnobs; ++k) v.k[k] = k < info(fs.type).numKnobs ? defaultNorm(fs.type, k) : 0.5f;
         for (const auto& kv : fs.set) v.k[kv.first] = toNorm(info(fs.type).knobs[kv.first], kv.second);
         writeSlot(s, v);
     }
+}
+
+// Explicit one-shot import; no polling or audio-thread IPC.
+bool SkellierProcessor::applyReceivedTuning(int slot,const skellcore::world::MusicalTuning& tuning) {
+    if(slot<0||slot>=kNumSlots||slotType(slot)!=Tune||!tuning.valid()||
+       tuning.mask!=skellcore::world::diatonicMask(tuning.root,tuning.mode))return false;
+    pushUndo();
+    const float values[]={float(tuning.root)/11.f,float(tuning.mode+1)/2.f,float((tuning.a4Hz()-400.)/80.)};
+    for(int j=0;j<3;++j)if(auto* param=apvts.getParameter(knobId(slot,3+j))){
+        param->beginChangeGesture();setParam(knobId(slot,3+j),values[j]);param->endChangeGesture();
+    }
+    return true;
+}
+bool SkellierProcessor::receiveSkellKey(int slot) {
+    skellcore::world::LocalTuningBus bus;
+    skellcore::world::MusicalTuning tuning;std::uint32_t version=0;
+    return bus.open()&&bus.latest(tuning,version)&&applyReceivedTuning(slot,tuning);
 }
 
 // ------------------------------------------------------------------ undo, snapshots, strips
