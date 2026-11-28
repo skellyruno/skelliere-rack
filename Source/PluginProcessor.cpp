@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "RackPresets.h"
+#include <cstdlib>
 #include <SkellCore/LocalTuningBus.h>
 
 using namespace skl;
@@ -576,13 +577,22 @@ bool SkellierProcessor::receiveSkellKey(int slot) {
 }
 
 bool SkellierProcessor::acceptSkellKeyPacket(const skellcore::world::MusicalTuning* tuning) {
-    if(!tuning){lastKeyPayload=0;return false;}
+    if(!tuning){lastKeyPayload=0;keyAppliedSlot=-1;keyManualOverride=false;return false;}
     if(!tuning->valid()||tuning->mask!=skellcore::world::diatonicMask(tuning->root,tuning->mode))return false;
     const auto payload=skellcore::world::packMusicalTuning(*tuning,1);
-    if(payload==lastKeyPayload)return false;
+    // A manual edit (including host automation) wins for the remainder of this
+    // send session, even if the publisher subsequently detects another key.
+    if(lastKeyPayload&&keyAppliedSlot>=0&&slotType(keyAppliedSlot)==Tune){
+        skellcore::world::MusicalTuning previous;std::uint32_t unused=0;
+        if(skellcore::world::unpackMusicalTuning(lastKeyPayload,previous,unused)){
+            const float want[]={float(previous.root)/11.f,float(previous.mode+1)/2.f,float((previous.a4Hz()-400.)/80.)};
+            for(int j=0;j<3;++j)if(std::abs(kRaw[keyAppliedSlot][3+j]->load(std::memory_order_relaxed)-want[j])>1e-5f)keyManualOverride=true;
+        }
+    }
+    if(keyManualOverride||payload==lastKeyPayload)return false;
     for(int s=0;s<kNumSlots;++s)if(slotType(s)==Tune){
         if(!applyReceivedTuning(s,*tuning))return false;
-        lastKeyPayload=payload;return true;
+        lastKeyPayload=payload;keyAppliedSlot=s;return true;
     }
     return false;
 }
@@ -695,8 +705,9 @@ void SkellierProcessor::deleteStrip(const juce::String& name) {
 namespace {
 bool validUnit(const juce::XmlElement& xml,const juce::String& key){
     if(!xml.hasAttribute(key))return false;
-    const auto v=xml.getStringAttribute(key);if(v.isEmpty()||v.containsOnly("0123456789.eE+-")==false)return false;
-    const auto d=v.getDoubleValue();return std::isfinite(d)&&d>=0.&&d<=1.;
+    const auto v=xml.getStringAttribute(key);if(v.isEmpty()||!v.containsOnly("0123456789.eE+-"))return false;
+    const auto* begin=v.toRawUTF8();char* end=nullptr;const double d=std::strtod(begin,&end);
+    return end!=begin&&*end=='\0'&&std::isfinite(d)&&d>=0.&&d<=1.;
 }
 std::unique_ptr<juce::XmlElement> readPresetXml(const juce::File& file){
     if(!file.existsAsFile()||file.getSize()<=0||file.getSize()>262144)return {};

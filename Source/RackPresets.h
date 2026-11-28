@@ -100,7 +100,7 @@ inline const std::vector<FPreset>& factory() {
             {NoiseGateUnified,{{0,-60.0f},{1,8.0f},{2,120.0f},{3,180.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
             {Eq,{{0,85.0f},{1,-0.9f},{2,-2.2f},{3,1.35f},{4,2.5f}}},
-            {ProgramOpto,{{0,-27.0f},{1,2.7f},{2,12.0f},{3,220.0f},{4,100.0f},{5,7.0f}}},
+            {ProgramOpto,{{0,-27.0f},{1,2.7f},{2,12.0f},{3,220.0f},{4,100.0f},{5,10.5f}}},
             {DeEsserUnified,{{0,6700.0f},{1,-33.0f},{2,5.5f},{3,90.0f},{4,0.0f},{5,1.0f}}},
             (importedAvailable(FlangNative)?FSlot{FlangNative,{{0,2.0f},{1,.36f},{2,.24f},{3,.38f},{4,.72f},{5,.14f}}}:FSlot{Flanger,{{0,.23f},{1,.42f},{2,.16f},{3,.12f}}}),
             {EchoUnified,{{0,235.0f},{1,0.24f},{2,5600.0f},{3,0.16f},{4,0.65f},{5,1.0f}}},

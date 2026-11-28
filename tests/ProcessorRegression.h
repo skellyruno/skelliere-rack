@@ -117,11 +117,11 @@ inline void processorRegression() {
         p.clearRack();require(p.addModule(type,0)&&p.addModule(skl::Trim,1),"Preset modules missing");
         set(p.onId(0),0);set(p.knobId(1,0),.81f);p.artworkChoices[0].store(2);
         require(p.modulePresetNames(type).size()>=3,"Preset names missing");
-        for(int j=0;j<3;++j){const float old=p.apvts.getRawParameterValue(p.knobId(0,0))->load();require(p.applyModulePreset(0,type,j),"Module preset not applied");
+        for(int j=0;j<p.modulePresetNames(type).size();++j){const float old=p.apvts.getRawParameterValue(p.knobId(0,0))->load();require(p.applyModulePreset(0,type,j),"Module preset not applied");
             require(p.slotType(0)==type&&!p.slotOn(0)&&p.artworkChoices[0].load()==2&&p.slotType(1)==skl::Trim&&std::abs(p.apvts.getRawParameterValue(p.knobId(1,0))->load()-.81f)<1e-6f,"Module preset changed unrelated state");
             for(int k=0;k<skl::info(type).numKnobs;++k){const float v=p.apvts.getRawParameterValue(p.knobId(0,k))->load();require(std::isfinite(v)&&v>=0&&v<=1,"Module preset value out of range");}
             p.undo();require(std::abs(p.apvts.getRawParameterValue(p.knobId(0,0))->load()-old)<1e-6f,"Module preset undo failed");}
-        require(!p.applyModulePreset(0,skl::Trim,0)&&!p.applyModulePreset(0,type,3)&&!p.applyModulePreset(-1,type,0),"Stale or invalid preset accepted");
+        require(!p.applyModulePreset(0,skl::Trim,0)&&!p.applyModulePreset(0,type,p.modulePresetNames(type).size())&&!p.applyModulePreset(-1,type,0),"Stale or invalid preset accepted");
     }
     p.clearRack();require(p.addModule(skl::Resonance,0)&&p.addModule(skl::Resonance,1)&&p.addModule(skl::Trim,2),"Clipboard fixture");
     set(p.knobId(0,0),.83f);set(p.advancedId(0,skl::advMode),1);set(p.onId(1),0);p.artworkChoices[1].store(2);
@@ -146,6 +146,8 @@ inline void processorRegression() {
     set(p.knobId(1,3),2.f/11.f);
     for(int j=0;j<20;++j)require(!p.acceptSkellKeyPacket(&received),"Repeated heartbeat consumed");
     require(std::abs(p.apvts.getRawParameterValue(p.knobId(1,3))->load()-2.f/11.f)<1e-6f,"Heartbeat overwrote manual key");
+    const auto changed=skellcore::world::makeMusicalTuning(4,0,440.);
+    require(!p.acceptSkellKeyPacket(&changed),"Manual override lost after sender key change");
     p.acceptSkellKeyPacket(nullptr);require(p.acceptSkellKeyPacket(&received),"New send session ignored");
     require(!p.slotOn(1),"Automatic key enabled Tune");
     auto folder=juce::File::getSpecialLocation(juce::File::tempDirectory);

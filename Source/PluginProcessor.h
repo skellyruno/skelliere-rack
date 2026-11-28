@@ -109,6 +109,8 @@ private:
     void pollSkellKey();
     skellcore::world::LocalTuningBus keyBus;
     std::uint64_t lastKeyPayload=0;
+    int keyAppliedSlot=-1;
+    bool keyManualOverride=false;
     void serviceNativeLocked();
     void releasePreparedStorage();
     void clearMeterTelemetry() noexcept;
