@@ -251,7 +251,9 @@ void LevelMeter::paint(Graphics& g) {
     auto r = getLocalBounds().toFloat();
     auto bar = [&](Rectangle<float> a, float db, const juce::String& name) {
         g.setColour(name=="OUT"&&guard_?Colour(0xff93d6a0):db>=0.f?Colour(0xfff36d61):pal::inkDim); g.setFont(font(10.5f,false));
-        g.drawText(name, a.removeFromLeft(23.0f), juce::Justification::centredLeft, false);
+        auto label=a.removeFromLeft(23.0f);
+        if(name=="OUT"&&guard_){g.setColour(Colour(0xff345b39));g.fillRoundedRectangle(label.reduced(1,0),2.f);g.setColour(Colour(0xffc4edb8));}
+        g.drawText(name, label, juce::Justification::centredLeft, false);
         paintRecessedWindow(g,a,4.f);a=a.reduced(2.5f,1.2f);
         const int segs = 36;
         const float lit = juce::jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f) * (float) segs;
@@ -313,7 +315,7 @@ SlotComponent::SlotComponent(SkellierProcessor& p, int i) : proc(p), index(i) {
 }
 
 void SlotComponent::rebuild() {
-    type = proc.slotType(index);
+    const int nextType=proc.slotType(index);if(type!=nextType){dragOver=false;draggedModule=0;}type=nextType;
     cells.clear();tuneHover=-1;
     const bool filled = type != Empty;
     artButton.setVisible(filled&&editing&&type!=FastComp);advancedButton.setVisible(hasAdvancedEngine(type)||hasNativePanel(type));if(hasNativePanel(type))advancedButton.setButtonText(type==GlitchNative?"PATTERN":"ENGINE");modulePresetButton.setVisible(filled&&!proc.modulePresetNames(type).isEmpty());
@@ -542,6 +544,13 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
         paintScrew(g,i%2?b.getWidth()-9.0f:9.0f,i<2?9.0f:b.getHeight()-9.0f,4.0f,0.7f*(index+i));
     const float cx=b.getCentreX(),cy=b.getCentreY();
     const bool hot=dragOver||isMouseOver(true);
+    if(dragOver&&draggedModule>0){
+        g.setColour(Colour(0xffa9d9ac).withAlpha(.09f));g.fillRoundedRectangle(inner,5.f);
+        g.setColour(Colour(0xffa9d9ac).withAlpha(.85f));g.drawRoundedRectangle(inner.reduced(2),5.f,1.5f);
+        auto preview=Rectangle<float>(cx-48,cy-94,96,80);if(identityMeter(draggedModule)||identityArt(draggedModule))paintIdentityMini(g,preview,draggedModule);else paintOriginalMini(g,preview,draggedModule);
+        g.setColour(Colour(0xffc4e8bf));g.setFont(font(17.f,true));g.drawFittedText(displayName(draggedModule),Rectangle<float>(12,cy+38,b.getWidth()-24,24).toNearestInt(),juce::Justification::centred,1);
+        g.setFont(font(11.f,true));g.drawText("RELEASE TO ADD  /  SLOT "+slotLetter(index),Rectangle<float>(9,cy+66,b.getWidth()-18,18),juce::Justification::centred);
+    }
     // Discoverable insertion target, also in library-hidden mode.
     const auto add=Rectangle<float>(cx-22.f,cy-22.f,44.f,44.f);
     g.setColour(hot?Colour(0xff62503b):Colour(0xff30302d));g.fillRoundedRectangle(add,10.f);
@@ -550,7 +559,7 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
     g.drawLine(cx-11.0f,cy,cx+11.0f,cy,1.5f);
     g.drawLine(cx,cy-11.0f,cx,cy+11.0f,1.5f);
     g.setFont(font(13.f,false).withExtraKerningFactor(.08f));
-    g.drawText(dragOver?"DROP MODULE HERE":"CLICK TO ADD EFFECT",
+    g.drawText(dragOver&&draggedModule>0?"":dragOver?"DROP MODULE HERE":"CLICK TO ADD EFFECT",
                Rectangle<float>(10.0f,cy+23.0f,b.getWidth()-20.0f,18.0f),
                juce::Justification::centred,false);
 }
@@ -724,7 +733,7 @@ void SlotComponent::paintFaceplate(Graphics& g,Rectangle<float>) {paintNativeFac
 void SlotComponent::paint(Graphics& g) {
     auto b = getLocalBounds().toFloat();
     if (type == Empty) paintEmpty(g, b); else paintFaceplate(g, b);
-    if (dragOver) { g.setColour(pal::amber); g.drawRect(b.reduced(2.0f), 2.0f); }
+    if (dragOver) { g.setColour(draggedModule>0?Colour(0xffa9d9ac):pal::amber); g.drawRect(b.reduced(2.0f), 2.0f); }
 }
 
 bool SlotComponent::selectTuneKey(juce::Point<float> point,bool commit){
@@ -812,15 +821,26 @@ void SlotComponent::mouseDrag(const juce::MouseEvent& e) {
 }
 
 bool SlotComponent::isInterestedInDragSource(const SourceDetails& d) {
-    const auto s = d.description.toString();
-    return s.startsWith("mod:") || s.startsWith("slot:");
+    const auto text=d.description.toString();
+    if(text.startsWith("mod:")){
+        auto* tile=dynamic_cast<ModuleTile*>(d.sourceComponent.get());
+        const int t=text.substring(4).getIntValue();
+        return tile&&juce::DragAndDropContainer::findParentDragContainerFor(tile)==juce::DragAndDropContainer::findParentDragContainerFor(this)&&tile->type==t&&t>Empty&&t<kNumRackTypes&&catalogVisible(t)&&proc.slotType(index)==Empty;
+    }
+    if(text.startsWith("slot:")){const auto* slot=dynamic_cast<SlotComponent*>(d.sourceComponent.get());const int from=text.substring(5).getIntValue();return slot && &slot->proc==&proc&&from==slot->index&&from>=0&&from<kNumSlots&&from!=index&&proc.slotType(from)!=Empty;}
+    return false;
 }
-
+void SlotComponent::itemDragEnter(const SourceDetails& d){itemDragMove(d);}
+void SlotComponent::itemDragMove(const SourceDetails& d){
+    const bool next=isInterestedInDragSource(d);const auto text=d.description.toString();const int module=next&&text.startsWith("mod:")?text.substring(4).getIntValue():0;
+    if(dragOver!=next||draggedModule!=module){dragOver=next;draggedModule=module;repaint();}
+}
+void SlotComponent::itemDragExit(const SourceDetails&){dragOver=false;draggedModule=0;repaint();}
 void SlotComponent::itemDropped(const SourceDetails& d) {
-    dragOver = false; dragging = false; repaint();
-    const auto s = d.description.toString();
-    if (s.startsWith("mod:")) {if(!proc.addModule(s.substring(4).getIntValue(), index)&&onNotice)onNotice("Cannot insert — no empty slot to the right");}
-    else if (s.startsWith("slot:")) proc.moveSlot(s.substring(5).getIntValue(), index, juce::ModifierKeys::currentModifiers.isAltDown());
+    const bool allowed=isInterestedInDragSource(d);itemDragExit(d);dragging=false;if(!allowed)return;
+    const auto text=d.description.toString();
+    if(text.startsWith("mod:")){const int t=text.substring(4).getIntValue();if(proc.addModule(t,index)){if(onSelected)onSelected(index);if(onNotice)onNotice(juce::String(displayName(t))+" added to slot "+slotLetter(index));}}
+    else if(text.startsWith("slot:"))proc.moveSlot(text.substring(5).getIntValue(),index,juce::ModifierKeys::currentModifiers.isAltDown());
 }
 
 RackStrip::RackStrip(SkellierProcessor& p) {
@@ -846,7 +866,10 @@ void RackStrip::resized() {
 
 // =================================================================== library
 ModuleTile::ModuleTile(int t, std::function<void(int)> sel, std::function<void(int)> add)
-    : type(t), onSelect(std::move(sel)), onAdd(std::move(add)) {}
+    : type(t), onSelect(std::move(sel)), onAdd(std::move(add)) {
+    setViewportIgnoreDragFlag(true);setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+    setTitle(juce::String(displayName(type))+" - drag to an empty slot or double-click to add");
+}
 
 void ModuleTile::paint(Graphics& g) {
     const auto& mi=info(type);
@@ -867,6 +890,7 @@ void ModuleTile::paint(Graphics& g) {
         mg.addTransform(juce::AffineTransform::scale(2.f));if(identityMeter(type)||identityArt(type))paintIdentityMini(mg,Rectangle<float>(0,0,42,35),type);else paintOriginalMini(mg,Rectangle<float>(0,0,42,35),type);
     }
     g.setOpacity(1.f);g.drawImage(mini,sw);
+    auto grip=r.removeFromRight(15).reduced(3,9);g.setColour(pal::inkDim.withAlpha(hover?.9f:.38f));for(int x=0;x<2;++x)for(int y=0;y<3;++y)g.fillEllipse(grip.getX()+4*x,grip.getCentreY()-5+5*y,2,2);
     auto text=r.reduced(5).withTrimmedLeft(57);
     g.setColour(pal::ink);g.setFont(font(17.f,true).withExtraKerningFactor(.012f));
     g.drawFittedText(juce::String(displayName(type)),text.removeFromTop(21).toNearestInt(),juce::Justification::centredLeft,1);
@@ -874,10 +898,21 @@ void ModuleTile::paint(Graphics& g) {
     g.drawFittedText(mi.sub,text.toNearestInt(),juce::Justification::centredLeft,1);
 }
 
+juce::Image ModuleTile::dragPreview(){
+    juce::Image image(juce::Image::ARGB,224,66,true);Graphics g(image);auto r=image.getBounds().toFloat().reduced(3);
+    g.setColour(juce::Colours::black.withAlpha(.7f));g.fillRoundedRectangle(r.translated(1,2),6);
+    g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff423b30),r.getY(),Colour(0xff171816),r.getBottom()));g.fillRoundedRectangle(r,6);
+    g.setColour(pal::amber);g.drawRoundedRectangle(r,6,1.2f);auto icon=r.removeFromLeft(70).reduced(8,7);
+    if(identityMeter(type)||identityArt(type))paintIdentityMini(g,icon,type);else paintOriginalMini(g,icon,type);
+    auto text=r.reduced(5,8);g.setColour(pal::ink);g.setFont(font(16.f,true));g.drawFittedText(displayName(type),text.removeFromTop(22).toNearestInt(),juce::Justification::centredLeft,1);
+    g.setColour(Colour(0xffb9deb0));g.setFont(font(11.f));g.drawFittedText("Drop on an empty slot",text.toNearestInt(),juce::Justification::centredLeft,1);return image;
+}
 void ModuleTile::mouseDrag(const juce::MouseEvent& e) {
-    if (e.getDistanceFromDragStart() < 6) return;
-    if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor(this))
-        if (!c->isDragAndDropActive()) c->startDragging("mod:" + juce::String(type), this);
+    if(e.mods.isPopupMenu()||e.getDistanceFromDragStart()<6)return;
+    if(auto* c=juce::DragAndDropContainer::findParentDragContainerFor(this))if(!c->isDragAndDropActive()){
+        auto preview=dragPreview();const auto offset=juce::Point<int>(-20,-preview.getHeight()/2);
+        c->startDragging("mod:"+juce::String(type),this,juce::ScaledImage(preview),false,&offset,&e.source);
+    }
 }
 
 LibraryPanel::LibraryPanel(SkellierProcessor& p) : proc(p) {
@@ -912,7 +947,7 @@ LibraryPanel::LibraryPanel(SkellierProcessor& p) : proc(p) {
     infoLabel.setColour(juce::Label::textColourId, pal::inkDim);
     infoLabel.setJustificationType(juce::Justification::topLeft);
     infoLabel.setMinimumHorizontalScale(1.0f);
-    infoLabel.setText(juce::String(skl::activeCatalogCount())+" Skell effects. Double-click or drag a module into the rack.",juce::dontSendNotification);
+    infoLabel.setText(juce::String(skl::activeCatalogCount())+" Skell effects. Drag to an empty slot or double-click to add.",juce::dontSendNotification);
     addAndMakeVisible(infoLabel);
     refresh();
 }
@@ -925,7 +960,7 @@ void LibraryPanel::select(int type) {
         ? "\n\nChoose a Skell metal finish at the bottom of the slot. All knobs remain active."
         : "\n\nDouble-click or drag into a slot.";
     infoLabel.setTooltip(juce::String(mi.desc)+hint);
-    infoLabel.setText(juce::String(displayName(type))+"\n"+mi.sub+"\nDouble-click or drag to add.",juce::dontSendNotification);
+    infoLabel.setText(juce::String(displayName(type))+"\n"+mi.sub+"\nDrag to an empty slot / double-click to add.",juce::dontSendNotification);
 }
 
 void LibraryPanel::refresh() {
@@ -1046,6 +1081,7 @@ RackUI::RackUI(SkellierProcessor& p)
     presetBox.getProperties().set("rackPresetMenu",true);
     presetBox.addItem(SkellierProcessor::factoryName(3),4);
     presetBox.addSeparator();
+    presetBox.addSectionHeading("FACTORY RACKS");
     for (int i = 0; i < SkellierProcessor::numFactory(); ++i) if(i!=3)presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
     presetBox.setTextWhenNothingSelected("Custom rack");
     presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
@@ -1171,6 +1207,7 @@ void RackUI::handleAsyncUpdate() {
     if(changed)viewport.setViewPosition(strip.geometry().anchor(anchor),0);
     refreshRackNavigation();
     pathStrip.repaint();
+    if(changed&&!presetBox.isPopupActive())presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
 }
 
 void RackUI::timerCallback() {

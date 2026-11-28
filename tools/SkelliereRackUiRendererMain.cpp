@@ -66,6 +66,28 @@ int main(int argc, char** argv) {
         preset->setSelectedId(4,juce::sendNotificationSync);if(processor.matchingFactoryPreset()!=3)return 1;
         processor.undo();if(processor.matchingFactoryPreset()!=0)return 1;
         std::puts("Fresh empty rack, actual main preset popup, stable IDs and preset undo passed");
+        // Exercise the actual library tile and slot callback paths. These are
+        // deterministic component events, not a physical mouse gesture.
+        processor.clearRack();skl::ui::RackStrip* rack=nullptr;skl::ui::ModuleTile* tile=nullptr;skl::ui::RackUI* rackUI=nullptr;
+        visit(editor,[&](juce::Component& c){if(auto* r=dynamic_cast<skl::ui::RackStrip*>(&c))rack=r;if(auto* t=dynamic_cast<skl::ui::ModuleTile*>(&c))if(t->type==skl::NoiseGateUnified)tile=t;if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))rackUI=ui;});
+        if(!rack||!tile||!rackUI)return 1;
+        auto sync=[&]{for(auto& slot:rack->slots)slot->rebuild();rack->resized();for(int i=0;i<8;++i)rackUI->refreshLiveState();};sync();rackUI->revealSlot(1);
+        auto& target=*rack->slots[1];juce::DragAndDropTarget::SourceDetails details("mod:"+juce::String(tile->type),tile,target.getLocalBounds().getCentre());
+        const auto baseline=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);
+        if(!target.isInterestedInDragSource(details)||!tile->dragPreview().isValid())return 1;
+        target.itemDragEnter(details);if(!save("library_drop_target.png"))return 1;
+        target.itemDragExit(details);const auto cancelled=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);
+        // Cancellation must remove every target-highlight pixel without mutating the rack.
+        auto bounds=editor.getLocalArea(&target,target.getLocalBounds()).getIntersection(baseline.getBounds());
+        for(int y=bounds.getY();y<bounds.getBottom();++y)for(int x=bounds.getX();x<bounds.getRight();++x)if(baseline.getPixelAt(x,y)!=cancelled.getPixelAt(x,y))return 1;
+        if(processor.slotType(1)!=skl::Empty)return 1;
+        auto preview=tile->dragPreview();auto previewFile=output.getChildFile("library_drag_preview.png");previewFile.deleteFile();if(!skellcore::ui::headless::writePng(preview,previewFile))return 1;
+        target.itemDragEnter(details);target.itemDropped(details);sync();if(processor.slotType(0)!=skl::Empty||processor.slotType(1)!=tile->type||processor.slotType(2)!=skl::Empty||!save("library_drop_complete.png"))return 1;
+        if(target.isInterestedInDragSource(details))return 1;target.itemDropped(details);if(processor.slotType(2)!=skl::Empty)return 1;
+        processor.undo();sync();if(processor.slotType(1)!=skl::Empty)return 1;
+        juce::DragAndDropTarget::SourceDetails wrong("mod:"+juce::String(skl::Exciter),tile,{});if(target.isInterestedInDragSource(wrong))return 1;
+        processor.redo();sync();if(processor.slotType(1)!=tile->type)return 1;processor.undo();sync();
+        std::puts("Library drag target, cancellation, exact empty-slot drop, occupied rejection, source identity and undo/redo passed");
     }
     skellcore::ui::headless::Options options;
     options.project="Skelliere Rack / "+juce::String(skl::activeCatalogCount())+" Skell effects";
@@ -81,7 +103,7 @@ int main(int argc, char** argv) {
     if(args.gates){options.scenes={{"gate_modules",1260,870,13,1},{"gate_modules_edit",1260,870,13,1},{"gate_modules_80",1008,696,13,1},{"gate_modules_150",1890,1305,13,1}};options.mustDiffer={{"gate_modules","gate_modules_edit"}};}
     if(args.consolidated){options.scenes={{"new_dynamics",1260,870,14,1},{"new_color",1260,870,15,1},{"new_space",1260,870,16,1},{"new_utility",1260,870,17,1},{"new_dynamics_150",1890,1305,14,1},{"new_utility_edit",1260,870,17,1}};options.mustDiffer={{"new_utility","new_utility_edit"}};for(int i=0;i<(skl::activeCatalogCount()+3)/4;++i)options.scenes.push_back({"identity_"+juce::String(i+1),1260,870,18+i,1});options.scenes.push_back({"identity_80",1008,696,18,1});options.scenes.push_back({"tune_edit",1260,870,18,1});options.scenes.push_back({"tune_150",1890,1305,18,1});options.scenes.push_back({"mixhead_switches_150",1890,1305,12,1});options.scenes.push_back({"tune_flats",1260,870,18,1});options.scenes.push_back({"fet_black",1260,870,17,1});options.mustDiffer.push_back({"new_utility","fet_black"});options.scenes.push_back({"tune_slow",1260,870,18,1});options.scenes.push_back({"tune_fast",1260,870,18,1});options.mustDiffer.push_back({"tune_slow","tune_fast"});}
     if(args.full&&!args.consolidated){options.scenes.push_back({"new_dynamics",1260,870,14,1});options.scenes.push_back({"new_color",1260,870,15,1});options.scenes.push_back({"new_space",1260,870,16,1});options.scenes.push_back({"new_utility",1260,870,17,1});}
-    if(!args.engines&&!args.colors&&!args.gates&&!args.consolidated){options.scenes.push_back({"guard_on",1260,870,8,1});options.mustDiffer.push_back({"approved_studio","guard_on"});}
+    if(!args.engines&&!args.colors&&!args.gates&&!args.consolidated){options.scenes.push_back({"guard_on",1260,870,8,1});}
     int expectedWidth=1260,expectedHeight=870,expectedCount=4;bool bindings=true,libraryOK=true,expectedLibrary=true,navOK=true,expectedLast=false;
     options.configure=[&](const skellcore::ui::headless::Scene& scene){
         expectedWidth=scene.width;expectedHeight=scene.height;expectedCount=0;bindings=true;libraryOK=true;navOK=true;processor.clearRack();
@@ -223,6 +245,15 @@ int main(int argc, char** argv) {
         std::printf("Artwork motion %d: %d changed, pause passed\n",type,delta);
     }
     const auto result = skellcore::ui::headless::render(editor, output, options);
+    if(!args.engines&&!args.colors&&!args.gates&&!args.consolidated){
+        const auto off=juce::ImageFileFormat::loadFrom(output.getChildFile("approved_studio.png"));const auto on=juce::ImageFileFormat::loadFrom(output.getChildFile("guard_on.png"));
+        if(!off.isValid()||!on.isValid())return 1;
+        // The green guard badge occupies only a small part of the header;
+        // use exact image pixels instead of a coarse scene fingerprint.
+        juce::Rectangle<int> region;visit(editor,[&](juce::Component& c){if(dynamic_cast<skl::ui::LevelMeter*>(&c))region=editor.getLocalArea(&c,c.getLocalBounds());});region=region.getIntersection(off.getBounds()).getIntersection(on.getBounds());
+        int changed=0;for(int y=region.getY();y<region.getBottom();++y)for(int x=region.getX();x<region.getRight();++x){const auto a=off.getPixelAt(x,y),b=on.getPixelAt(x,y);if(a!=b&&b.getGreen()>b.getRed()+12&&b.getGreen()>b.getBlue()+5)++changed;}
+        if(changed<8){std::fprintf(stderr,"Output guard badge missing from actual editor capture\n");return 1;}
+    }
     for (const auto& error : result.errors) std::fprintf(stderr, "%s\n", error.toRawUTF8());
     std::printf("Captured %d real Skelliere Rack editor screenshots\n", result.captured);
     if(args.consolidated){

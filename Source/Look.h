@@ -3,6 +3,7 @@
 // printed legends and cream needle meters. All colours live here so the whole plugin can be re-skinned in one place.
 #include <JuceHeader.h>
 #include "Modules.h"
+#include "RackPresets.h"
 #include "SkelliereKnobData.h"
 #include "AnalogHardwareMath.h"
 #include <map>
@@ -609,13 +610,34 @@ public:
     juce::PopupMenu::Options getOptionsForComboBoxPopupMenu(juce::ComboBox& box,juce::Label& label) override {
         auto options=juce::LookAndFeel_V4::getOptionsForComboBoxPopupMenu(box,label);
         // Keep the main menu inside the editor rather than opening a separate desktop peer.
-        if(box.getProperties().contains("rackPresetMenu"))return options.withParentComponent(box.getParentComponent()).withMinimumWidth(230).withStandardItemHeight(32).withItemThatMustBeVisible(0);
+        if(box.getProperties().contains("rackPresetMenu"))return options.withParentComponent(box.getParentComponent()).withMinimumWidth(360).withStandardItemHeight(56).withItemThatMustBeVisible(0);
         return options;
+    }
+    static int rackPresetIndex(const juce::String& name){
+        const auto& presets=skl::factory();for(int i=0;i<int(presets.size());++i)if(name==presets[size_t(i)].name)return i;return -1;
     }
     juce::Font getPopupMenuFont() override { return font(15.0f); }
     void getIdealPopupMenuItemSize(const juce::String& name,bool separator,int standardHeight,int& w,int& h) override {
         juce::LookAndFeel_V4::getIdealPopupMenuItemSize(name,separator,standardHeight,w,h);
-        if(!separator){h=juce::jmax(h,28);w=juce::jmax(w,170);}
+        if(!separator){h=juce::jmax(h,28);w=juce::jmax(w,170);if(rackPresetIndex(name)>=0){h=juce::jmax(h,56);w=juce::jmax(w,354);}}
+    }
+    void drawPopupMenuItem(Graphics& g,const juce::Rectangle<int>& area,bool separator,bool active,bool highlighted,bool ticked,bool submenu,const juce::String& name,const juce::String& shortcut,const juce::Drawable* icon,const Colour* textColour) override {
+        const int id=rackPresetIndex(name);
+        if(separator||id<0){juce::LookAndFeel_V4::drawPopupMenuItem(g,area,separator,active,highlighted,ticked,submenu,name,shortcut,icon,textColour);return;}
+        const auto& preset=skl::factory()[size_t(id)];
+        const char* descriptions[]={"Pitch, polish & vocal control","Warmth, width & ambience","Balanced mix-bus control","Smooth lead vocal chain","Upfront vocal presence","Console colour & bus control"};
+        const int descIndex=id<3?id:id-1;const juce::String desc=id==3?"Start fresh / no effects":descIndex>=0&&descIndex<6?descriptions[descIndex]:"Factory effect chain";
+        auto row=area.toFloat().reduced(5.f,2.f);
+        g.setGradientFill(juce::ColourGradient::vertical(Colour(highlighted?0xff514431:ticked?0xff3a352b:0xff2a2925),row.getY(),Colour(highlighted?0xff30271b:0xff1b1a17),row.getBottom()));g.fillRoundedRectangle(row,5.f);
+        g.setColour((highlighted||ticked?pal::amber:Colour(0xff5a5449)).withAlpha(highlighted||ticked?.85f:.5f));g.drawRoundedRectangle(row,5.f,.8f);
+        auto left=row.removeFromLeft(37.f);g.setColour(Colour(0xff0b0d0b));g.fillRoundedRectangle(left.reduced(6,9),4);
+        g.setColour(ticked?Colour(0xffbce2a3):pal::amber);g.setFont(font(13.f,true));g.drawText(ticked?"OK":id==3?"00":juce::String(id<3?id+1:id).paddedLeft('0',2),left,juce::Justification::centred);
+        auto right=row.removeFromRight(106.f).reduced(7,6);auto text=row.reduced(3,5);
+        g.setFont(font(16.f,true));g.setColour(pal::ink.withAlpha(active?1.f:.4f));g.drawFittedText(name,text.removeFromTop(23).toNearestInt(),juce::Justification::centredLeft,1);
+        g.setFont(font(11.5f));g.setColour(Colour(0xffbdb19d));g.drawFittedText(desc,text.toNearestInt(),juce::Justification::centredLeft,1);
+        g.setFont(font(10.5f,true));g.setColour(ticked?Colour(0xffbce2a3):pal::inkDim);g.drawText(ticked?"LOADED":juce::String(int(preset.slots.size()))+" / 8",right.removeFromTop(17),juce::Justification::centredRight);
+        const auto strip=right.withHeight(12).withY(right.getY()+3);const float step=strip.getWidth()/8.f;
+        for(int j=0;j<8;++j){const auto cell=juce::Rectangle<float>(strip.getX()+step*j,strip.getY(),step-2.f,12.f);Colour ink(0xff45443d);if(j<int(preset.slots.size())){switch(skl::info(preset.slots[size_t(j)].type).cat){case CatDynamics:ink=Colour(0xffbf9260);break;case CatTone:ink=Colour(0xff88b09a);break;case CatSpace:ink=Colour(0xff8e9ebd);break;default:ink=Colour(0xffb8ada1);break;}}g.setColour(ink);g.fillRoundedRectangle(cell,2.f);}
     }
     void drawPopupMenuBackground(Graphics& g,int w,int h) override {
         g.fillAll(Colour(0xff181715));g.setColour(Colour(0xff827664));g.drawRect(0,0,w,h,1);g.setColour(Colour(0xff302b24));g.drawRect(2,2,w-4,h-4,1);

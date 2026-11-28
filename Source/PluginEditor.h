@@ -97,8 +97,9 @@ public:
     std::function<void(const juce::String&)> onNotice;
     void mouseDrag(const juce::MouseEvent&) override;
     bool isInterestedInDragSource(const SourceDetails&) override;
-    void itemDragEnter(const SourceDetails&) override { dragOver = true; repaint(); }
-    void itemDragExit(const SourceDetails&) override { dragOver = false; repaint(); }
+    void itemDragEnter(const SourceDetails&) override;
+    void itemDragMove(const SourceDetails&) override;
+    void itemDragExit(const SourceDetails&) override;
     void itemDropped(const SourceDetails&) override;
 private:
     void paintEmpty(juce::Graphics&, juce::Rectangle<float>);
@@ -106,7 +107,7 @@ private:
     void paintNativeFace(juce::Graphics&);
 
     SkellierProcessor& proc;
-    int index, type = 0, tuneHover=-1;
+    int index, type = 0, tuneHover=-1, draggedModule=0;
     bool selectTuneKey(juce::Point<float>,bool commit);
     bool showTuneMenu(juce::Point<float>);
     bool dragOver = false, dragging = false, shownPower=true, editing=false;
@@ -147,6 +148,7 @@ public:
     void mouseDown(const juce::MouseEvent&) override { if (onSelect) onSelect(type); }
     void mouseDoubleClick(const juce::MouseEvent&) override { if (onAdd) onAdd(type); }
     void mouseDrag(const juce::MouseEvent&) override;
+    juce::Image dragPreview();
 private:
     std::function<void(int)> onSelect, onAdd;
 };
