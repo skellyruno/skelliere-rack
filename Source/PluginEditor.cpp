@@ -890,7 +890,6 @@ void ModuleTile::paint(Graphics& g) {
         mg.addTransform(juce::AffineTransform::scale(2.f));if(identityMeter(type)||identityArt(type))paintIdentityMini(mg,Rectangle<float>(0,0,42,35),type);else paintOriginalMini(mg,Rectangle<float>(0,0,42,35),type);
     }
     g.setOpacity(1.f);g.drawImage(mini,sw);
-    auto grip=r.removeFromRight(15).reduced(3,9);g.setColour(pal::inkDim.withAlpha(hover?.9f:.38f));for(int x=0;x<2;++x)for(int y=0;y<3;++y)g.fillEllipse(grip.getX()+4*x,grip.getCentreY()-5+5*y,2,2);
     auto text=r.reduced(5).withTrimmedLeft(57);
     g.setColour(pal::ink);g.setFont(font(17.f,true).withExtraKerningFactor(.012f));
     g.drawFittedText(juce::String(displayName(type)),text.removeFromTop(21).toNearestInt(),juce::Justification::centredLeft,1);
