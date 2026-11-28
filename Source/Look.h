@@ -654,17 +654,26 @@ public:
         const auto r=juce::Rectangle<float>(0,0,float(w),float(h));g.fillAll(Colour(0xff151310));
         // Smoked vellum, bronze rolled edges and aged engraved border.
         g.setGradientFill(juce::ColourGradient(Colour(0xff655846),w*.46f,h*.36f,Colour(0xff302922),w*.98f,h*.95f,true));g.fillRoundedRectangle(r.reduced(4),4);
+        // Subtle folded vellum surfaces, not a flat yellow pop-up.
+        for(int page=0;page<3;++page){const float x=w*page/3.f,pw=w/3.f;auto paper=juce::Rectangle<float>(x+5,6,pw-10,float(h-12));
+            juce::ColourGradient fold(Colour(0xff1b1712).withAlpha(.42f),paper.getX(),0,Colour(0xff140f0b).withAlpha(.46f),paper.getRight(),0,false);
+            fold.addColour(.12,Colour(0xffbea57b).withAlpha(.065f));fold.addColour(.50,Colour(0xffc4ad85).withAlpha(.045f));fold.addColour(.87,Colour(0xffb9a17c).withAlpha(.07f));
+            g.setGradientFill(fold);g.fillRect(paper);}
         juce::Random grain(0x534b454c);for(int i=0;i<w*h/16;++i){const float x=5+grain.nextFloat()*std::max(1,w-10),y=5+grain.nextFloat()*std::max(1,h-10);g.setColour(Colour(i%2?0xffd2bc91:0xff15120e).withAlpha(grain.nextFloat()*.075f));g.fillRect(x,y,1.5f,.6f);}
         for(int edge:{0,1}){auto lip=juce::Rectangle<float>(6.f,edge?float(h-6):1.f,float(w-12),5.f);juce::ColourGradient metal(Colour(0xffb19a75),0,lip.getY(),Colour(0xff2c251c),0,lip.getBottom(),false);metal.addColour(.45,Colour(0xffd2b98b));g.setGradientFill(metal);g.fillRoundedRectangle(lip,2.5f);}
         for(float x:{w/3.f,2*w/3.f}){g.setColour(Colour(0xff18140f).withAlpha(.65f));g.drawVerticalLine(int(x),7,float(h-7));g.setColour(Colour(0xffc5ad80).withAlpha(.30f));g.drawVerticalLine(int(x)+1,7,float(h-7));}
         // Hand-drawn bone seals occupy the unused lower lead/adlib space.
         if(h>285)for(int col=0;col<2;++col){
-            const float x=w*(col+.5f)/3.f,y=h-45.f;const auto bone=Colour(0xffb8a280).withAlpha(.48f);g.setColour(bone);g.drawEllipse(x-24,y-24,48,48,.8f);g.drawEllipse(x-21,y-21,42,42,.6f);
+            const float x=w*(col+.5f)/3.f,y=h-45.f;const auto bone=Colour(0xffc7b38c).withAlpha(.59f);g.setColour(bone);g.drawEllipse(x-24,y-24,48,48,.8f);g.drawEllipse(x-21,y-21,42,42,.6f);
             juce::Path skull;skull.startNewSubPath(x-9,y+1);skull.cubicTo(x-17,y-19,x+17,y-19,x+9,y+1);skull.lineTo(x+6,y+5);skull.lineTo(x+6,y+12);skull.lineTo(x-6,y+12);skull.lineTo(x-6,y+5);skull.closeSubPath();g.strokePath(skull,juce::PathStrokeType(1.2f));
             g.fillEllipse(x-8,y-5,6,5);g.fillEllipse(x+2,y-5,6,5);juce::Path nose;nose.addTriangle(x,y,x-2,y+4,x+2,y+4);g.fillPath(nose);
             for(int i=-1;i<=1;++i)g.drawVerticalLine(int(x+3*i),y+7,y+12);g.drawLine(x-44,y,x-27,y,.8f);g.drawLine(x+27,y,x+44,y,.8f);
+            // Symmetric carved filigree; keep ornament away from preset rows.
+            for(int dir:{-1,1}){juce::Path curl;curl.startNewSubPath(x+dir*24,y-9);curl.cubicTo(x+dir*51,y-32,x+dir*67,y-3,x+dir*48,y-2);curl.cubicTo(x+dir*34,y-2,x+dir*41,y+14,x+dir*57,y+9);g.strokePath(curl,juce::PathStrokeType(.85f));}
+            g.setColour(bone);
             for(int dir:{-1,1}){float bx=x+dir*33;g.drawLine(bx-4,y-4,bx+4,y+4,1.8f);g.fillEllipse(bx-6,y-6,4,4);g.fillEllipse(bx+2,y+2,4,4);}
         }
+        for(int side:{0,1}){const float x=side?float(w-5):5.f;auto roll=juce::Rectangle<float>(x-3,8,6,float(h-16));juce::ColourGradient rolled(Colour(0xff211b14),roll.getX(),0,Colour(0xff292219),roll.getRight(),0,false);rolled.addColour(.46,Colour(0xffa38b63));g.setGradientFill(rolled);g.fillRoundedRectangle(roll,2.6f);}
         g.setColour(Colour(0xffa28b64));g.drawRoundedRectangle(r.reduced(3),3,1.1f);g.setColour(Colour(0xff201a14));g.drawRoundedRectangle(r.reduced(6),3,.7f);
     }
     void getIdealPopupMenuSectionHeaderSizeWithOptions(const juce::String& name,int height,int& w,int& h,const juce::PopupMenu::Options& options) override {

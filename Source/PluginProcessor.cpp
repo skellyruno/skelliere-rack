@@ -725,15 +725,16 @@ bool SkellierProcessor::saveRackPreset(const juce::File& file) const {
     return file.replaceWithText(captureRack());
 }
 bool SkellierProcessor::loadRackPreset(const juce::File& file){
-    auto xml=readPresetXml(file);if(!xml||!xml->hasTagName("RACK")||xml->getNumChildElements()!=kNumSlots)return false;
+    auto xml=readPresetXml(file);if(!xml||!xml->hasTagName("RACK"))return false;
+    const int importedSlots=xml->getNumChildElements();if(importedSlots!=8&&importedSlots!=kNumSlots)return false;
     if(xml->hasAttribute("outputGuard")&&xml->getStringAttribute("outputGuard")!="0"&&xml->getStringAttribute("outputGuard")!="1")return false;
     bool seen[kNumSlots]{};
     for(auto* e:xml->getChildWithTagNameIterator("SLOT")){
         const int slot=e->getIntAttribute("i",-1),t=e->getIntAttribute("type",-1);
-        if(slot<0||slot>=kNumSlots||seen[slot]||t<0||t>=kNumRackTypes||!importedAvailable(t))return false;
+        if(slot<0||slot>=importedSlots||seen[slot]||t<0||t>=kNumRackTypes||!importedAvailable(t))return false;
         seen[slot]=true;for(int k=0;k<kMaxKnobs;++k)if(!validUnit(*e,"k"+juce::String(k)))return false;
     }
-    for(bool present:seen)if(!present)return false;
+    for(int slot=0;slot<importedSlots;++slot)if(!seen[slot])return false;
     pushUndo();restoreRack(xml->toString());return true;
 }
 bool SkellierProcessor::saveEffectPreset(int slot,int expectedType,const juce::File& file) const {

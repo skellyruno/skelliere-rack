@@ -166,6 +166,13 @@ int main(int argc, char** argv) {
             juce::PopupMenu::dismissAllActiveMenus();
         }
         rackUI->onScale(1.f);std::puts("Main and compact effect popups fit at 80 and 125 percent");
+        processor.clearRack();const int twelve[]={skl::NoiseGateUnified,skl::Tune,skl::Eq,skl::FastComp,skl::ProgramOpto,skl::DeEsserUnified,skl::FlangNative,skl::EchoUnified,skl::RoomUnified,skl::Doubler,skl::StereoUnified,skl::Limiter};
+        static_assert(sizeof(twelve)/sizeof(twelve[0])==skl::kNumSlots);
+        for(int i=0;i<skl::kNumSlots;++i)if(!processor.addModule(twelve[i],i))return 1;
+        processor.apvts.getParameter(SkellierProcessor::onId(1))->setValueNotifyingHost(0);
+        sync();rackUI->revealSlot(0);if(!save("rack_twelve_first.png"))return 1;
+        rackUI->revealSlot(skl::kNumSlots-1);if(!rackUI->slotIsFullyVisible(skl::kNumSlots-1)||!save("rack_twelve_last.png"))return 1;
+        std::puts("Full A-L rack captured with last bay visible");
 
 
     }
@@ -360,10 +367,10 @@ int main(int argc, char** argv) {
         if(!stream.openedOk()||!png.writeImageToStream(sheet,stream))return 1;
         processor.releaseResources();return 0;
     }
-    // Same exact production editor and processor, a warmed eight-module rack.
+    // Same exact production editor and processor, a warmed twelve-module rack.
     processor.clearRack();
-    const int types[]={skl::Eq,skl::Gate,skl::Transient,skl::Bell,skl::SoftClip,skl::Phaser,skl::Flanger,skl::Slap};
-    for(int i=0;i<8;++i)processor.addModule(types[i],i);
+    const int types[]={skl::Eq,skl::Gate,skl::Transient,skl::Bell,skl::SoftClip,skl::Phaser,skl::Flanger,skl::Slap,skl::DeEsserUnified,skl::FlangNative,skl::RoomUnified,skl::Limiter};
+    for(int i=0;i<skl::kNumSlots;++i)processor.addModule(types[i],i);
     const auto setupStart=Clock::now();
     visit(editor,[&](juce::Component& c){
         if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))if(ui->onScale)ui->onScale(1.0f);
@@ -387,14 +394,14 @@ int main(int argc, char** argv) {
     std::ofstream perf(output.getChildFile("performance.csv").getFullPathName().toStdString());
     perf<<"metric,value,unit\n";
     perf<<"editor_initial_construct,"<<editorMs<<",ms\n";
-    perf<<"warm_eight_module_setup,"<<setupMs<<",ms\n";
+    perf<<"warm_twelve_module_setup,"<<setupMs<<",ms\n";
     perf<<"snapshot_p50,"<<percentile(paint,.5)<<",ms\n";
     perf<<"snapshot_p95,"<<percentile(paint,.95)<<",ms\n";
     perf<<"processblock_p50,"<<percentile(audio,.5)<<",ms\n";
     perf<<"processblock_p95,"<<percentile(audio,.95)<<",ms\n";
     perf<<"processblock_budget_percent_p95,"<<percentile(audio,.95)*48000/512/10<<",percent\n";
     perf<<"original_catalog,"<<skl::activeCatalogCount()<<",count\n";
-    perf<<"sample_rate,48000,Hz\nblock_size,512,samples\nmodule_count,8,count\n";
+    perf<<"sample_rate,48000,Hz\nblock_size,512,samples\nmodule_count,12,count\n";
     perf<<"cpu_count,"<<juce::SystemStats::getNumCpus()<<",count\n";
     perf<<"cpu_model,\""<<juce::SystemStats::getCpuModel().toStdString()<<"\",text\n";
 #if JUCE_WINDOWS

@@ -258,6 +258,18 @@ inline void processorRegression() {
     p.clearRack();for(int i=0;i<skl::kNumSlots;++i)require(p.addModule(skl::Trim,i),"Full rack setup failed");
     const int finalBay=skl::kNumSlots-1;const auto lastRevision=p.slotRevision(finalBay);const auto neighbourRevision=p.slotRevision(1);
     set(p.extraId(finalBay),skl::FastComp);require(p.slotRevision(finalBay)!=lastRevision&&p.slotRevision(1)==neighbourRevision,"Two-digit slot revision");set(p.extraId(finalBay),0);
+    // All twelve bays must actually process audio, not just exist in the editor.
+    set("in",0);set("out",0);set("bypass",0);set("output_guard",0);
+    for(int i=0;i<skl::kNumSlots;++i){require(p.slotType(i)==skl::Trim,"Twelve-stage trim fixture");set(p.knobId(i,0),skl::toNorm(skl::info(skl::Trim).knobs[0],.5f));}
+    {juce::AudioBuffer<float> a(2,257);juce::MidiBuffer midi;for(int b=0;b<32;++b){for(int c=0;c<2;++c)for(int n=0;n<257;++n)a.setSample(c,n,.1f);p.processBlock(a,midi);}
+     const float expected=.1f*std::pow(10.f,6.f/20.f);require(std::abs(a.getSample(0,256)-expected)<.0005f&&std::abs(a.getSample(1,256)-expected)<.0005f,"All twelve bays must contribute to signal");}
+    auto twelveFile=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("skelliere-twelve",".skellrack");
+    require(p.saveRackPreset(twelveFile),"Save twelve-bay rack");p.clearRack();require(p.loadRackPreset(twelveFile)&&p.slotType(finalBay)==skl::Trim,"Recall twelve-bay rack");
+    auto previousFormat=juce::XmlDocument::parse(twelveFile.loadFileAsString());require(previousFormat!=nullptr,"Parse rack");
+    while(previousFormat->getNumChildElements()>8)previousFormat->removeChildElement(previousFormat->getLastChildElement(),true);
+    require(twelveFile.replaceWithText(previousFormat->toString())&&p.loadRackPreset(twelveFile)&&p.slotType(7)==skl::Trim&&p.slotType(finalBay)==skl::Empty,"Eight-bay import leaves new bays empty");
+    twelveFile.deleteFile();for(int i=8;i<skl::kNumSlots;++i)require(p.addModule(skl::Trim,i),"Restore full rack");
+    std::puts("Twelve-bay serial signal path and rack preset recall passed");
     p.removeSlot(finalBay);p.undo();require(p.canRedo(),"Missing redo before failed copy");
     p.moveSlot(0,1,true);require(p.canRedo(),"Failed copy discarded redo history");
     p.redo();require(p.slotType(finalBay)==skl::Empty,"Redo after failed copy failed");

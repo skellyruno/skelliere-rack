@@ -1,6 +1,6 @@
 # Skelliere Rack
 
-A virtual mix rack for vocals: eight 500-series style slots (A to H), signal left to right, built on the SkellCore engine
+A virtual mix rack for vocals: twelve 500-series style slots (A to L), signal left to right, built on the SkellCore engine
 from the Skell VST template. VST3 and Standalone on Windows, macOS and Linux, plus AU on macOS.
 
 ## What is in it
@@ -67,3 +67,7 @@ then EQ gain, compression amount, limiter ceiling, de-esser targeting, delay tim
 New optional **Program Opto** is an independent zero-latency linked compressor with six controls: Thresh, Ratio, Attack, Release, SC HP, Makeup. It uses RMS-style detection and program-dependent gain-reduction memory. Find it as extension choice 5 (s{slot}_extra=5) when the legacy choice is Empty. **The old Opto C, all legacy IDs and factory preset identities remain unchanged.** This remains experimental until real vocal listening, Windows pluginval and FL Studio validation.
 
 Run host-free checks with sh tests/run_tests.sh. For the optional math-only alias study, install numpy/scipy, then run python tools/skelliere_saturation_probe.py. The oversampled math reference is not installed plugin DSP.
+
+### Recording Ready / Vocal Scroll V
+
+The centered smoked-vellum browser includes seven lead and seven companion adlib chains, rack and effect preset import/export, and native Flang. Tune is off by default. The 12-bay rack allows dedicated final limiting in Underground Rap, Underground Wraith and Wide Halo; existing eight-bay rack preset files load with four empty bays. The new build uses a changed host parameter order; pre-release expansion was approved. Windows VST3/FL Studio and real-time stress validation remain release gates.
