@@ -4,6 +4,7 @@
 #include <limits>
 #include <vector>
 #include <chrono>
+#include <thread>
 using Learn=skl::RecordingLevelLearn;
 static void feed(Learn& c,int sr,int block,double seconds,float amplitude){
     std::vector<float> l(std::size_t(block),amplitude),r(std::size_t(block),-amplitude*.7f);
@@ -29,5 +30,21 @@ int main(){
         c.begin();feed(c,sr,257,4,.08f);auto a=c.result();c.begin();feed(c,sr,1024,4,.08f);assert(c.result().tenths==a.tenths);
         c.begin();feed(c,sr,1024,121,0.f);assert(c.result().tenths==Learn::invalid);
     }
+    // Race a real large callback containing a late peak against the previous
+    // menu value. Wait until the callback has reserved or published its result.
+    // Both interleavings must reject the obsolete recommendation.
+    Learn concurrent;concurrent.prepare(192000);concurrent.begin();feed(concurrent,192000,1024,3,.02f);
+    const auto before=concurrent.result();assert(before.tenths==120);
+    std::vector<float> block(4000000,.02f);block.back()=.8f;
+    std::atomic<bool> done{false};
+    std::thread callback([&]{concurrent.observe(block.data(),nullptr,int(block.size()));done.store(true,std::memory_order_release);});
+    bool reserved=false;
+    while(!done.load(std::memory_order_acquire)){
+        if(concurrent.result().updating){reserved=true;break;}
+        std::this_thread::yield();
+    }
+    const int rejected=concurrent.consume(before);callback.join();
+    assert(rejected<0&&concurrent.result().tenths==9&&!concurrent.result().updating);
+    std::printf("Late-peak concurrent apply rejected (%s)\n",reserved?"in flight observed":"callback completed");
     std::puts("Recording learn: six rates, stale generations, late peak, invalid input, duration, cancellation and block invariance passed");
 }

@@ -134,9 +134,9 @@ private:
     SlotValues readSlot(int) const;
     void writeSlot(int,const SlotValues&);
     void writeEmpty(int);
-    juce::String captureRack() const;
-    void restoreRack(const juce::String&);
-    void pushUndo();
+    juce::String captureRack(bool includeInput=false) const;
+    void restoreRack(const juce::String&,bool restoreInput=false);
+    void pushUndo(bool includeInput=false);
     void updateLatency();
     skl::ModuleBase* moduleFor(int,int,int) const;
     struct LatencyUpdater final : juce::AsyncUpdater {

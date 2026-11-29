@@ -65,6 +65,32 @@ inline void processorRegression() {
     require(calAudio.getSample(0,256)==.08f&&calAudio.getSample(1,256)==-.056f,"Learning changed audio");
     require(p.applyInputLearn(learned),"Apply learned input");
     require(std::abs(p.apvts.getRawParameterValue("in")->load()-learned.tenths*.1f)<1e-5f&&p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"Fixed learned input not applied");
+    const float learnedDb=learned.tenths*.1f;
+    // At settled fixed Input the actual processor must apply exactly the
+    // measured gain, without any residual auto gain or stereo change.
+    for(int b=0;b<12;++b){for(int i=0;i<257;++i){calAudio.setSample(0,i,.08f);calAudio.setSample(1,i,-.056f);}p.processBlock(calAudio,calMidi);}
+    const float expectedLearnedGain=juce::Decibels::decibelsToGain(learnedDb);
+    require(std::abs(calAudio.getSample(0,256)-.08f*expectedLearnedGain)<1e-6f&&std::abs(calAudio.getSample(1,256)+.056f*expectedLearnedGain)<1e-6f,"Fixed learned gain differs from manual Input");
+    p.undo();require(p.apvts.getRawParameterValue("in")->load()==0.f&&p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"Learned trim undo");
+    p.redo();require(std::abs(p.apvts.getRawParameterValue("in")->load()-learnedDb)<1e-5f,"Learned trim redo");
+    // Non-unity manual trim and active Auto must not contaminate raw learning.
+    set("in",-3.f);set("recording_calibration",1.f);set("bypass",1.f);p.beginInputLearn();
+    for(int b=0;b<600;++b){for(int i=0;i<257;++i){calAudio.setSample(0,i,.08f);calAudio.setSample(1,i,-.056f);}p.processBlock(calAudio,calMidi);}
+    auto learnedRaw=p.inputLearnResult();require(learnedRaw.tenths==learned.tenths,"Learn used post-knob input");
+    require(std::abs(p.apvts.getRawParameterValue("in")->load()+3.f)<1e-5f&&p.apvts.getRawParameterValue("recording_calibration")->load()==1.f,"Measurement changed existing levels");
+    require(p.applyInputLearn(learnedRaw),"Apply learned raw input");p.undo();
+    require(std::abs(p.apvts.getRawParameterValue("in")->load()+3.f)<1e-5f&&p.apvts.getRawParameterValue("recording_calibration")->load()==1.f,"Learn undo did not restore both parameters");
+    p.redo();require(std::abs(p.apvts.getRawParameterValue("in")->load()-learnedDb)<1e-5f&&p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"Learn redo did not restore both parameters");set("bypass",0.f);
+    // A/B carries the paired Input/Auto settings; ordinary rack edits still
+    // leave manual Input changes alone. Portable exports remain trim-free.
+    p.copySnapshotToOther();p.switchSnapshot(1);set("in",-3.f);set("recording_calibration",1.f);
+    p.switchSnapshot(0);require(std::abs(p.apvts.getRawParameterValue("in")->load()-learnedDb)<1e-5f&&p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"Learned trim snapshot A");
+    p.switchSnapshot(1);require(std::abs(p.apvts.getRawParameterValue("in")->load()+3.f)<1e-5f&&p.apvts.getRawParameterValue("recording_calibration")->load()==1.f,"Learned trim snapshot B");
+    p.switchSnapshot(0);require(p.addModule(skl::Trim,0),"Learn history ordinary edit fixture");set("in",-2.f);p.undo();require(std::abs(p.apvts.getRawParameterValue("in")->load()+2.f)<1e-5f,"Ordinary rack undo unexpectedly changed Input");
+    set("in",learnedDb);
+    const auto trimFile=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("skell-learn-trim-",".xml");
+    require(p.saveRackPreset(trimFile),"Learn export fixture");const auto trimXml=juce::XmlDocument::parse(trimFile);require(trimXml&&!trimXml->hasAttribute("historyInputDb"),"Portable preset leaked learned global trim");
+    set("in",-4.f);require(p.loadRackPreset(trimFile)&&std::abs(p.apvts.getRawParameterValue("in")->load()+4.f)<1e-5f,"Portable preset changed global Input");trimFile.deleteFile();set("in",learnedDb);
     juce::MemoryBlock fixedState;p.getStateInformation(fixedState);set("in",0.f);
     p.beginInputLearn();p.setStateInformation(fixedState.getData(),int(fixedState.getSize()));
     require(p.inputLearnResult().tenths==skl::RecordingLevelLearn::inactive&&!p.applyInputLearn(learned),"Recall retained stale learning session");

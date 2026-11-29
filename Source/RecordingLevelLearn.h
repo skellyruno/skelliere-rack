@@ -18,7 +18,7 @@ public:
         frame=std::max(1,int(rate*.05));
         resetAudio(0);
     }
-    struct Result {std::uint32_t generation=0;int tenths=inactive;};
+    struct Result {std::uint32_t generation=0;int tenths=inactive;bool updating=false;};
     // One packed atomic carries both generation and recommendation. An
     // audio-thread publish can never overwrite a cancel/new capture/apply.
     void begin() noexcept {
@@ -43,7 +43,13 @@ public:
     void observe(const float* l,const float* r,int count) noexcept {
         auto old=state.load(std::memory_order_acquire);
         const auto current=unpack(old);
-        if(current.tenths==inactive||count<=0)return;
+        if(current.tenths==inactive||current.tenths==invalid||count<=0)return;
+        // Reserve this callback while measuring. Apply may consume only an
+        // idle completed result; a late peak in flight cannot be bypassed by
+        // a click on an older popup. Begin/cancel can still invalidate us.
+        const auto busy=old|busyBit;
+        if(!state.compare_exchange_strong(old,busy,std::memory_order_acq_rel))return;
+        old=busy;
         const auto generation=current.generation;
         if(audioGeneration!=generation)resetAudio(generation);
         if(!failed){
@@ -70,15 +76,16 @@ public:
             const double maxBoost=std::max(0.,std::min({12.,-15.06-upperDb,-1.-20.*std::log10(peak)}));
             code=std::clamp(int(std::floor(maxBoost*10.+1.e-9)),0,120);
         }
-        if(code!=current.tenths)state.compare_exchange_strong(old,pack(generation,code),std::memory_order_acq_rel);
+        state.compare_exchange_strong(old,pack(generation,code),std::memory_order_acq_rel);
     }
 private:
     static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
                   "Recording measurement requires lock-free atomics");
+    static constexpr std::uint64_t busyBit=std::uint64_t(1)<<31;
     static constexpr std::uint64_t pack(std::uint32_t generation,int code) noexcept {
         return (std::uint64_t(generation)<<32)|std::uint32_t(code+3);
     }
-    static constexpr Result unpack(std::uint64_t v) noexcept {return {std::uint32_t(v>>32),int(std::uint32_t(v))-3};}
+    static constexpr Result unpack(std::uint64_t v) noexcept {return {std::uint32_t(v>>32),int(std::uint32_t(v&~busyBit))-3,(v&busyBit)!=0};}
     void resetAudio(std::uint32_t generation) noexcept {
         audioGeneration=generation;hist.fill(0);total=0;used=0;highest=0;active=0;
         energy=peak=0.;upperDb=0.;dirty=false;failed=false;

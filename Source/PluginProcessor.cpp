@@ -436,6 +436,7 @@ float SkellierProcessor::gainReduction(int s) const {
 bool SkellierProcessor::applyInputLearn(skl::RecordingLevelLearn::Result result) {
     const int tenths=inputLearn.consume(result);
     if(tenths<0)return false;
+    pushUndo(true);
     // Set auto OFF and invalidate its learned state before publishing the
     // fixed manual gain. Same existing host parameters, no extra DSP stage.
     auto* autoParam=apvts.getParameter("recording_calibration");
@@ -484,8 +485,8 @@ void SkellierProcessor::writeEmpty(int s) {
     writeSlot(s, v);
 }
 
-void SkellierProcessor::pushUndo() {
-    undoStack.push_back(captureRack());
+void SkellierProcessor::pushUndo(bool includeInput) {
+    undoStack.push_back(captureRack(includeInput));
     if (undoStack.size() > 50) undoStack.erase(undoStack.begin());
     redoStack.clear();
 }
@@ -661,11 +662,13 @@ void SkellierProcessor::pollSkellKey(){
 }
 
 // ------------------------------------------------------------------ undo, snapshots, strips
-juce::String SkellierProcessor::captureRack() const {
+juce::String SkellierProcessor::captureRack(bool includeInput) const {
     juce::XmlElement root("RACK");
     root.setAttribute("tuneControlVersion",tuneControlVersion);
     root.setAttribute("outputGuard",guardRaw->load(std::memory_order_relaxed)>.5f?1:0);
     root.setAttribute("recordingCalibration",calibrationRaw->load(std::memory_order_relaxed)>.5f?1:0);
+    // Internal level-aware history only; portable rack files stay trim-free.
+    if(includeInput)root.setAttribute("historyInputDb",double(inRaw->load(std::memory_order_relaxed)));
     for (int s = 0; s < kNumSlots; ++s) {
         const auto v = readSlot(s);
         auto* e = root.createNewChildElement("SLOT");
@@ -680,7 +683,7 @@ juce::String SkellierProcessor::captureRack() const {
     return root.toString(juce::XmlElement::TextFormat().singleLine());
 }
 
-void SkellierProcessor::restoreRack(const juce::String& text) {
+void SkellierProcessor::restoreRack(const juce::String& text,bool restoreInput) {
     const auto xml = juce::XmlDocument::parse(text);
     if (xml == nullptr || !xml->hasTagName("RACK")) return;
     inputLearn.cancel();
@@ -708,31 +711,43 @@ void SkellierProcessor::restoreRack(const juce::String& text) {
     if(xml->hasAttribute("outputGuard"))setParam("output_guard",xml->getIntAttribute("outputGuard")!=0?1.f:0.f);
     // Old rack files must not inherit the receiving rack's automatic gain.
     setParam("recording_calibration",xml->getIntAttribute("recordingCalibration",0)==1?1.f:0.f);
+    if(restoreInput&&xml->hasAttribute("historyInputDb")){
+        const auto gain=xml->getDoubleAttribute("historyInputDb",0.);
+        if(std::isfinite(gain)&&gain>=-24.&&gain<=12.)setParam("in",float(gain));
+    }
     calibrationEpoch.fetch_add(1,std::memory_order_release);
 }
 
+namespace {
+bool hasHistoryInput(const juce::String& state){
+    const auto xml=juce::XmlDocument::parse(state);
+    return xml&&xml->hasAttribute("historyInputDb");
+}
+}
 void SkellierProcessor::undo() {
     if (undoStack.empty()) return;
-    redoStack.push_back(captureRack());
     const auto last = undoStack.back(); undoStack.pop_back();
-    restoreRack(last);
+    const bool withInput=hasHistoryInput(last);
+    redoStack.push_back(captureRack(withInput));
+    restoreRack(last,withInput);
 }
 void SkellierProcessor::redo() {
     if (redoStack.empty()) return;
-    undoStack.push_back(captureRack());
     const auto next = redoStack.back(); redoStack.pop_back();
-    restoreRack(next);
+    const bool withInput=hasHistoryInput(next);
+    undoStack.push_back(captureRack(withInput));
+    restoreRack(next,withInput);
 }
 
 void SkellierProcessor::switchSnapshot(int to) {
     to = juce::jlimit(0, 1, to);
     if (to == curSnap) return;
-    snaps[curSnap] = captureRack();
+    snaps[curSnap] = captureRack(true);
     curSnap = to;
-    if (snaps[to].isNotEmpty()) { pushUndo(); restoreRack(snaps[to]); }
-    else snaps[to] = captureRack();
+    if (snaps[to].isNotEmpty()) { pushUndo(hasHistoryInput(snaps[to])); restoreRack(snaps[to],true); }
+    else snaps[to] = captureRack(true);
 }
-void SkellierProcessor::copySnapshotToOther() { snaps[1 - curSnap] = captureRack(); }
+void SkellierProcessor::copySnapshotToOther() { snaps[1 - curSnap] = captureRack(true); }
 
 juce::File SkellierProcessor::stripsFolder() {
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
