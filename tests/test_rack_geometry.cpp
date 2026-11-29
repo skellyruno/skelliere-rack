@@ -2,6 +2,15 @@
 #include <cassert>
 #include <iostream>
 int main(){
+    using skl::ui::rackgeo::binaryPosition;
+    for(int size:{43,58,70,86,104}){
+        assert(binaryPosition(size*.5f,size*.25f,size,size,false)==0);
+        assert(binaryPosition(size*.5f,size*.75f,size,size,false)==1);
+        assert(binaryPosition(size*.25f,size*.75f,size,size,true)==0);
+        assert(binaryPosition(size*.75f,size*.25f,size,size,true)==1);
+        assert(binaryPosition(-1,0,size,size,true)==-1);
+        assert(binaryPosition(size,size,size,size,false)==-1);
+    }
     assert(skl::ui::rackgeo::edgeScrollDelta(0,1000)<0&&skl::ui::rackgeo::edgeScrollDelta(999,1000)>0&&skl::ui::rackgeo::edgeScrollDelta(500,1000)==0&&skl::ui::rackgeo::edgeScrollDelta(1030,1000)==0);
  using namespace skl::ui::rackgeo;
  int checked=0;

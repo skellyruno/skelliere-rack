@@ -16,6 +16,10 @@ constexpr int edgeScrollDelta(int x,int width,int edge=48,int speed=28){
  if(x>=width-edge)return std::clamp((x-(width-edge)+1)*speed/edge,1,speed);
  return 0;
 }
+constexpr int binaryPosition(float x,float y,float w,float h,bool horizontal){
+ if(w<=0||h<=0||x<0||y<0||x>=w||y>=h)return -1;
+ return horizontal?int(x>=w*.5f):int(y>=h*.5f);
+}
 constexpr int clampFirst(int first,bool library){return std::clamp(first,0,slotCount-count(library));}
 constexpr int firstForSlot(int first,int slot,bool library){
  return clampFirst(slot<first?slot:slot>=first+count(library)?slot-count(library)+1:first,library);

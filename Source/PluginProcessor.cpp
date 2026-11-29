@@ -900,8 +900,8 @@ void SkellierProcessor::setStateInformation(const void* data, int size) {
                 artworkChoices[(size_t) s] = juce::jlimit(0, 3,
                     (int) state.getProperty("art" + juce::String(s), 1));
             }
-            const float savedScale=float(state.getProperty("editorScale",.63f));
-            editorScale.store(std::isfinite(savedScale)?juce::jlimit(.63f,1.5f,savedScale):.63f,std::memory_order_relaxed);
+            const float savedScale=float(state.getProperty("editorScale",.7f));
+            editorScale.store(std::isfinite(savedScale)?juce::jlimit(.63f,1.5f,savedScale):.7f,std::memory_order_relaxed);
             tuneFlats.store(bool(state.getProperty("tuneFlats",false)),std::memory_order_relaxed);
             state.setProperty("tuneControlVersion",tuneControlVersion,nullptr);
             if(!state.getChildWithProperty("id","output_guard").isValid()){

@@ -664,6 +664,18 @@ inline void paintOriginalMini(Graphics& g,juce::Rectangle<float> r,int type) {
         g.setOpacity(1.f);g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
         g.drawImage(demonReliefAtlas(),dst.getX(),dst.getY(),dst.getWidth(),dst.getHeight(),432,496,432,496);return;
     }
+    if(type==SkellRubyQ){
+        const float cx=f.getCentreX(),cy=f.getCentreY(),w=f.getWidth()*.43f,h=f.getHeight()*.36f;
+        juce::Path gem;gem.startNewSubPath(cx-w,cy);gem.lineTo(cx-w*.55f,cy-h);gem.lineTo(cx+w*.55f,cy-h);gem.lineTo(cx+w,cy);gem.lineTo(cx,cy+h);gem.closeSubPath();
+        g.setGradientFill(juce::ColourGradient(Colour(0xfff5a0b3),cx-w,cy-h,Colour(0xff7c1034),cx+w,cy+h,false));g.fillPath(gem);g.setColour(Colour(0xfff0a8bc));g.strokePath(gem,juce::PathStrokeType(.75f));g.drawLine(cx-w,cy,cx+w,cy,.65f);g.drawLine(cx-w*.55f,cy-h,cx,cy+h,.65f);g.drawLine(cx+w*.55f,cy-h,cx,cy+h,.65f);return;
+    }
+    if(type==SkellMixHead){
+        auto glass=f.expanded(1.f).withHeight(f.getHeight()*.52f);paintRecessedWindow(g,glass,2.f);g.setColour(Colour(0xffa7c47a));for(int i=0;i<3;++i)g.fillRoundedRectangle(glass.reduced(2.f).withWidth(glass.getWidth()*.22f).translated(i*glass.getWidth()*.30f,0),1.f);
+        for(int i=0;i<2;++i){const float d=f.getHeight()*.38f;auto cap=Rectangle<float>(f.getX()+f.getWidth()*(.28f+i*.44f)-d*.5f,f.getBottom()-d,d,d);g.setOpacity(1.f);g.drawImage(machinedCap(Colour(0xffb6ada0)),cap);}return;
+    }
+    if(type==SkellSSL){for(int i=0;i<4;++i){auto c=Rectangle<float>(f.getX()+f.getWidth()*(i%2)*.5f,f.getY()+f.getHeight()*(i/2)*.5f,f.getWidth()*.5f,f.getHeight()*.5f).reduced(1.f);g.setColour(Colour(0xff141b19));g.fillRoundedRectangle(c,1.f);g.drawImage(machinedCap(i==0?Colour(0xffb66c57):i==1?Colour(0xffb9bba9):i==2?Colour(0xff679a72):Colour(0xff588299)),c.withSizeKeepingCentre(c.getHeight(),c.getHeight()));}return;}
+    if(type==SkellNoise){g.setColour(Colour(0xff101716));g.fillRoundedRectangle(f,1.f);for(int i=0;i<4;++i){auto band=f.withWidth(f.getWidth()*.25f).translated(i*f.getWidth()*.25f,0).reduced(1.f,0);g.setColour(Colour(0xff8cb5a0).withAlpha(.45f+i*.14f));g.fillRoundedRectangle(band.withTop(band.getY()+f.getHeight()*(.15f+i*.17f)),1.f);}return;}
+    if(type==EchoUnified){paintTapeDetail(g,f.expanded(2.f),true);return;}
     if(type==Reverb||type==Chorus){g.setColour(Colour(0xff151e25));g.fillRoundedRectangle(f,2.f);paintBoneFigure(g,f.reduced(1.f),Colour(0xffd4c8b0),type==Reverb?BonePose::stand:BonePose::mirror);return;}
     if(isAirPanel(type)){juce::Graphics::ScopedSaveState save(g);juce::Path clip;clip.addRoundedRectangle(f.getX(),f.getY(),f.getWidth(),f.getHeight(),2.f);g.reduceClipRegion(clip);g.setOpacity(1.f);g.drawImage(airAtmosphere(),f);g.setColour(Colour(0xfff2e9d0));g.drawLine(f.getX()+2,f.getBottom()-3,f.getRight()-2,f.getY()+3,.9f);return;}
     if(type==Bell){

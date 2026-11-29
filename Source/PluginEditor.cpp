@@ -367,7 +367,7 @@ void SlotComponent::rebuild() {
                 cell->slider.getProperties().set("dopeSwitch",type==SkellDope);
                 if(type==SkellMixHead)cell->slider.getProperties().set("tapeSelector",true);
                 cell->slider.getProperties().set("switchLabels",juce::String(k.names));
-                cell->slider.setTooltip("Click to switch mode");
+                cell->slider.setTooltip("Click the desired labeled position");
                 cell->slider.setWantsKeyboardFocus(true);
             }
             if(k.steps>2&&k.names&&type!=Tune&&!(type==FastComp&&j==1)&&!(type==FlangNative&&j==0))cell->slider.getProperties().set("modeChoices",juce::String(k.names));
@@ -383,7 +383,7 @@ void SlotComponent::rebuild() {
             if(type==SkellNoise&&j==1)cell->slider.setTooltip("Adaptive noise threshold: maximum tracked noise level in dB. Raise for louder background noise; lower to protect quiet vocal detail. Amount sets suppression strength.");
             if(type==SkellNoise&&j==2)cell->slider.setTooltip("Recovery time of the attenuation as signal level changes.");
             if((type==SkellNoise&&j==0)||(type==NoiseGateUnified&&j==1)){cell->slider.getProperties().set("hushFader",true);cell->slider.setSliderStyle(juce::Slider::LinearVertical);}
-            if(type==NoiseGateUnified&&j==5){cell->slider.getProperties().set("colorSwitch",true);cell->slider.getProperties().set("switchLabels",juce::String(k.names));cell->slider.setTooltip("Click to switch Manual / Auto gate");}
+            if(type==NoiseGateUnified&&j==5){cell->slider.getProperties().set("colorSwitch",true);cell->slider.getProperties().set("switchLabels",juce::String(k.names));cell->slider.setTooltip("Click Manual or Auto to select that gate mode");}
             if(type==SkellSSL){
                 cell->slider.getProperties().set("consoleCell",true);
                 if(k.steps==2)cell->slider.getProperties().set("sslSwitch",true);
@@ -484,6 +484,15 @@ bool SlotComponent::exerciseSpriteBindings() {
         const float old=p->getValue();
         p->setValueNotifyingHost(0);ok=ok&&std::abs(cells[i]->slider.getValue())<1e-5;
         cells[i]->slider.setValue(1,juce::sendNotificationSync);ok=ok&&std::abs(p->getValue()-1)<1e-5;
+        auto& slider=cells[i]->slider;
+        if(slider.isSwitch()){
+            const bool horizontal=bool(slider.getProperties().getWithDefault("tapeSelector",false))||bool(slider.getProperties().getWithDefault("sslSwitch",false));
+            for(int value:{0,0,1,1,0}){
+                const float pos=value?.75f:.25f;
+                slider.selectSwitchAt({slider.getWidth()*(horizontal?pos:.5f),slider.getHeight()*(horizontal?.5f:pos)});
+                ok=ok&&std::abs(slider.getValue()-value)<1e-5&&std::abs(p->getValue()-value)<1e-5;
+            }
+        }
         p->setValueNotifyingHost(old);
     }
     if(type==Tune){
@@ -1148,10 +1157,10 @@ void LibraryPanel::select(int type) {
     for (auto* t : tiles) { const bool selected=t->type==type;if(t->selected!=selected){t->selected=selected;t->repaint();} }
     const auto& mi = info(type);
     const juce::String hint = (type == Eq || type == Air)
-        ? "\n\nChoose a Skell metal finish at the bottom of the slot. All knobs remain active."
+        ? "\n\nChoose a rack-wide metal finish in Edit > Theme. All knobs remain active."
         : "\n\nDouble-click or drag into a slot.";
     infoLabel.setTooltip(juce::String(mi.desc)+hint);
-    infoLabel.setText(juce::String(displayName(type))+"\n"+mi.sub+"\nDrag to an empty slot / double-click to add.",juce::dontSendNotification);
+    infoLabel.setText(juce::String(displayName(type))+"\n"+mi.sub+"\nDrag to add, replace or insert.",juce::dontSendNotification);
 }
 
 void LibraryPanel::refresh(bool restart) {

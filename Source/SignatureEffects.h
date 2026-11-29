@@ -181,11 +181,14 @@ inline void paintSignatureMini(Graphics& g,juce::Rectangle<float> r,int t){
     auto ink=signatureInk(t);paintRecessedWindow(g,r.reduced(2),3);auto a=r.reduced(7);float x=a.getX(),y=a.getY(),w=a.getWidth(),h=a.getHeight(),cx=a.getCentreX(),cy=a.getCentreY();g.setColour(ink);
     if(t==BusComp){for(int j=0;j<3;++j){g.drawLine(x,y+j*h*.5f,cx,cy,.9f);g.drawLine(x+w,y+j*h*.5f,cx,cy,.9f);}g.fillRoundedRectangle(cx-4,cy-4,8,8,1);}
     else if(t==DualFilter){g.drawLine(x,y+h,x+w,y,1.8f);g.drawLine(x,y,x+w,y+h,1.2f);}
-    else if(t==LevelUnified){g.drawRect(cx-3,y,6.f,h,1.f);for(int j=0;j<4;++j)g.drawHorizontalLine(int(y+j*h/4),cx-7,cx+7);}
+    else if(t==LevelUnified){g.setColour(Colour(0xff0b100e));g.fillRoundedRectangle(cx-2,y,4.f,h,1.f);g.setColour(ink.withAlpha(.7f));for(int j=0;j<5;++j){g.drawHorizontalLine(int(y+j*h/4),cx-8,cx-4);g.drawHorizontalLine(int(y+j*h/4),cx+4,cx+8);}auto cap=Rectangle<float>(cx-7,cy-3,14,6);g.setGradientFill(juce::ColourGradient::vertical(Colour(0xffe9e0c9),cap.getY(),Colour(0xff7b7060),cap.getBottom()));g.fillRoundedRectangle(cap,1.3f);g.setColour(Colour(0xff413a30));g.drawHorizontalLine(int(cy),cx-5,cx+5);}
+    else if(t==DeEsserUnified){g.setColour(ink.withAlpha(.6f));for(int i=0;i<7;++i){const float xx=x+(i+.5f)*w/7.f,amp=h*(.15f+.66f*std::exp(-.5f*std::pow((i-4)/1.35f,2.f)));g.drawLine(xx,cy-amp*.5f,xx,cy+amp*.5f,1.15f);}g.setColour(Colour(0xffe7bb7f));g.drawLine(x+w*.60f,y+h*.12f,x+w*.60f,y+h*.88f,1.25f);g.drawLine(x+w*.60f,y+h*.88f,x+w*.83f,y+h*.88f,1.25f);}
     else if(t==ClipUnified){signatureGem(g,cx,cy,h*.58f,0);}
     else if(t==RoomUnified){for(int j=0;j<3;++j){juce::Path arch;float ww=w*(.5f-.13f*j);arch.startNewSubPath(cx-ww,y+h);arch.lineTo(cx-ww,cy);arch.quadraticTo(cx-ww,y+j*3,cx,y+j*3);arch.quadraticTo(cx+ww,y+j*3,cx+ww,cy);arch.lineTo(cx+ww,y+h);g.strokePath(arch,juce::PathStrokeType(.8f));}}
-    else if(t==Phaser||t==Flanger||t==StereoUnified){for(int j=1;j<=3;++j){float rad=h*j/6;g.drawEllipse(cx-rad,cy-rad,rad*2,rad*2,.85f);}if(t==Flanger)for(int j=0;j<6;++j)g.drawLine(cx,cy,cx+std::cos(j*1.047f)*h*.46f,cy+std::sin(j*1.047f)*h*.46f,1);if(t==StereoUnified)g.drawLine(cx,cy-h*.5f,cx,cy+h*.5f,1);}
-    else if(t==DeEsserUnified||t==Exciter||t==DriveUnified){for(int j=0;j<6;++j){float z=h*(.2f+.7f*std::sin((j+1)*.58f)*std::sin((j+1)*.58f));g.fillRoundedRectangle(x+j*w/6+1,y+h-z,w/6-2,z,1);}}
+    else if(t==Flanger){paintJetSilhouette(g,a.expanded(1.f),Colour(0xffa5c5d8),-.08f);}
+    else if(t==Phaser||t==StereoUnified){for(int j=1;j<=3;++j){float rad=h*j/6;g.drawEllipse(cx-rad,cy-rad,rad*2,rad*2,.85f);}if(t==Flanger)for(int j=0;j<6;++j)g.drawLine(cx,cy,cx+std::cos(j*1.047f)*h*.46f,cy+std::sin(j*1.047f)*h*.46f,1);if(t==StereoUnified)g.drawLine(cx,cy-h*.5f,cx,cy+h*.5f,1);}
+    else if(t==Exciter){g.setColour(Colour(0xffedc08e));for(int j=0;j<8;++j){float angle=j*juce::MathConstants<float>::twoPi/8.f;g.drawLine(cx+std::cos(angle)*h*.18f,cy+std::sin(angle)*h*.18f,cx+std::cos(angle)*h*.45f,cy+std::sin(angle)*h*.45f,1.1f);}g.setColour(Colour(0xffffe7bb));g.fillEllipse(cx-h*.12f,cy-h*.12f,h*.24f,h*.24f);}
+    else if(t==DeEsserUnified||t==DriveUnified){for(int j=0;j<6;++j){float z=h*(.2f+.7f*std::sin((j+1)*.58f)*std::sin((j+1)*.58f));g.fillRoundedRectangle(x+j*w/6+1,y+h-z,w/6-2,z,1);}}
     else{for(int j=0;j<(t==Chorus?2:1);++j){juce::Path p;for(int i=0;i<=32;++i){float q=i/32.f,yy=cy+h*.32f*std::sin(q*12.56f+j*1.1f);if(!i)p.startNewSubPath(x,yy);else p.lineTo(x+w*q,yy);}g.strokePath(p,juce::PathStrokeType(1.2f));}}
 }
 }

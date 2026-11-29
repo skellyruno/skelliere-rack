@@ -25,6 +25,14 @@ public:
     struct ControlSlider final : juce::Slider {
         bool isSwitch() { return bool(getProperties().getWithDefault("colorSwitch",false)); }
         bool isChoice(){return getProperties().contains("modeChoices");}
+        // Clicking a labeled position is idempotent, not a toggle. The
+        // horizontal MixHead and compact SSL switches use left/right; other
+        // binary keys use top/bottom. Keep the same Slider attachment/ID.
+        void selectSwitchAt(juce::Point<float> point) {
+            const bool horizontal=bool(getProperties().getWithDefault("tapeSelector",false))||bool(getProperties().getWithDefault("sslSwitch",false));
+            const auto selected=skl::ui::rackgeo::binaryPosition(point.x,point.y,float(getWidth()),float(getHeight()),horizontal);
+            if(selected>=0)setValue(double(selected),juce::sendNotificationSync);
+        }
         void mouseDown(const juce::MouseEvent& e) override {
             if(getProperties().contains("fetRatio")&&!e.mods.isPopupMenu()){grabKeyboardFocus();setValue(std::clamp(int(e.position.y*5/std::max(1,getHeight())),0,4)*.25,juce::sendNotificationSync);}
             else if(isChoice()&&!e.mods.isPopupMenu()){
@@ -36,7 +44,7 @@ public:
                 if(auto* parent=findParentComponentOfClass<juce::AudioProcessorEditor>())options=options.withParentComponent(parent);
                 menu.showMenuAsync(options,[safe,count=labels.size()](int item){if(safe!=nullptr&&item>0&&item<=count&&count>1)safe->setValue(double(item-1)/(count-1),juce::sendNotificationSync);});
             }
-            else if(isSwitch() && !e.mods.isPopupMenu()){grabKeyboardFocus();setValue(getValue()<.5?1.:0.,juce::sendNotificationSync);}
+            else if(isSwitch() && !e.mods.isPopupMenu()){grabKeyboardFocus();selectSwitchAt(e.position);}
             else juce::Slider::mouseDown(e);
         }
         void mouseDrag(const juce::MouseEvent& e) override { if(!isSwitch()&&!isChoice()&&!getProperties().contains("fetRatio"))juce::Slider::mouseDrag(e); }
@@ -307,7 +315,7 @@ private:
         undoBtn{"UNDO"}, redoBtn{"REDO"}, clearBtn{"CLEAR"}, bypassBtn{"BYPASS"};
     juce::TextButton scaleBtn{"SIZE"}, outputOptions{"LEVELS"},themeBtn{"THEME"};
     int shownTheme=-2;
-    float currentScale=.63f;
+    float currentScale=.7f;
     juce::TextButton stripsToggle{"STRIPS"}, editToggle{"EDIT"}, libraryToggle{"HIDE LIBRARY"};
     bool editing=false, libraryVisible=true;
     struct StripDrawer final : juce::Component {

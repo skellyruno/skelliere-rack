@@ -100,7 +100,7 @@ public:
     static juce::String factoryName(int);
     static juce::StringArray modulePresetNames(int type);
     bool applyModulePreset(int slot,int expectedType,int preset);
-    std::atomic<float> editorScale{.63f}; // per-instance display preference, not an automation parameter
+    std::atomic<float> editorScale{.7f}; // per-instance display preference, not an automation parameter
     std::atomic<bool> tuneFlats{false}; // display preference, never a DSP parameter
     bool canUndo() const { return !undoStack.empty(); }
     bool canRedo() const { return !redoStack.empty(); }

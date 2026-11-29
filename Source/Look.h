@@ -787,30 +787,31 @@ public:
         const bool utility=size<61.f;
         const float p=juce::jlimit(0.f,1.f,pos),angle=a0+p*(a1-a0);
         if(bool(s.getProperties().getWithDefault("sslSwitch",false))){
-            // Console-style latching key: shows the actual selected state.
+            // Both positions are visible, and match the horizontal hit test.
             const auto names=juce::StringArray::fromTokens(s.getProperties().getWithDefault("switchLabels",juce::var("0,1")).toString(),",","");
-            auto key=juce::Rectangle<float>(cx-size*.44f,cy-size*.23f,size*.88f,size*.46f);
-            g.setColour(Colour(0xff0b0d0c));g.fillRoundedRectangle(key.expanded(2.f),2.f);
-            g.setColour(Colour(0xff666963));g.drawRoundedRectangle(key.expanded(1.f),2.f,.7f);
-            const auto top=p>=.5f?Colour(0xffe6b56a):Colour(0xffe1e0d6),bottom=p>=.5f?Colour(0xff97652c):Colour(0xff858b83);
-            g.setGradientFill(juce::ColourGradient::vertical(top,key.getY(),bottom,key.getBottom()));g.fillRoundedRectangle(key,1.3f);
-            g.setColour(Colour(0xfffbf7dd).withAlpha(.7f));g.drawHorizontalLine(int(key.getY()+1),key.getX()+2,key.getRight()-2);
-            g.setColour(Colour(0xff151b18));g.setFont(font(juce::jlimit(8.f,10.f,size*.23f),true));g.drawFittedText(names[p>=.5f?1:0],key.toNearestInt(),juce::Justification::centred,1);return;
+            auto key=Rectangle<float>(cx-size*.47f,cy-size*.25f,size*.94f,size*.50f);
+            paintRecessedWindow(g,key.expanded(1.5f),2.f);
+            for(int i=0;i<2;++i){auto a=key.withWidth(key.getWidth()*.5f).translated(i*key.getWidth()*.5f,0).reduced(.7f);const bool on=(p>=.5f)==(i==1);
+                const auto col=on?Colour(0xffdfc6a0):Colour(0xff514e46);
+                g.setGradientFill(juce::ColourGradient::vertical(col.brighter(.25f),a.getY(),col.darker(.38f),a.getBottom()));g.fillRoundedRectangle(a,1.3f);
+                g.setColour(on?Colour(0xff242018):Colour(0xffddd5c3));g.setFont(font(juce::jlimit(6.f,9.f,size*.19f),true));g.drawFittedText(names[i],a.toNearestInt(),juce::Justification::centred,1);
+            }return;
         }
         if(bool(s.getProperties().getWithDefault("tapeSelector",false))){
-            // Recessed miniature tape-machine bat-handle switch. The two
-            // engraved detents are the real normalized host values.
-            const bool on=p>=.5f;const float u=size/58.f;
+            // Horizontal detents in the same nickel material as the knobs.
+            // Shared machined-cap raster supplies the actual metal grain.
+            const int active=p>=.5f?1:0;const float u=size/58.f;
             const auto names=juce::StringArray::fromTokens(s.getProperties().getWithDefault("switchLabels",juce::var("0,1")).toString(),",","");
-            // Actual supplied kit artwork; warmed to the rack's signature nickel caps.
-            static const auto up=juce::ImageFileFormat::loadFrom(SkelliereKnobData::mixhead_toggle_up_png,SkelliereKnobData::mixhead_toggle_up_pngSize);
-            static const auto down=juce::ImageFileFormat::loadFrom(SkelliereKnobData::mixhead_toggle_down_png,SkelliereKnobData::mixhead_toggle_down_pngSize);
-            const auto& toggle=on?up:down;const float side=43*u;
-            const auto rect=Rectangle<float>(cx-side*.5f,cy-side*.5f-4*u,side,side);
-            g.setColour(juce::Colours::black.withAlpha(.48f));g.fillEllipse(rect.reduced(1*u).translated(.5f*u,2*u));
-            g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);g.setOpacity(1.f);
-            {juce::Graphics::ScopedSaveState rotated(g);g.addTransform(juce::AffineTransform::rotation(juce::MathConstants<float>::halfPi,rect.getCentreX(),rect.getCentreY()));g.drawImage(toggle,rect);}
-            for(int i=0;i<2;++i){const bool selected=(i==int(on));auto label=Rectangle<float>(cx-28*u+i*28*u,cy+20*u,28*u,10*u);g.setColour(selected?Colour(0xffffd99a):Colour(0xffa99d8e));g.setFont(font(8.1f*u,true));g.drawFittedText(names[i].toUpperCase(),label.toNearestInt(),juce::Justification::centred,1);if(selected){g.setColour(Colour(0xffffb64d));g.fillEllipse(label.getCentreX()-1.5f*u,label.getY()-3*u,3*u,3*u);}}
+            const auto plate=Rectangle<float>(cx-26*u,cy-13*u,52*u,22*u);
+            paintRecessedWindow(g,plate.expanded(2*u),4*u);
+            g.setColour(Colour(0xffb9a88c).withAlpha(.7f));g.drawRoundedRectangle(plate.expanded(u),3*u,.8f*u);
+            const auto slot=plate.reduced(5*u,7*u);g.setColour(Colour(0xff070707));g.fillRoundedRectangle(slot,3*u);
+            const float detent=plate.getX()+plate.getWidth()*(active?.75f:.25f),yy=plate.getCentreY();
+            const auto cap=Rectangle<float>(detent-11*u,yy-11*u,22*u,22*u);
+            g.setColour(juce::Colours::black.withAlpha(.72f));g.fillEllipse(cap.translated(1*u,2*u).expanded(u));
+            g.setOpacity(1.f);g.drawImage(machinedCap(Colour(0xffb6ada0)),cap);
+            g.setColour(Colour(0xff211b14));g.drawVerticalLine(int(detent),yy-5*u,yy+5*u);
+            for(int i=0;i<2;++i){const bool selected=i==active;auto label=Rectangle<float>(cx-28*u+i*28*u,cy+17*u,28*u,11*u);g.setColour(selected?Colour(0xffffe2b3):Colour(0xffc0b1a0));g.setFont(font(8.4f*u,true));g.drawFittedText(names[i].toUpperCase(),label.toNearestInt(),juce::Justification::centred,1);if(selected){g.setColour(Colour(0xffe3b66f));g.fillEllipse(label.getCentreX()-1.3f*u,label.getY()-3*u,2.6f*u,2.6f*u);}}
             return;
         }
         if(s.getProperties().contains("fetRatio")){
@@ -948,10 +949,20 @@ public:
         const auto thumb=t.toFloat();
         if(thumb.isEmpty())return;
         if(vertical){g.setColour(Colour(down?0xffaa9c82:over?0xff8f806b:0xff2a2722));g.fillRoundedRectangle(thumb,3.f);return;}
-        auto base=Colour(down?0xffb8c6aa:over?0xff839b76:0xff53634d);
-        g.setGradientFill(juce::ColourGradient::vertical(base.brighter(.45f),thumb.getY(),base.darker(.65f),thumb.getBottom()));g.fillRoundedRectangle(thumb,4.f);
-        g.setColour(Colour(0xffcbd7b7).withAlpha(.55f));g.drawRoundedRectangle(thumb.reduced(.5f),4.f,.7f);
-        if(thumb.getWidth()>30){g.setColour(Colour(0xff202a20));for(int j=-2;j<=2;++j)g.drawVerticalLine(int(thumb.getCentreX()+j*4),thumb.getY()+4,thumb.getBottom()-4);}
+        // Chassis-matched recessed track and satin nickel carriage. The
+        // rail remains visible at both sides; hover only warms the metal.
+        const auto rail=Rectangle<float>(float(x)+1,float(y)+2,float(w)-2,float(h)-4);
+        paintRecessedWindow(g,rail,3.f);
+        g.setColour(Colour(0xffac9676).withAlpha(.33f));g.drawHorizontalLine(int(rail.getY()+1),rail.getX()+4,rail.getRight()-4);
+        const auto slider=thumb.reduced(1.f,1.f);
+        if(slider.isEmpty())return;
+        const auto metal=Colour(down?0xffd4bb90:over?0xffc6b69a:0xff9b9080);
+        g.setColour(Colour(0xff050504));g.fillRoundedRectangle(slider.translated(0,1),3.f);
+        g.setGradientFill(juce::ColourGradient::vertical(metal.brighter(.38f),slider.getY(),metal.darker(.57f),slider.getBottom()));g.fillRoundedRectangle(slider,3.f);
+        g.setColour(Colour(0xffeee0c7).withAlpha(.55f));g.drawHorizontalLine(int(slider.getY()+1),slider.getX()+3,slider.getRight()-3);
+        g.setColour(Colour(0xff3c3329));g.drawRoundedRectangle(slider.reduced(.35f),3.f,.7f);
+        if(slider.getWidth()>34){for(int j=-2;j<=2;++j){const int xx=int(slider.getCentreX()+j*4);g.setColour(Colour(0xff362e26));g.drawVerticalLine(xx,slider.getY()+3,slider.getBottom()-3);g.setColour(Colour(0xffd6c4aa).withAlpha(.6f));g.drawVerticalLine(xx+1,slider.getY()+3,slider.getBottom()-3);}}
+
     }
 };
 

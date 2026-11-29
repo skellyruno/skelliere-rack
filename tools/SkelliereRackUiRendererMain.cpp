@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
     // Recreate the real editor for the same processor, as a DAW does.
     {
         SkellierEditor first(processor);
-        if(first.getWidth()!=794||first.getHeight()!=530)return 1;
+        if(first.getWidth()!=882||first.getHeight()!=589)return 1;
         visit(first,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))ui->onScale(.9f);});
     }
     {
@@ -102,6 +102,13 @@ int main(int argc, char** argv) {
         if(!checkLevelsMenu(6)||!save("output_options.png"))return 1;
         juce::PopupMenu::dismissAllActiveMenus();processor.cancelInputLearn();rackUI->onScale(1.f);rackUI->setEditMode(false);
         auto sync=[&]{for(auto& slot:rack->slots)slot->rebuild();rack->resized();for(int i=0;i<8;++i)rackUI->refreshLiveState();};
+        processor.clearRack();processor.addModule(skl::NoiseGateUnified,0);processor.addModule(skl::SkellMixHead,1);processor.addModule(skl::SkellSSL,2);processor.addModule(skl::SkellDemon,3);sync();rackUI->revealSlot(0);
+        for(int i=0;i<4;++i)if(!rack->slots[i]->exerciseSpriteBindings())return 1;
+        rackUI->onScale(.7f);if(!save("switches_70.png"))return 1;
+        rackUI->onScale(1.f);if(!save("switches_100.png"))return 1;
+        juce::Viewport* libraryView=nullptr;visit(editor,[&](juce::Component& c){if(auto* vp=dynamic_cast<juce::Viewport*>(&c))if(vp->getViewedComponent()&&!dynamic_cast<skl::ui::RackStrip*>(vp->getViewedComponent())){for(int i=0;i<vp->getViewedComponent()->getNumChildComponents();++i)if(dynamic_cast<skl::ui::ModuleTile*>(vp->getViewedComponent()->getChildComponent(i)))libraryView=vp;}});
+        if(!libraryView)return 1;const int scrollMax=std::max(0,libraryView->getViewedComponent()->getHeight()-libraryView->getHeight());
+        for(int i=0;i<4;++i){libraryView->setViewPosition(0,scrollMax*i/3);if(!save("library_audit_"+juce::String(i+1)+".png"))return 1;}libraryView->setViewPosition(0,0);
         processor.clearRack();processor.addModule(skl::Eq,0);processor.addModule(skl::FlangNative,1);sync();rackUI->revealSlot(0);
         if(skl::importedAvailable(skl::FlangNative))for(int i=0;i<4;++i){auto* button=dynamic_cast<juce::Button*>(rack->slots[1]->findChildWithID("flang.mode."+juce::String(i)));if(!button||!button->isVisible()||!button->onClick)return 1;button->onClick();if(std::abs(processor.apvts.getRawParameterValue(processor.knobId(1,0))->load()-float(i)/3.f)>1e-5f)return 1;}
         auto& eq=*rack->slots[0];const auto graph=skl::ui::originalLayout(skl::Eq,eq.getWidth(),false).detail;
