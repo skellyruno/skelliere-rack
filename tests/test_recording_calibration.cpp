@@ -14,10 +14,26 @@ int main(){
         assert(cal.gain()>3.9f);
         const float held=cal.gain();for(int i=0;i<int(sr);++i)cal.input(0,0,true);assert(cal.gain()>=held&&cal.gain()<=3.981072f);
         const auto loud=cal.input(.95f,-.475f,true);assert(loud*.95f<=1.000001f&&loud>=1.f);
-        for(int i=0;i<int(sr);++i)cal.input(.95f,-.475f,true);assert(cal.gain()==1.f);
+        for(int i=0;i<int(sr);++i){cal.input(.95f,-.475f,true);}
+        assert(cal.gain()==1.f);
         cal.reset();for(int i=0;i<int(sr*6);++i)cal.input(.08f,-.04f,true);assert(cal.gain()>3.9f);
-        for(int i=0;i<int(sr);++i)cal.input(.08f,-.04f,false);assert(cal.gain()==1.f&&cal.output()==1.f);
+        for(int i=0;i<int(sr);++i){cal.input(.08f,-.04f,false);}
+        assert(cal.gain()==1.f&&cal.output()==1.f);
         assert(cal.input(std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity(),false)==1.f);
+        // Quiet takes converge substantially faster, but stronger takes retain slow learning.
+        cal.reset();for(int i=0;i<int(sr*.9);++i){cal.input(.08f,-.04f,true);}
+        assert(cal.gain()>3.4f);
+        assert(cal.output()<=1.045f);
+        cal.reset();for(int i=0;i<int(sr*.25);++i){cal.input(.3f,-.15f,true);}
+        assert(cal.gain()==1.f);
+        // Alternate quiet and hot takes, including silence, independent stereo peaks,
+        // reset and re-enable. Never add clipping to an in-range input.
+        for(int cycle=0;cycle<3;++cycle){
+            for(int i=0;i<int(sr*1.5);++i){const auto g=cal.input(.06f,-.09f,true);assert(g>=1.f&&g<=3.981072f);}
+            for(int i=0;i<int(sr*.2);++i){const auto g=cal.input(0.f,0.f,true);assert(std::isfinite(g));}
+            for(int i=0;i<int(sr*.15);++i){const auto g=cal.input(.15f,-.98f,true);assert(g*.98f<=1.000001f);}
+            cal.reset();assert(cal.gain()==1.f&&cal.output()==1.f);
+        }
         // Same fixed-time detector at awkward host boundaries.
         auto render=[&](int block){RecordingCalibration c;c.prepare(sr);std::vector<float> v;const int n=int(sr*2);for(int a=0;a<n;a+=block)for(int i=a;i<std::min(n,a+block);++i){float x=.07f*std::sin(float(i*6.2831853*180/sr));v.push_back(c.input(x,x*.7f,true));v.push_back(c.output());}return v;};
         assert(render(1)==render(257)&&render(257)==render(1024));
