@@ -15,7 +15,7 @@ public:
     }
     void reset() noexcept {count=active=0;energy=peak=held=0.;target=0.;trim=0.;}
     float input(float l,float r,bool enabled) noexcept {
-        if(!enabled){if(trim==0.&&count==0&&active==0)return 1.f;count=active=0;energy=peak=held=0.;target=0.;}
+        if(!enabled){if(trim==0.&&count==0&&active==0&&held==0.)return 1.f;count=active=0;energy=peak=held=0.;target=0.;}
         else {
             const double a=std::isfinite(l)?std::min(16.,std::abs(double(l))):0.;
             const double b=std::isfinite(r)?std::min(16.,std::abs(double(r))):0.;

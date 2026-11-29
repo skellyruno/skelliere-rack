@@ -34,6 +34,17 @@ int main(){
             for(int i=0;i<int(sr*.15);++i){const auto g=cal.input(.15f,-.98f,true);assert(g*.98f<=1.000001f);}
             cal.reset();assert(cal.gain()==1.f&&cal.output()==1.f);
         }
+        // A single unqualified transient can leave a held peak after a full
+        // inactive detector frame. Turning calibration OFF must clear it.
+        RecordingCalibration fresh;fresh.prepare(sr);cal.reset();
+        const int frame=std::max(1,int(sr*.05));
+        assert(cal.input(.20f,0.f,true)==1.f);
+        for(int i=1;i<frame;++i){assert(cal.input(0.f,0.f,true)==1.f);}
+        assert(cal.input(0.f,0.f,false)==1.f);
+        for(int i=0;i<int(sr*1.5);++i){
+            assert(cal.input(.08f,-.04f,true)==fresh.input(.08f,-.04f,true));
+            assert(cal.output()==fresh.output());
+        }
         // Same fixed-time detector at awkward host boundaries.
         auto render=[&](int block){RecordingCalibration c;c.prepare(sr);std::vector<float> v;const int n=int(sr*2);for(int a=0;a<n;a+=block)for(int i=a;i<std::min(n,a+block);++i){float x=.07f*std::sin(float(i*6.2831853*180/sr));v.push_back(c.input(x,x*.7f,true));v.push_back(c.output());}return v;};
         assert(render(1)==render(257)&&render(257)==render(1024));
