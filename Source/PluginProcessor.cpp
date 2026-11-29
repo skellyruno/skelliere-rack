@@ -184,7 +184,7 @@ NativeValues SkellierProcessor::nativeDisplayValues(int slot) const noexcept {
 }
 int SkellierProcessor::nativeDelayModel(int slot) const noexcept {return slot>=0&&slot<kNumSlots?nativeModel[size_t(slot)].load(std::memory_order_relaxed):-1;}
 bool SkellierProcessor::nativeDelayBlocked(int slot) const noexcept {return slot>=0&&slot<kNumSlots&&nativeBlocked[size_t(slot)].load(std::memory_order_relaxed);}
-void SkellierProcessor::serviceNative(){std::lock_guard<std::mutex> lock(nativeMutex);if(prepared)serviceNativeLocked();}
+void SkellierProcessor::serviceNative(){std::unique_lock<std::mutex> lock(nativeMutex,std::try_to_lock);if(lock.owns_lock()&&prepared)serviceNativeLocked();}
 void SkellierProcessor::serviceNativeLocked(){
 #if SKELLIERE_NATIVE_IMPORTS
     for(int s=0;s<kNumSlots;++s){auto* m=static_cast<NativeDelayRack*>(mods[s][DelayNative].get());if(!m)continue;
@@ -204,6 +204,7 @@ void SkellierProcessor::prepareToPlay(double sr, int samplesPerBlock) {
 #endif
     sampleRate_ = std::isfinite(sr) && sr > 1000.0 ? sr : 48000.0;
     graphTop.store(float(std::min(16000.,std::clamp(sampleRate_,8000.,384000.)*.4)),std::memory_order_relaxed);
+    graphRate.store(float(std::clamp(sampleRate_,8000.,384000.)),std::memory_order_relaxed);
     maxBlock = juce::jmax(1, samplesPerBlock);
     const int ch = juce::jlimit(1, 2, getMainBusNumInputChannels());
     for (int s = 0; s < kNumSlots; ++s) {
@@ -599,6 +600,15 @@ void SkellierProcessor::clearRack() {
     for (int s = 0; s < kNumSlots; ++s) writeEmpty(s);
 }
 
+int SkellierProcessor::rackTheme() const noexcept {
+    const int choice=artworkChoices[0].load(std::memory_order_relaxed);
+    for(const auto& value:artworkChoices)if(value.load(std::memory_order_relaxed)!=choice)return -1;
+    return choice;
+}
+void SkellierProcessor::setRackTheme(int choice){
+    if(choice<0||choice>3||rackTheme()==choice)return;
+    pushUndo();for(auto& value:artworkChoices)value.store(choice,std::memory_order_relaxed);
+}
 void SkellierProcessor::applyFactory(int index) {
     inputLearn.cancel();
     const auto& list = factory();

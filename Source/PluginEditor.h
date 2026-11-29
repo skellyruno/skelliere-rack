@@ -24,14 +24,24 @@ public:
     // Preserve the same host attachment while providing direct binary switches.
     struct ControlSlider final : juce::Slider {
         bool isSwitch() { return bool(getProperties().getWithDefault("colorSwitch",false)); }
+        bool isChoice(){return getProperties().contains("modeChoices");}
         void mouseDown(const juce::MouseEvent& e) override {
             if(getProperties().contains("fetRatio")&&!e.mods.isPopupMenu()){grabKeyboardFocus();setValue(std::clamp(int(e.position.y*5/std::max(1,getHeight())),0,4)*.25,juce::sendNotificationSync);}
+            else if(isChoice()&&!e.mods.isPopupMenu()){
+                const auto labels=juce::StringArray::fromTokens(getProperties()["modeChoices"].toString(),",","");
+                juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
+                for(int j=0;j<labels.size();++j)menu.addItem(j+1,labels[j],true,std::abs(getValue()-double(j)/std::max(1,labels.size()-1))<.001);
+                juce::Component::SafePointer<ControlSlider> safe(this);
+                auto options=juce::PopupMenu::Options().withTargetComponent(this);
+                if(auto* parent=findParentComponentOfClass<juce::AudioProcessorEditor>())options=options.withParentComponent(parent);
+                menu.showMenuAsync(options,[safe,count=labels.size()](int item){if(safe!=nullptr&&item>0&&item<=count&&count>1)safe->setValue(double(item-1)/(count-1),juce::sendNotificationSync);});
+            }
             else if(isSwitch() && !e.mods.isPopupMenu()){grabKeyboardFocus();setValue(getValue()<.5?1.:0.,juce::sendNotificationSync);}
             else juce::Slider::mouseDown(e);
         }
-        void mouseDrag(const juce::MouseEvent& e) override { if(!isSwitch()&&!getProperties().contains("fetRatio"))juce::Slider::mouseDrag(e); }
-        void mouseUp(const juce::MouseEvent& e) override { if(!isSwitch()&&!getProperties().contains("fetRatio"))juce::Slider::mouseUp(e); }
-        void mouseDoubleClick(const juce::MouseEvent& e) override { if(!isSwitch()&&!getProperties().contains("fetRatio"))juce::Slider::mouseDoubleClick(e); }
+        void mouseDrag(const juce::MouseEvent& e) override { if(!isSwitch()&&!isChoice()&&!getProperties().contains("fetRatio"))juce::Slider::mouseDrag(e); }
+        void mouseUp(const juce::MouseEvent& e) override { if(!isSwitch()&&!isChoice()&&!getProperties().contains("fetRatio"))juce::Slider::mouseUp(e); }
+        void mouseDoubleClick(const juce::MouseEvent& e) override { if(!isSwitch()&&!isChoice()&&!getProperties().contains("fetRatio"))juce::Slider::mouseDoubleClick(e); }
     } slider;
 private:
     juce::String label_, text_, rangeLow, rangeHigh;
@@ -123,6 +133,7 @@ private:
     void paintEmpty(juce::Graphics&, juce::Rectangle<float>);
     void paintFaceplate(juce::Graphics&, juce::Rectangle<float>);
     void paintNativeFace(juce::Graphics&);
+    void selectPanelCache(int width,int height);
 
     SkellierProcessor& proc;
     int index, type = 0, tuneHover=-1, draggedModule=0;
@@ -152,6 +163,13 @@ private:
     juce::Rectangle<int> panelBounds;
     juce::Image panelCache, alternateEditCache;
     juce::TextButton artButton{"FINISH"}, advancedButton{"ENGINE"}, modulePresetButton{"PRESET"};
+    struct ModeHitButton final:juce::Button {
+        ModeHitButton():juce::Button("Flang mode"){setMouseCursor(juce::MouseCursor::PointingHandCursor);}
+        void paintButton(juce::Graphics& g,bool hover,bool down) override {
+            if(hover||down){g.setColour(juce::Colours::white.withAlpha(down?.13f:.07f));g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(2),2.f);}
+        }
+    };
+    std::array<ModeHitButton,4> flangModes;
     PowerButton powerBtn;
     std::unique_ptr<juce::ButtonParameterAttachment> powerAtt;
     juce::TextButton leftBtn{"<"}, rightBtn{">"}, removeBtn{"x"}, soloBtn{"S"};
@@ -287,7 +305,8 @@ private:
     float inShown = -90.0f, outShown = -90.0f;
     juce::TextButton prevPreset{"<"}, nextPreset{">"}, snapA{"A"}, snapB{"B"}, snapCopy{"COPY"},
         undoBtn{"UNDO"}, redoBtn{"REDO"}, clearBtn{"CLEAR"}, bypassBtn{"BYPASS"};
-    juce::TextButton scaleBtn{"SIZE"}, outputOptions{"LEVELS"};
+    juce::TextButton scaleBtn{"SIZE"}, outputOptions{"LEVELS"},themeBtn{"THEME"};
+    int shownTheme=-2;
     float currentScale=.63f;
     juce::TextButton stripsToggle{"STRIPS"}, editToggle{"EDIT"}, libraryToggle{"HIDE LIBRARY"};
     bool editing=false, libraryVisible=true;

@@ -60,6 +60,11 @@ inline OriginalLayout originalLayoutBase(int type,int width,bool editing=false) 
     if(mi.hasVU||hasOutputPeak(type))l.meter={15,106,width-30,120};
     if(importedType(type)||type==EchoUnified||type==RoomUnified||type==DriveUnified||type==ClipUnified||type==AirUnified||type==Doubler||type==Exciter||type==Delay||type==Slap||type==Air||type==SkellAirFX||type==Reverb||type==Chorus||type==Sat||type==SoftClip||type==Eq||type==Tremolo||type==Phaser||type==Stereo||type==Transient)l.detail={16,106,width-32,120};
     if(type==Eq)l.detail.setHeight(82);
+    if(type==FlangNative){
+        const int top=245,row=(548-top)/3;
+        for(int j=1;j<=5;++j)l.cells[j]={j==5?mid-half/2:12+((j-1)%2)*half,top+((j-1)/2)*row,half,row-4};
+        return l;
+    }
     if(type==Trim||type==Tune||type==DualFilter)l.detail={16,106,width-32,type==Trim?120:90};
     if(type==Tune){const int bottom=editing?520:548;l.detail={12,100,width-24,bottom-100};const int top=editing?365:374,knobBottom=editing?465:480;l.cells[0]={12,top,half,knobBottom-top};l.cells[5]={12+half,top,half,knobBottom-top};return l;}
     if(type==Trim){l.detail.setHeight(117);const int bottom=editing?520:548;l.cells[0]={mid-86,240,172,156};l.cells[1]={mid-65,402,130,bottom-406};return l;}

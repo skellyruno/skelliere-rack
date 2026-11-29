@@ -106,6 +106,12 @@ inline void processorRegression() {
     set(p.knobId(0,1),skl::toNorm(skl::info(skl::NoiseGateUnified).knobs[1],8.f));juce::MemoryBlock oldGate;p.getStateInformation(oldGate);
     p.applyFactory(7);p.setStateInformation(oldGate.getData(),int(oldGate.getSize()));
     require(std::abs(skl::toReal(skl::info(skl::NoiseGateUnified).knobs[1],p.apvts.getRawParameterValue(p.knobId(0,1))->load())-8.f)<1e-4f,"Legacy gate state retained");
+    p.clearRack();require(p.addModule(skl::Eq,0)&&p.addModule(skl::FastComp,1),"Theme fixture");
+    p.artworkChoices[0]=1;p.artworkChoices[1]=2;p.setRackTheme(3);
+    require(p.rackTheme()==3&&p.slotType(0)==skl::Eq&&p.slotType(1)==skl::FastComp,"Global theme changed effect identity");
+    p.undo();require(p.artworkChoices[0]==1&&p.artworkChoices[1]==2,"Theme undo did not restore individual finishes");
+    p.redo();require(p.rackTheme()==3,"Theme redo");juce::MemoryBlock themed;p.getStateInformation(themed);p.setRackTheme(0);p.setStateInformation(themed.getData(),int(themed.getSize()));require(p.rackTheme()==3,"Theme state recall");
+    p.setRackTheme(1);
     // Removing an effect compacts subsequent occupied slots without losing controls.
     p.clearRack();require(p.addModule(skl::Trim,0)&&p.addModule(skl::Tune,1)&&p.addModule(skl::Eq,2)&&p.addModule(skl::Trim,4),"Compact fixture");
     set(p.knobId(2,0),.37f);set(p.onId(2),0.f);p.artworkChoices[2].store(2);p.soloSlot.store(4);

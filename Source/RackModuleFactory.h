@@ -1,5 +1,6 @@
 #pragma once
 #include "Dsp.h"
+#include "QuadResponse.h"
 #include "ExtraRackModules.h"
 #include "RackCompressor.h"
 #include "RackProgramOpto.h"
@@ -66,13 +67,7 @@ public:
 private:
     void updateFilters() {
         if(type_==Eq) {
-            float hp=realOf(Eq,0,current_);
-            filters_[0].highPass(sr_,hp);
-            hpMix_=std::clamp((hp-20)*.5f,0.0f,1.0f);
-            filters_[1].lowShelf(sr_,100,realOf(Eq,1,current_));
-            filters_[2].peaking(sr_,400,1,realOf(Eq,2,current_));
-            filters_[3].peaking(sr_,3000,1,realOf(Eq,3,current_));
-            filters_[4].highShelf(sr_,10000,realOf(Eq,4,current_));
+            hpMix_=configureQuadEq(filters_,sr_,current_);
         } else filters_[0].highShelf(sr_,realOf(Air,1,current_),realOf(Air,0,current_));
     }
     int type_,countdown_=0;

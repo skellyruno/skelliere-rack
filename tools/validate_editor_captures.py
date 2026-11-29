@@ -14,6 +14,7 @@ library_drop_complete.png rack_drag_swap.png dream_strips_overflow.png
 dream_strip_replace.png main_preset_menu_80.png main_preset_menu_125.png
 effect_preset_menu_80.png effect_preset_menu_125.png
 rack_twelve_first.png rack_twelve_last.png
+quad_flang_controls.png quad_flang_63.png theme_menu.png library_demon.png
 """.split())
 
 def validate(folder, mode):

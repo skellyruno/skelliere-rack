@@ -297,6 +297,10 @@ void StripButton::mouseDown(const juce::MouseEvent& e) {
 SlotComponent::SlotComponent(SkellierProcessor& p, int i) : proc(p), index(i) {
     setWantsKeyboardFocus(true);setMouseClickGrabsKeyboardFocus(false);
     addAndMakeVisible(powerBtn);
+    const char* modeNames[]={"Chorus","Flanger","Flangus","Dimension"};
+    for(int mode=0;mode<4;++mode){auto& b=flangModes[size_t(mode)];addChildComponent(b);b.setTitle(modeNames[mode]);b.setComponentID("flang.mode."+juce::String(mode));b.onClick=[this,mode]{
+        if(type==FlangNative&&proc.slotType(index)==type&&!cells.empty())cells[0]->slider.setValue(double(mode)/3.,juce::sendNotificationSync);
+    };}
     addChildComponent(modulePresetButton);modulePresetButton.setTooltip("Apply a starting-point preset to this effect only");modulePresetButton.getProperties().set("plain",true);modulePresetButton.getProperties().set("quiet",true);
     modulePresetButton.onClick=[this]{showModulePresetMenu();};
     addAndMakeVisible(artButton);addChildComponent(advancedButton);advancedButton.setTooltip("Open advanced DSP engine and controls");advancedButton.getProperties().set("plain",true);
@@ -330,10 +334,11 @@ void SlotComponent::rebuild() {
     setTitle("Bay "+slotLetter(index)+(type==Empty?juce::String(" / Empty. Enter to add effect"):" / "+juce::String(displayName(type))));
     cells.clear();tuneHover=-1;
     const bool filled = type != Empty;
-    artButton.setVisible(filled&&editing&&type!=FastComp);advancedButton.setVisible(hasAdvancedEngine(type)||hasNativePanel(type));if(hasNativePanel(type))advancedButton.setButtonText(type==GlitchNative?"PATTERN":"ENGINE");modulePresetButton.setVisible(filled);
+    artButton.setVisible(false);advancedButton.setVisible(hasAdvancedEngine(type)||hasNativePanel(type));if(hasNativePanel(type))advancedButton.setButtonText(type==GlitchNative?"PATTERN":"ENGINE");modulePresetButton.setVisible(filled);
     appliedArtworkChoice = -1; panelCache={};alternateEditCache={};
     powerBtn.setVisible(filled);
-    for(auto* c:{&leftBtn,&rightBtn,&soloBtn})c->setVisible(filled&&editing);removeBtn.setVisible(filled);
+    for(auto& b:flangModes)b.setVisible(type==FlangNative);
+    for(auto* c:{&leftBtn,&rightBtn,&soloBtn})c->setVisible(false);removeBtn.setVisible(filled);
     if (filled) {
         const auto& mi = info(type);
         for (int j = 0; j < uiKnobCount(type)+(type==Tune?2:0); ++j) {
@@ -357,7 +362,7 @@ void SlotComponent::rebuild() {
                 if(k.unit==Unit::Scalar)return juce::String(v,1);
                 return knobText(k,float(n));},capColour(mi.cat),pointerColour(mi.cat),double(detune?.5f:human?0.f:ext?sslDefault(extIndex):defaultNorm(type,j)),
                                                    k.steps > 1 ? 1.0 / (double) (k.steps - 1) : 0.0);
-            if((type==SkellDope||type==SkellMixHead||type==SkellDemon||type==SkellSSL||type==FastComp)&&k.steps==2){
+            if(k.steps==2&&type!=Tune){
                 cell->slider.getProperties().set("colorSwitch",true);
                 cell->slider.getProperties().set("dopeSwitch",type==SkellDope);
                 if(type==SkellMixHead)cell->slider.getProperties().set("tapeSelector",true);
@@ -365,6 +370,7 @@ void SlotComponent::rebuild() {
                 cell->slider.setTooltip("Click to switch mode");
                 cell->slider.setWantsKeyboardFocus(true);
             }
+            if(k.steps>2&&k.names&&type!=Tune&&!(type==FastComp&&j==1)&&!(type==FlangNative&&j==0))cell->slider.getProperties().set("modeChoices",juce::String(k.names));
             if(detune){cell->slider.getProperties().set("tuneDetune",true);cell->slider.setSliderStyle(juce::Slider::LinearHorizontal);cell->slider.setTooltip("A4 tuning reference, 400–480 Hz. Double-click to restore 440 Hz.");}
             if(type==FastComp&&j==1){cell->slider.getProperties().set("fetRatio",true);cell->slider.setTooltip("Select ratio: 4, 8, 12, 20 or ALL");}
             if(type==FastComp&&j==5){cell->slider.getProperties().set("fetRevision",true);auto previous=cell->slider.onValueChange;cell->slider.onValueChange=[this,previous]{if(previous)previous();syncArtwork();};}
@@ -373,7 +379,7 @@ void SlotComponent::rebuild() {
                 auto previous=cell->slider.onValueChange;
                 cell->slider.onValueChange=[this,previous]{if(previous)previous();repaint(mixHeadBadgeBounds(getWidth()));};
             }
-            if(signatureEffect(type)||identityMeter(type)||identityArt(type)){auto previous=cell->slider.onValueChange;cell->slider.onValueChange=[this,previous,j]{if(previous)previous();if(type==BusComp)busTarget=std::clamp(j,0,4);auto l=originalLayout(type,getWidth(),editing);repaint(l.meter.getUnion(l.detail).expanded(2));};}
+            if(type==Eq||signatureEffect(type)||identityMeter(type)||identityArt(type)){auto previous=cell->slider.onValueChange;cell->slider.onValueChange=[this,previous,j]{if(previous)previous();if(type==BusComp)busTarget=std::clamp(j,0,4);auto l=originalLayout(type,getWidth(),editing);repaint(l.meter.getUnion(l.detail).expanded(2));};}
             if(type==SkellNoise&&j==1)cell->slider.setTooltip("Adaptive noise threshold: maximum tracked noise level in dB. Raise for louder background noise; lower to protect quiet vocal detail. Amount sets suppression strength.");
             if(type==SkellNoise&&j==2)cell->slider.setTooltip("Recovery time of the attenuation as signal level changes.");
             if((type==SkellNoise&&j==0)||(type==NoiseGateUnified&&j==1)){cell->slider.getProperties().set("hushFader",true);cell->slider.setSliderStyle(juce::Slider::LinearVertical);}
@@ -401,6 +407,7 @@ void SlotComponent::rebuild() {
             if(k.unit==Unit::Db&&k.lo<0.f&&k.hi>0.f&&std::abs(k.lo+k.hi)<.001f)cell->setBipolarLegend(k.lo,k.hi);
             addAndMakeVisible(*cell);
             if(type==Tune){cell->setVisible(j==0||j==5||j==6);if(j==0)cell->slider.setTooltip("Clockwise = faster pitch correction. 100 ms at minimum, 0 ms at maximum.");if(j==5)cell->slider.setTooltip("Preserve fast pitch expression and soften correction near the target note");}
+            if(type==FlangNative&&j==0)cell->setVisible(false);
             cells.push_back(std::move(cell));
         }
     }
@@ -448,7 +455,7 @@ bool SlotComponent::artworkLayoutIsValid() const {
     if(type==Empty)return cells.empty();
     if(cells.size()!=static_cast<size_t>(uiKnobCount(type)+(type==Tune?2:0)))return false;
     const auto body=getLocalBounds().withTrimmedTop(100).withTrimmedBottom(editing?46:23);
-    if(!powerBtn.isVisible()||leftBtn.isVisible()!=editing||rightBtn.isVisible()!=editing||soloBtn.isVisible()!=editing||!removeBtn.isVisible()||artButton.isVisible()!=(editing&&type!=FastComp))return false;
+    if(!powerBtn.isVisible()||leftBtn.isVisible()||rightBtn.isVisible()||soloBtn.isVisible()||!removeBtn.isVisible()||artButton.isVisible())return false;
     const auto header=getLocalBounds().withHeight(kHeaderHeight).reduced(4,0);
     if(!modulePresetButton.isVisible())return false;
     if(modulePresetButton.isVisible()&&(!header.contains(modulePresetButton.getBounds())||modulePresetButton.getBounds().intersects(powerBtn.getBounds())||modulePresetButton.getBounds().intersects(removeBtn.getBounds())||(advancedButton.isVisible()&&modulePresetButton.getBounds().intersects(advancedButton.getBounds()))))return false;
@@ -456,7 +463,7 @@ bool SlotComponent::artworkLayoutIsValid() const {
     if(advancedButton.isVisible()&&(!header.contains(advancedButton.getBounds())||advancedButton.getBounds().intersects(powerBtn.getBounds())||advancedButton.getBounds().intersects(removeBtn.getBounds())))return false;
     for(size_t i=0;i<cells.size();++i){
         const auto& c=*cells[i];
-        if(type==Tune&&i>=1&&i<=4){if(c.isVisible())return false;continue;}
+        if((type==Tune&&i>=1&&i<=4)||(type==FlangNative&&i==0)){if(c.isVisible())return false;continue;}
         // The central fifth compressor control may extend below the general
         // body, but not into the side fasteners or real power-button bounds.
         const bool makeupBay=!body.contains(c.getBounds())&&!editing&&i==4&&cells.size()==5&&info(type).hasVU&&!vuRect.isEmpty();
@@ -531,10 +538,8 @@ void SlotComponent::setMeter(float gr) {
 }
 
 void SlotComponent::setEditMode(bool enabled) {
-    if(editing==enabled)return;
-    editing=enabled;std::swap(panelCache,alternateEditCache);
-    for(auto* c:{&leftBtn,&rightBtn,&soloBtn})c->setVisible(type!=Empty&&editing);artButton.setVisible(type!=Empty&&type!=FastComp&&editing);removeBtn.setVisible(type!=Empty);
-    resized();repaint();
+    // Edit affects the rack toolbar, never the module geometry or raster.
+    juce::ignoreUnused(enabled);
 }
 void SlotComponent::resized() {
     sectionRects.clear();vuRect={};panelBounds={};
@@ -551,9 +556,17 @@ void SlotComponent::resized() {
     artButton.setBounds(w-90,h-38,65,23);
     const auto layout=originalLayout(type,w,editing);vuRect=layout.meter;
     for(size_t i=0;i<cells.size();++i)cells[i]->setBounds(layout.cells[i]);
+    if(type==FlangNative)for(int i=0;i<4;++i)flangModes[size_t(i)].setBounds(flangModeCell(layout.detail.toFloat(),i).toNearestInt());
 }
 
+void SlotComponent::selectPanelCache(int width,int height){
+    if(panelCache.isValid()&&panelCache.getWidth()==width&&panelCache.getHeight()==height)return;
+    if(alternateEditCache.isValid()&&alternateEditCache.getWidth()==width&&alternateEditCache.getHeight()==height){std::swap(panelCache,alternateEditCache);return;}
+    if(panelCache.isValid())alternateEditCache=std::move(panelCache);
+    panelCache={};
+}
 void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
+    selectPanelCache(getWidth(),getHeight());
     // Cache the idle metal: the lid can move without regenerating texture.
     if(!panelCache.isValid()||panelCache.getWidth()!=getWidth()||panelCache.getHeight()!=getHeight()){
         panelCache=juce::Image(juce::Image::ARGB,getWidth(),getHeight(),true,juce::SoftwareImageType());
@@ -622,7 +635,7 @@ juce::Rectangle<int> SlotComponent::artworkMotionBounds() const {
     if(type==DeEss&&!editing)return {16,434,38,62};
     if(type==SkellDeEsserFX)return {24,32,24,29};
     if(type==Flanger||type==BusComp)return originalLayout(type,getWidth(),editing).meter;
-    if(type==Empty||type==Trim||type==DualFilter||importedType(type))return {};
+    if(type==Empty||type==Eq||type==Trim||type==DualFilter||importedType(type))return {};
     const auto detail=originalLayout(type,getWidth(),editing).detail;
     return type==Tune?tuneOrbBounds(detail.toFloat()).toNearestInt():detail;
 }
@@ -646,6 +659,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
     const int w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
     const Colour ink=p.light?Colour(0xff292219):Colour(0xfff0e4cd);
     constexpr int rasterScale=2;
+    selectPanelCache(w*rasterScale,h*rasterScale);
     if(!panelCache.isValid()||panelCache.getWidth()!=w*rasterScale||panelCache.getHeight()!=h*rasterScale){
         panelCache=juce::Image(juce::Image::ARGB,w*rasterScale,h*rasterScale,true);Graphics pg(panelCache);
         pg.addTransform(juce::AffineTransform::scale(float(rasterScale)));
@@ -689,7 +703,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
                 for(int j=1;j<mi.numKnobs;++j){const auto cell=layout.cells[j];bool newRow=true;for(int k=0;k<j;++k)if(std::abs(cell.getY()-layout.cells[k].getY())<3)newRow=false;if(newRow){const float yy=cell.getY()-2;pg.setColour(Colour(0xff0a0a09).withAlpha(.48f));pg.drawHorizontalLine(int(yy),bay.getX()+7,bay.getRight()-7);pg.setColour(ink.withAlpha(.19f));pg.drawHorizontalLine(int(yy+1),bay.getX()+7,bay.getRight()-7);}}
             }
         }
-        if(!layout.detail.isEmpty()){const int art=legacyArtworkType(type);if(signatureDetail(type))signatureFrame(pg,layout.detail.toFloat(),type);else if(identityArt(type))paintIdentityArt(pg,layout.detail.toFloat(),type,0,0,0,true);else if(type==SkellDemon)paintDemonDetail(pg,layout.detail.toFloat());else if(isAirPanel(type))paintAirDetail(pg,layout.detail.toFloat(),art);else if(art==Reverb||art==Chorus)paintSpaceDetail(pg,layout.detail.toFloat(),art);else if(art==Sat||art==SoftClip||art==Eq||art==Tremolo||art==Phaser||art==Stereo||art==Transient)paintWorkshopDetail(pg,layout.detail.toFloat(),art);else paintTapeDetail(pg,layout.detail.toFloat(),art==Delay&&nativeChoice==1);}
+        if(!layout.detail.isEmpty()){const int art=legacyArtworkType(type);if(signatureDetail(type))signatureFrame(pg,layout.detail.toFloat(),type);else if(identityArt(type))paintIdentityArt(pg,layout.detail.toFloat(),type,0,0,0,true);else if(type==SkellDemon)paintDemonDetail(pg,layout.detail.toFloat());else if(isAirPanel(type))paintAirDetail(pg,layout.detail.toFloat(),art);else if(art==Reverb||art==Chorus)paintSpaceDetail(pg,layout.detail.toFloat(),art);else if(type==Eq)paintRecessedWindow(pg,layout.detail.toFloat(),3.f);else if(art==Sat||art==SoftClip||art==Tremolo||art==Phaser||art==Stereo||art==Transient)paintWorkshopDetail(pg,layout.detail.toFloat(),art);else paintTapeDetail(pg,layout.detail.toFloat(),art==Delay&&nativeChoice==1);}
         if(type==SkellSSL){
             const int split=w*46/100,left=10,right=split+6,lw=split-15,rw=w-right-10;
             const auto console=Rectangle<float>(11,75,float(w-22),float(tallPanelY(548)-75));
@@ -764,7 +778,17 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         // Repaint only the optical scene; the heavy chassis/faceplate stays cached.
         juce::Graphics::ScopedSaveState scene(g);g.reduceClipRegion(detail);
         const auto r=detail.toFloat();const auto& m=artworkMotion;const int art=legacyArtworkType(type);
-        if(signatureDetail(type))paintSignatureLive(g,r,type,m.phase,m.level,signatureValues,needle,outputDb,&identityDisplay,busRunner,busTarget);else if(identityArt(type)){std::array<float,6> vals{};for(int j=0;j<std::min(int(cells.size()),6);++j)vals[j]=type==Tune&&j==5?float(cells[j]->slider.getValue()):toReal(info(type).knobs[j],float(cells[j]->slider.getValue()));const bool native=hasNativePanel(type);const auto nv=native?proc.nativeDisplayValues(index):NativeValues{};paintIdentityArt(g,r,type,m.phase,m.level,type==ClipUnified?int(vals[3]):0,false,vals,tuneHover,proc.tuneFlats.load(std::memory_order_relaxed),native?&nv:nullptr,type==DelayNative?proc.nativeDelayModel(index):-1,type==DelayNative&&proc.nativeDelayBlocked(index));}else if(type==SkellDemon)paintDemonDetail(g,r,m.phase,m.level,false);else if(isAirPanel(type))paintAirDetail(g,r,art,m.phase,m.level,false);
+        if(type==Eq){
+            const auto rate=proc.quadGraphRate();float knobs[5]{};for(int j=0;j<5;++j)knobs[j]=float(cells[size_t(j)]->slider.getValue());
+            Biquad filters[5];const float hp=configureQuadEq(filters,rate,knobs);
+            auto a=r.reduced(8);auto plot=a.withTrimmedLeft(22).withTrimmedTop(13).withTrimmedBottom(12);
+            const double top=std::min(20000.,double(rate)*.45);auto xx=[&](double f){return plot.getX()+plot.getWidth()*float(std::log(f/20.)/std::log(top/20.));};
+            auto yy=[&](double db){return plot.getY()+plot.getHeight()*float((12.-std::clamp(db,-24.,12.))/36.);};
+            const auto tint=Colour(0xffa8e0a6);g.setColour(tint.withAlpha(.8f));g.setFont(font(9.f,true));g.drawText("FREQUENCY RESPONSE",a.withHeight(12),juce::Justification::centred);
+            g.setFont(font(8.f));for(int db:{12,0,-12,-24}){g.setColour(tint.withAlpha(db==0?.48f:.18f));g.drawHorizontalLine(int(yy(db)),plot.getX(),plot.getRight());g.setColour(tint.withAlpha(.75f));g.drawText(juce::String(db),Rectangle<float>(a.getX(),yy(db)-4,20,8),juce::Justification::centredRight);}
+            for(int f:{100,1000,10000})if(f<top){g.setColour(tint.withAlpha(.23f));g.drawVerticalLine(int(xx(f)),plot.getY(),plot.getBottom());g.setColour(tint.withAlpha(.75f));g.drawText(f==100?"100":f==1000?"1k":"10k",Rectangle<float>(xx(f)-12,plot.getBottom()+1,24,10),juce::Justification::centred);}
+            juce::Path curve;for(int j=0;j<=120;++j){const double f=20.*std::pow(top/20.,j/120.);const float x=xx(f),y=yy(quadResponseDb(filters,hp,rate,f));if(j==0)curve.startNewSubPath(x,y);else curve.lineTo(x,y);}g.setColour(tint);g.strokePath(curve,juce::PathStrokeType(1.5f));
+        }else if(signatureDetail(type))paintSignatureLive(g,r,type,m.phase,m.level,signatureValues,needle,outputDb,&identityDisplay,busRunner,busTarget);else if(identityArt(type)){std::array<float,6> vals{};for(int j=0;j<std::min(int(cells.size()),6);++j)vals[j]=type==Tune&&j==5?float(cells[j]->slider.getValue()):toReal(info(type).knobs[j],float(cells[j]->slider.getValue()));const bool native=hasNativePanel(type);const auto nv=native?proc.nativeDisplayValues(index):NativeValues{};paintIdentityArt(g,r,type,m.phase,m.level,type==ClipUnified?int(vals[3]):0,false,vals,tuneHover,proc.tuneFlats.load(std::memory_order_relaxed),native?&nv:nullptr,type==DelayNative?proc.nativeDelayModel(index):-1,type==DelayNative&&proc.nativeDelayBlocked(index));}else if(type==SkellDemon)paintDemonDetail(g,r,m.phase,m.level,false);else if(isAirPanel(type))paintAirDetail(g,r,art,m.phase,m.level,false);
         else if(art==Reverb||art==Chorus)paintSpaceDetail(g,r,art,m.phase,m.level,false);
         else if(art==Delay||art==Slap)paintTapeDetail(g,r,art==Delay&&nativeChoice==1,m.left,m.right,m.phase);
         else paintWorkshopDetail(g,r,art,m.phase,m.level,false);
@@ -1039,7 +1063,7 @@ void ModuleTile::paint(Graphics& g) {
     g.setGradientFill(juce::ColourGradient::vertical(Colour(active?0xff51412c:hover?0xff302b25:0xff1d1b18),r.getY(),Colour(active?0xff251c13:0xff14120f),r.getBottom()));g.fillRect(r);
     // Continuous recessed list, with a fine separator rather than a thick box around each row.
     g.setColour(Colour(0xff090807));g.drawHorizontalLine(int(r.getBottom())-1,r.getX()+3,r.getRight()-3);
-    if(active||hasKeyboardFocus(false)){g.setColour(pal::amber.withAlpha(active?1.f:.7f));g.drawRoundedRectangle(r,4,active?1.2f:.8f);}
+    if(active||hasKeyboardFocus(false)){g.setColour(pal::amber.withAlpha(active?1.f:.7f));g.fillRoundedRectangle(r.withWidth(2.f).reduced(0,3),1.f);}
     g.setColour(juce::Colours::white.withAlpha(hover?.18f:.055f));g.drawHorizontalLine(int(r.getY())+1,r.getX()+4,r.getRight()-4);
     auto sw=r.reduced(6).removeFromLeft(38);
     g.setColour(juce::Colours::black.withAlpha(.55f));g.fillRoundedRectangle(sw.expanded(1.2f).translated(0,1),4);
@@ -1065,7 +1089,7 @@ juce::Image ModuleTile::dragPreview(){
     g.setColour(pal::amber);g.drawRoundedRectangle(r,6,1.2f);auto icon=r.removeFromLeft(70).reduced(8,7);
     if(signatureEffect(type))paintSignatureMini(g,icon,type);else if(identityMeter(type)||identityArt(type))paintIdentityMini(g,icon,type);else paintOriginalMini(g,icon,type);
     auto text=r.reduced(5,8);g.setColour(pal::ink);g.setFont(font(16.f,true));g.drawFittedText(displayName(type),text.removeFromTop(22).toNearestInt(),juce::Justification::centredLeft,1);
-    g.setColour(Colour(0xffb9deb0));g.setFont(font(11.f));g.drawFittedText("Drop on an empty slot",text.toNearestInt(),juce::Justification::centredLeft,1);return image;
+    g.setColour(Colour(0xffb9deb0));g.setFont(font(11.f));g.drawFittedText("Drop center / edge to replace / insert",text.toNearestInt(),juce::Justification::centredLeft,1);return image;
 }
 void ModuleTile::mouseDrag(const juce::MouseEvent& e) {
     if(e.mods.isPopupMenu()||!e.mods.isLeftButtonDown()||e.getDistanceFromDragStart()<6)return;
@@ -1329,6 +1353,17 @@ RackUI::RackUI(SkellierProcessor& p)
         });
     };
     addAndMakeVisible(scaleBtn);addAndMakeVisible(outputOptions);
+    addChildComponent(themeBtn);themeBtn.setComponentID("rack.theme");themeBtn.setTooltip("Choose a finish for the entire rack");
+    themeBtn.onClick=[this]{
+        juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
+        const char* names[]={"Graphite","Signature","Silver","Midnight"};
+        for(int i=0;i<4;++i)menu.addItem(i+1,names[i],true,proc.rackTheme()==i);
+        juce::Component::SafePointer<RackUI> safe(this);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&themeBtn).withParentComponent(this),[safe](int result){
+            if(safe==nullptr||result<1||result>4)return;
+            safe->proc.setRackTheme(result-1);safe->refreshLiveState();safe->say("Rack theme updated / Undo restores finish");
+        });
+    };
     lcd.setText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");
     addAndMakeVisible(lcd); addAndMakeVisible(meters); addAndMakeVisible(inKnob); addAndMakeVisible(outKnob);
     meters.setTooltip("Input/output peak meter. Red indicates a peak at or above 0 dBFS.");
@@ -1489,6 +1524,8 @@ void RackUI::timerCallback() {
     const double artworkNow=juce::Time::getMillisecondCounterHiRes();
     const float artworkDt=lastArtworkTick>0.0?float((artworkNow-lastArtworkTick)*.001):0.f;
     lastArtworkTick=artworkNow;lcd.update(artworkNow);
+    const int theme=proc.rackTheme();
+    if(theme!=shownTheme){shownTheme=theme;chassisCaches={};repaint();}
     const int solo=proc.soloSlot.load();
     if(solo!=shownSolo)shownSolo=solo;
     const bool bypass=proc.apvts.getRawParameterValue("bypass")->load()>.5f;
@@ -1510,6 +1547,15 @@ void RackUI::timerCallback() {
         const bool visible=isShowing()&&slot.isShowing()&&viewport.getViewArea().intersects(slot.getBounds()),active=!bypass&&proc.slotOn(s)&&(solo<0||solo==s);
         slot.pollIdentitySignal(visible||(captureIdentitySignal&&slot.isVisible()&&viewport.getViewArea().intersects(slot.getBounds())),active,artworkNow);slot.advanceArtworkMotion(artworkDt,visible,active,light);
     }
+    if(auto* drag=juce::DragAndDropContainer::findParentDragContainerFor(this);drag&&drag->isDragAndDropActive()){
+        const auto pos=viewport.getMouseXYRelative();
+        if(pos.y>=0&&pos.y<viewport.getHeight()){
+            const int dx=rackgeo::edgeScrollDelta(pos.x,viewport.getWidth());
+            const int start=viewport.getViewPositionX();
+            const int next=std::clamp(start+dx,0,strip.geometry().maxOffset());
+            if(next!=start){clearDragFeedback();viewport.setViewPosition(next,0);}
+        }
+    }
     if((presetRefreshTicks++%8)==0)refreshPresetDisplay();
     snapA.setToggleState(proc.currentSnapshot()==0,juce::dontSendNotification);snapB.setToggleState(proc.currentSnapshot()==1,juce::dontSendNotification);
     undoBtn.setEnabled(proc.canUndo());
@@ -1521,10 +1567,10 @@ void RackUI::setEditMode(bool enabled) {
     editing=enabled;editToggle.setToggleState(enabled,juce::dontSendNotification);
     for(auto* b:{&snapA,&snapB,&snapCopy,&undoBtn,&redoBtn,&stripsToggle})b->setVisible(enabled);
     clearBtn.setVisible(true);
-    scaleBtn.setVisible(enabled);outputOptions.setVisible(enabled);
+    scaleBtn.setVisible(enabled);outputOptions.setVisible(enabled);themeBtn.setVisible(enabled);
     if(!enabled)closeStripDrawer();
-    for(auto& slot:strip.slots)if(slot)slot->setEditMode(enabled);
-    resized();repaint();
+    resized();
+    repaint(0,0,getWidth(),100);
 }
 void RackUI::revealSlot(int slot){
     if(slot<0||slot>=kNumSlots)return;
@@ -1595,10 +1641,10 @@ bool RackUI::libraryLayoutIsValid() const {
 void RackUI::resized() {
     prevPreset.setBounds(446,15,39,36);presetBox.setBounds(487,15,195,36);nextPreset.setBounds(686,15,39,36);
     inKnob.setBounds(780,4,115,59);meters.setBounds(898,13,187,39);outKnob.setBounds(1093,4,148,59);
-    lcd.setBounds(editing?24:30,67,editing?300:830,28);
-    snapA.setBounds(335,66,30,27);snapB.setBounds(368,66,30,27);snapCopy.setBounds(402,66,49,27);
-    undoBtn.setBounds(466,66,51,27);redoBtn.setBounds(520,66,51,27);clearBtn.setBounds(editing?574:881,66,61,27);
-    stripsToggle.setBounds(642,66,69,27);bypassBtn.setBounds(editing?827:1062,66,76,27);
+    lcd.setBounds(editing?24:30,67,editing?225:830,28);
+    snapA.setBounds(260,66,30,27);snapB.setBounds(293,66,30,27);snapCopy.setBounds(327,66,49,27);
+    undoBtn.setBounds(391,66,51,27);redoBtn.setBounds(445,66,51,27);clearBtn.setBounds(editing?499:881,66,61,27);
+    stripsToggle.setBounds(567,66,69,27);themeBtn.setBounds(642,66,69,27);bypassBtn.setBounds(editing?827:1062,66,76,27);
     editToggle.setBounds(editing?911:1150,66,editing?81:87,27);
     scaleBtn.setBounds(1005,66,92,27);outputOptions.setBounds(1105,66,126,27);
     stripDrawer.setBounds(8,105,1244,49);
@@ -1628,7 +1674,8 @@ void RackUI::paint(Graphics& g) {
 }
 void RackUI::paintChassis(Graphics& g) {
     g.fillAll(Colour(0xff11100f));
-    paintHardwarePlate(g,getLocalBounds().toFloat().reduced(1.f),Colour(0xff28241f),true,8.f,4.f);
+    const auto metal=Colour(shownTheme==0?0xff262a2b:shownTheme==2?0xff494b4a:shownTheme==3?0xff171e20:0xff28241f);
+    paintHardwarePlate(g,getLocalBounds().toFloat().reduced(1.f),metal,true,8.f,4.f);
     const auto header=Rectangle<float>(8,4,1244,95);
     // Keep the exposed chassis dark like the original reference; do not
     // darken the more colorful module panels or attenuate the real LEDs.

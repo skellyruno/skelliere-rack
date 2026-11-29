@@ -68,7 +68,7 @@ inline const std::vector<FPreset>& factory() {
             {FastComp,{{0,-3.0f},{1,0.0f},{2,0.7f},{3,165.0f},{4,-1.0f},{5,1.0f}}},
             {ProgramOpto,{{0,-23.0f},{1,1.55f},{2,24.0f},{3,270.0f},{4,100.0f},{5,2.0f}}},
             {DeEsserUnified,{{0,6800.0f},{1,-32.0f},{2,4.0f},{3,95.0f},{4,0.0f},{5,1.0f}}},
-            {Limiter,{{0,8.0f},{1,-2.0f},{2,120.0f}}} } },
+            {Limiter,{{0,12.0f},{1,-2.0f},{2,65.0f}}} } },
         { "Record - Forward Rap", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -78,7 +78,7 @@ inline const std::vector<FPreset>& factory() {
             {ProgramOpto,{{0,-27.0f},{1,2.5f},{2,11.0f},{3,150.0f},{4,110.0f},{5,3.5f}}},
             {DriveUnified,{{0,3.f},{1,14000.f},{2,.08f},{3,0.f}}},
             {DeEsserUnified,{{0,6800.0f},{1,-32.0f},{2,5.5f},{3,65.0f},{4,0.0f},{5,1.0f}}},
-            {Limiter,{{0,8.5f},{1,-2.0f},{2,80.0f}}} } },
+            {Limiter,{{0,12.0f},{1,-2.0f},{2,65.0f}}} } },
         { "Record - Bright Pop", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -88,7 +88,7 @@ inline const std::vector<FPreset>& factory() {
             {AirUnified,{{0,0.11f},{1,0.23f},{2,1.0f},{3,-0.5f},{4,12000.0f},{5,1.0f}}},
             {DeEsserUnified,{{0,7300.0f},{1,-33.0f},{2,6.0f},{3,100.0f},{4,0.0f},{5,1.0f}}},
             {RoomUnified,{{0,1.05f},{1,30.0f},{2,10500.0f},{3,0.095f},{4,0.45f},{5,0.0f}}},
-            {Limiter,{{0,4.5f},{1,-2.0f},{2,90.0f}}} } },
+            {Limiter,{{0,10.5f},{1,-2.0f},{2,65.0f}}} } },
         { "Record - Velvet RnB", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -98,7 +98,7 @@ inline const std::vector<FPreset>& factory() {
             {DeEsserUnified,{{0,6400.0f},{1,-32.0f},{2,4.5f},{3,110.0f},{4,0.0f},{5,1.0f}}},
             {Chorus,{{0,.48f},{1,.18f},{2,.055f}}},
             {RoomUnified,{{0,2.45f},{1,38.0f},{2,6900.0f},{3,0.27f},{4,0.16f},{5,1.0f}}},
-            {Limiter,{{0,6.5f},{1,-2.0f},{2,145.0f}}} } },
+            {Limiter,{{0,12.0f},{1,-2.0f},{2,65.0f}}} } },
         { "Record - Underground Rap", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -108,7 +108,7 @@ inline const std::vector<FPreset>& factory() {
             {FlangNative,{{0,2.0f},{1,0.48f},{2,0.27f},{3,0.43f},{4,0.84f},{5,0.34f}}},
             {EchoUnified,{{0,229.0f},{1,0.43f},{2,6800.0f},{3,0.32f},{4,0.23f},{5,4.0f}}},
             {RoomUnified,{{0,0.95f},{1,24.0f},{2,7200.0f},{3,0.04f},{4,0.5f},{5,0.0f}}},
-            {Limiter,{{0,0.6f},{1,-2.f},{2,110.f}}} } },
+            {Limiter,{{0,6.1f},{1,-2.0f},{2,65.0f}}} } },
         { "Record - Intimate Vocal", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -118,7 +118,7 @@ inline const std::vector<FPreset>& factory() {
             {DriveUnified,{{0,3.f},{1,15000.f},{2,.07f},{3,0.f}}},
             {AirUnified,{{0,0.08f},{1,0.16f},{2,1.0f},{3,-0.4f},{4,13000.0f},{5,1.0f}}},
             {DeEsserUnified,{{0,6800.0f},{1,-33.0f},{2,5.0f},{3,105.0f},{4,0.0f},{5,1.0f}}},
-            {Limiter,{{0,4.7f},{1,-2.0f},{2,125.0f}}} } },
+            {Limiter,{{0,10.2f},{1,-2.0f},{2,65.0f}}} } },
         { "Record - Wide Adlibs", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.7f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -128,7 +128,7 @@ inline const std::vector<FPreset>& factory() {
             {Doubler,{{0,18.0f},{1,5.0f},{2,0.4f},{3,0.78f},{4,0.19f}}},
             {EchoUnified,{{0,109.f},{1,.18f},{2,7800.f},{3,.065f},{4,.65f},{5,4.f}}},
             {RoomUnified,{{0,1.6f},{1,34.0f},{2,8400.0f},{3,0.13f},{4,0.45f},{5,0.0f}}},
-            {Limiter,{{0,7.0f},{1,-2.0f},{2,110.0f}}} } },
+            {Limiter,{{0,12.0f},{1,-2.0f},{2,65.0f}}} } },
         // Recording calibration: final limiter input only, measured on three private vocals.
         // Preserve lead/adlib hierarchy, existing slots, timing and wet/dry settings.
         { "Adlib - Clean Doubles", {

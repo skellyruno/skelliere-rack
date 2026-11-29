@@ -10,6 +10,12 @@ constexpr int extent(int n,int w){return 2*pad+n*w+(n-1)*gap;}
 constexpr int viewWidth(bool library){return extent(count(library),width(library));}
 constexpr int end(bool library){return left(library)+viewWidth(library);}
 constexpr int stride(bool library){return width(library)+gap;}
+constexpr int edgeScrollDelta(int x,int width,int edge=48,int speed=28){
+ if(width<=2*edge||x<-16||x>width+16)return 0;
+ if(x<edge)return -std::clamp((edge-x)*speed/edge,1,speed);
+ if(x>=width-edge)return std::clamp((x-(width-edge)+1)*speed/edge,1,speed);
+ return 0;
+}
 constexpr int clampFirst(int first,bool library){return std::clamp(first,0,slotCount-count(library));}
 constexpr int firstForSlot(int first,int slot,bool library){
  return clampFirst(slot<first?slot:slot>=first+count(library)?slot-count(library)+1:first,library);

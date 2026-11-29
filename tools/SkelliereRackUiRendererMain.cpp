@@ -101,7 +101,26 @@ int main(int argc, char** argv) {
         rackUI->onScale(.7f);
         if(!checkLevelsMenu(6)||!save("output_options.png"))return 1;
         juce::PopupMenu::dismissAllActiveMenus();processor.cancelInputLearn();rackUI->onScale(1.f);rackUI->setEditMode(false);
-        auto sync=[&]{for(auto& slot:rack->slots)slot->rebuild();rack->resized();for(int i=0;i<8;++i)rackUI->refreshLiveState();};sync();rackUI->revealSlot(1);
+        auto sync=[&]{for(auto& slot:rack->slots)slot->rebuild();rack->resized();for(int i=0;i<8;++i)rackUI->refreshLiveState();};
+        processor.clearRack();processor.addModule(skl::Eq,0);processor.addModule(skl::FlangNative,1);sync();rackUI->revealSlot(0);
+        if(skl::importedAvailable(skl::FlangNative))for(int i=0;i<4;++i){auto* button=dynamic_cast<juce::Button*>(rack->slots[1]->findChildWithID("flang.mode."+juce::String(i)));if(!button||!button->isVisible()||!button->onClick)return 1;button->onClick();if(std::abs(processor.apvts.getRawParameterValue(processor.knobId(1,0))->load()-float(i)/3.f)>1e-5f)return 1;}
+        auto& eq=*rack->slots[0];const auto graph=skl::ui::originalLayout(skl::Eq,eq.getWidth(),false).detail;
+        auto beforeEq=eq.createComponentSnapshot(graph,true,2.f);
+        processor.apvts.getParameter(processor.knobId(0,0))->setValueNotifyingHost(.6f);
+        processor.apvts.getParameter(processor.knobId(0,1))->setValueNotifyingHost(.8f);
+        processor.apvts.getParameter(processor.knobId(0,3))->setValueNotifyingHost(.25f);
+        auto afterEq=eq.createComponentSnapshot(graph,true,2.f);
+        eq.advanceArtworkMotion(.1f,true,true,.75f);auto stillEq=eq.createComponentSnapshot(graph,true,2.f);
+        int changedEq=0,unstableEq=0;for(int y=0;y<beforeEq.getHeight();++y)for(int x=0;x<beforeEq.getWidth();++x){changedEq+=beforeEq.getPixelAt(x,y)!=afterEq.getPixelAt(x,y);unstableEq+=afterEq.getPixelAt(x,y)!=stillEq.getPixelAt(x,y);}
+        if(changedEq<20||unstableEq){std::fprintf(stderr,"EQ response changed %d / idle delta %d\n",changedEq,unstableEq);return 1;}
+        std::printf("Quad EQ graph: %d changed pixels, idle stable\n",changedEq);
+        if(!save("quad_flang_controls.png"))return 1;
+        rackUI->onScale(.63f);if(!save("quad_flang_63.png"))return 1;rackUI->onScale(1.f);
+        search->setText("Demon",false);search->onTextChange();if(!save("library_demon.png"))return 1;search->clear();search->onTextChange();
+        auto timing=[&](bool library){std::vector<double> times,frames;for(int i=0;i<12;++i){auto t=Clock::now();if(library)rackUI->setLibraryVisible(i%2!=0);else rackUI->setEditMode(i%2!=0);times.push_back(ms(t));t=Clock::now();auto frame=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);if(!frame.isValid())return false;frames.push_back(ms(t));}std::sort(times.begin(),times.end());std::sort(frames.begin(),frames.end());std::printf("%s toggle p50 %.3f p95 %.3f ms; snapshot p50 %.3f p95 %.3f ms\n",library?"Library":"Edit",times[6],times[10],frames[6],frames[10]);return true;};
+        if(!timing(false)||!timing(true))return 1;rackUI->setEditMode(false);
+        rackUI->setEditMode(true);auto* theme=dynamic_cast<juce::TextButton*>(rackUI->findChildWithID("rack.theme"));if(!theme||!theme->isVisible()||!theme->onClick)return 1;theme->onClick();if(!save("theme_menu.png"))return 1;juce::PopupMenu::dismissAllActiveMenus();rackUI->setEditMode(false);
+        processor.clearRack();sync();rackUI->revealSlot(1);
         auto& target=*rack->slots[1];juce::DragAndDropTarget::SourceDetails details("mod:"+juce::String(tile->type),tile,target.getLocalBounds().getCentre());
         // Test the actual coffin lid on the real empty component, independently
         // of any physical pointer motion in a headless runner.
@@ -341,7 +360,7 @@ int main(int argc, char** argv) {
     if(changed<1000||unstable!=0||first.getPixelAt(3,3)!=before.getPixelAt(3,3)){std::fprintf(stderr,"Tape motion regression: %d changed, %d unstable\n",changed,unstable);return 1;}
     std::printf("Tape motion: %d changed pixels, pause and offscreen freeze passed\n",changed);
     // Real native frames from every animated module; exact pause equality.
-    const int animated[]={skl::Air,skl::SkellAirFX,skl::Chorus,skl::Reverb,skl::Sat,skl::SoftClip,skl::Eq,skl::Tremolo,skl::Phaser,skl::Stereo,skl::Transient,skl::Slap,skl::DeEss,skl::SkellDeEsserFX,skl::SkellDemon,skl::Tune,skl::Doubler,skl::Exciter,skl::Flanger,skl::ClipUnified,skl::RoomUnified,skl::DriveUnified};
+    const int animated[]={skl::Air,skl::SkellAirFX,skl::Chorus,skl::Reverb,skl::Sat,skl::SoftClip,skl::Tremolo,skl::Phaser,skl::Stereo,skl::Transient,skl::Slap,skl::DeEss,skl::SkellDeEsserFX,skl::SkellDemon,skl::Tune,skl::Doubler,skl::Exciter,skl::Flanger,skl::ClipUnified,skl::RoomUnified,skl::DriveUnified};
     for(int type:animated){
         processor.clearRack();processor.addModule(type,0);
         skl::ui::SlotComponent* target=nullptr;
@@ -409,6 +428,13 @@ int main(int argc, char** argv) {
         }
         auto file=output.getChildFile("contact-sheet.png");file.deleteFile();juce::FileOutputStream stream(file);juce::PNGImageFormat png;
         if(!stream.openedOk()||!png.writeImageToStream(sheet,stream))return 1;
+        // Measure a separately prepared instance's real editor and processor
+        // teardown. Host-specific VST3 wrapper removal remains a DAW test.
+        {auto probe=std::make_unique<SkellierProcessor>();probe->prepareToPlay(48000.,512);probe->applyFactory(7);
+         auto probeEditor=std::make_unique<SkellierEditor>(*probe);auto frame=probeEditor->createComponentSnapshot(probeEditor->getLocalBounds(),true,1.f);if(!frame.isValid())return 1;
+         auto t=Clock::now();probeEditor.reset();const double closeMs=ms(t);
+         t=Clock::now();probe->releaseResources();const double releaseMs=ms(t);
+         t=Clock::now();probe.reset();std::printf("Lifecycle close %.3f ms, release %.3f ms, processor destruction %.3f ms\n",closeMs,releaseMs,ms(t));}
         processor.releaseResources();return 0;
     }
     // Same exact production editor and processor, a warmed twelve-module rack.

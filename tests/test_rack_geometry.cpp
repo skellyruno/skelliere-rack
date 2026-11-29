@@ -2,6 +2,7 @@
 #include <cassert>
 #include <iostream>
 int main(){
+    assert(skl::ui::rackgeo::edgeScrollDelta(0,1000)<0&&skl::ui::rackgeo::edgeScrollDelta(999,1000)>0&&skl::ui::rackgeo::edgeScrollDelta(500,1000)==0&&skl::ui::rackgeo::edgeScrollDelta(1030,1000)==0);
  using namespace skl::ui::rackgeo;
  int checked=0;
  for(bool library:{false,true}){

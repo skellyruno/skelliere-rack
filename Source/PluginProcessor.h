@@ -53,6 +53,9 @@ public:
     float advancedBandReduction(int slot,int band) const noexcept;
     float takeExciterResidualPeak(int slot) noexcept;
     float advancedGraphTop() const noexcept {return graphTop.load(std::memory_order_relaxed); }
+    float quadGraphRate() const noexcept {return graphRate.load(std::memory_order_relaxed);}
+    void setRackTheme(int choice);
+    int rackTheme() const noexcept;
     std::array<std::atomic<int>,skl::kNumSlots> bandSolo{{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}};
     int slotType(int) const;
     // Non-persistent identity stamp for delayed UI actions. Ordinary knob
@@ -174,7 +177,7 @@ private:
     double sampleRate_=48000;
     bool prepared=false;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> inputGain, outputGain;
-    std::atomic<float> inPeak{0},outPeak{0},graphTop{16000};
+    std::atomic<float> inPeak{0},outPeak{0},graphTop{16000},graphRate{48000};
     std::array<std::atomic<float>,skl::kNumSlots> jetPeak{},exciterPeak{};
     std::array<std::atomic<int>,skl::kNumRackTypes> typeLatency{};
     std::array<std::atomic<int>,skl::kNumSlots> meterType{};

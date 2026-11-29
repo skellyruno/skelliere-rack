@@ -174,6 +174,10 @@ inline void paintTuneOrb(Graphics& g,juce::Rectangle<float> r,float phase,float 
     const auto& hands=tuneGripImages();for(int i=0;i<2;++i){if(!hands[i].isValid())continue;const float sign=i?1.f:-1.f,ww=rad*.53f,hh=ww*100.f/118.f;const auto grip=juce::Rectangle<float>(cx+sign*rad*.74f-ww*.5f,cy+rad*.52f,ww,hh);g.setOpacity(1.f);g.drawImage(hands[i],grip);}
 
 }
+inline juce::Rectangle<float> flangModeCell(juce::Rectangle<float> detail,int index){
+    const auto c=detail.reduced(10).withTrimmedTop(18).withTrimmedBottom(18);
+    return {c.getX()+2+(index%2)*c.getWidth()*.5f,c.getY()+2+(index/2)*c.getHeight()*.5f,c.getWidth()*.5f-4,c.getHeight()*.5f-4};
+}
 inline void paintIdentityArt(Graphics& g,juce::Rectangle<float> r,int type,float phase,float level,int mode,bool frame,const std::array<float,6>& values={},int hoverNote=-1,bool flats=false,const NativeValues* native=nullptr,int delayModel=-1,bool delayBlocked=false){
     auto ink=identityInk(type);if(type==Trim)ink=Colour(0xff3d4a42);if(frame){if(type!=Tune)identityFrame(g,r,ink,type);return;}auto a=r.reduced(10);juce::Graphics::ScopedSaveState save(g);g.reduceClipRegion((type==Tune?r:a).toNearestInt());
     auto chart=a.withTrimmedTop(18).withTrimmedBottom(18);const float x=chart.getX(),y=chart.getY(),w=chart.getWidth(),h=chart.getHeight();
@@ -188,7 +192,7 @@ inline void paintIdentityArt(Graphics& g,juce::Rectangle<float> r,int type,float
         // Machined dark instrument with restrained, state-driven indicators.
         g.setColour(Colour(0xff141916));g.fillRect(a.withHeight(17));identityLabel(g,a.withHeight(16),heading,ink,10);
         if(type==FlangNative){const char* names[]={"CHORUS","FLANGER","FLANGUS","DIMENSION"};const int selected=std::clamp(int(std::lround(values[0])),0,3);
-            for(int j=0;j<4;++j){auto cell=juce::Rectangle<float>(x+2+(j%2)*w*.5f,y+2+(j/2)*h*.5f,w*.5f-4,h*.5f-4);paintRecessedWindow(g,cell,3);if(selected==j){g.setColour(ink.withAlpha(.19f));g.fillRoundedRectangle(cell.reduced(2),2);}identityLabel(g,cell,names[j],selected==j?ink:ink.withAlpha(.45f),10);}}
+            for(int j=0;j<4;++j){auto cell=flangModeCell(r,j);paintRecessedWindow(g,cell,3);if(selected==j){g.setColour(ink.withAlpha(.19f));g.fillRoundedRectangle(cell.reduced(2),2);}identityLabel(g,cell,names[j],selected==j?ink:ink.withAlpha(.45f),10);}}
         else if(type==DelayNative){const char* routes[]={"NORMAL","SWAP","PING PONG"};const int route=std::clamp(int(std::lround(values[4])),0,2);
             identityLabel(g,chart.withHeight(h*.46f),juce::String(values[0]/192.f,3)+" BEATS",ink,20);
             const int taps=native?int(nativeReal(nDelayBanks,(*native)[nDelayBanks])):2;
