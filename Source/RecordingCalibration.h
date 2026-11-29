@@ -24,11 +24,7 @@ public:
                 const double a=std::isfinite(l)?std::abs(double(l)):0.;
                 const double b=std::isfinite(r)?std::abs(double(r)):0.;
                 const double p=std::max(a,b);
-                // Include the residual output trim in the conservative cap.
-                // (1+t)(1+s*t) = 1+t*(1+s*(1+t)); using the old t
-                // in the denominator bounds the smaller new t as well.
-                if(p>0.&&p*(1.+trim)*(1.+outputSlope*trim)>1.)
-                    trim=std::min(trim,std::max(0.,1./p-1.)/(1.+outputSlope*(1.+trim)));
+                capCombinedTrim(p);
             }
         }
         else {
@@ -36,7 +32,7 @@ public:
             const double b=std::isfinite(r)?std::min(16.,std::abs(double(r))):0.;
             const double p=std::max(a,b);
             // A sudden loud take must not be overdriven by previously learned boost.
-            if(p>0. && p*(1.+trim)>1.)trim=std::min(trim,std::max(0.,1./p-1.));
+            capCombinedTrim(p);
             // Respond quickly to a louder take; never derive gain from silence.
             if(p>held){held=p;if(qualified())target=desired(held);}
             peak=std::max(peak,p);energy+=(a*a+b*b)*.5;
@@ -58,6 +54,14 @@ public:
     float gain() const noexcept {return float(1.+trim);}
 private:
     static constexpr double outputSlope=.015;
+    // (1+t)(1+s*t) = 1+t*(1+s*(1+t)); using the old t
+    // in the denominator bounds the smaller new t as well. The desired
+    // target for a qualified new peak is below this cap, so smoothing
+    // cannot restore the excess gain on that sample.
+    void capCombinedTrim(double p) noexcept {
+        if(p>0.&&p*(1.+trim)*(1.+outputSlope*trim)>1.)
+            trim=std::min(trim,std::max(0.,1./p-1.)/(1.+outputSlope*(1.+trim)));
+    }
     bool qualified() const noexcept {return active>=6||(active>=3&&held<.16);}
     static double desired(double p) noexcept {return std::clamp(.630957344/std::max(p,1.e-9)-1.,0.,2.981071706);}
     int frame=2400,count=0,active=0;

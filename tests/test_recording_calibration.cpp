@@ -45,15 +45,15 @@ int main(){
             assert(cal.input(.08f,-.04f,true)==fresh.input(.08f,-.04f,true));
             assert(cal.output()==fresh.output());
         }
-        // Disable/solo transitions must not allow the decaying boost to clip
-        // a newly loud take. Linked cap must apply even while fading out.
-        for(float hot:{.26f,.5f,.95f,1.f,1.25f}){
+        // Both enabled hot onsets and disable/solo transitions must protect
+        // combined input and output trim on a newly loud take.
+        for(bool enabled:{false,true})for(float hot:{.26f,.5f,.95f,1.f,1.25f}){
             cal.reset();for(int i=0;i<int(sr*2);++i){cal.input(.08f,-.04f,true);}
             assert(cal.gain()>3.9f);
-            const float g=cal.input(.04f,-hot,false);
+            const float g=cal.input(.04f,-hot,enabled);
             assert(g>=1.f&&hot*g*cal.output()<=std::max(1.f,hot)+1.e-6f);
             for(int i=0;i<int(sr*.05);++i){
-                const float remaining=cal.input(.04f,-hot,false);
+                const float remaining=cal.input(.04f,-hot,enabled);
                 assert(hot*remaining*cal.output()<=std::max(1.f,hot)+1.e-6f);
             }
         }
