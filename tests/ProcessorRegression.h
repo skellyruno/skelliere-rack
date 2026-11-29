@@ -26,6 +26,17 @@ inline void processorRegression() {
     for(int s=0;s<skl::kNumSlots;++s)for(int i=0;i<skl::kNativeControlCount;++i)ordered(p.nativeId(s,i));
     ordered("output_guard");
     auto set=[&](const juce::String& id,float real) { auto* parameter=p.apvts.getParameter(id); require(parameter!=nullptr,"Parameter missing"); parameter->setValueNotifyingHost(parameter->convertTo0to1(real)); };
+    // Removing an effect compacts subsequent occupied slots without losing controls.
+    p.clearRack();require(p.addModule(skl::Trim,0)&&p.addModule(skl::Tune,1)&&p.addModule(skl::Eq,2)&&p.addModule(skl::Trim,4),"Compact fixture");
+    set(p.knobId(2,0),.37f);set(p.onId(2),0.f);p.artworkChoices[2].store(2);p.soloSlot.store(4);
+    p.removeSlot(1);
+    require(p.slotType(0)==skl::Trim&&p.slotType(1)==skl::Eq&&p.slotType(2)==skl::Trim&&p.slotType(3)==skl::Empty&&p.slotType(4)==skl::Empty,"Remove compaction");
+    require(std::abs(p.apvts.getRawParameterValue(p.knobId(1,0))->load()-.37f)<1e-6f&&!p.slotOn(1)&&p.artworkChoices[1].load()==2&&p.soloSlot.load()==2,"Compaction lost controls, power, finish or solo");
+    p.undo();require(p.slotType(1)==skl::Tune&&p.slotType(2)==skl::Eq&&p.slotType(4)==skl::Trim,"Compaction undo");
+    p.redo();require(p.slotType(1)==skl::Eq&&p.slotType(2)==skl::Trim,"Compaction redo");
+    p.editorScale.store(.9f);juce::MemoryBlock zoomState;p.getStateInformation(zoomState);p.editorScale.store(.7f);
+    p.setStateInformation(zoomState.getData(),int(zoomState.getSize()));require(std::abs(p.editorScale.load()-.9f)<1e-6f,"Editor zoom recall");
+    p.editorScale.store(.7f);
     // Delayed UI actions use a non-persistent identity revision, not just
     // the module type. Ordinary parameter automation must not invalidate it.
     p.clearRack();require(p.addModule(skl::Eq,0),"Slot identity fixture");

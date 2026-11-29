@@ -151,7 +151,7 @@ private:
     juce::Rectangle<int> vuRect, footRect;
     int appliedArtworkChoice = -1, nativeChoice = 0;
     juce::Rectangle<int> panelBounds;
-    juce::Image panelCache;
+    juce::Image panelCache, alternateEditCache;
     juce::TextButton artButton{"FINISH"}, advancedButton{"ENGINE"}, modulePresetButton{"PRESET"};
     PowerButton powerBtn;
     std::unique_ptr<juce::ButtonParameterAttachment> powerAtt;
@@ -242,7 +242,8 @@ public:
 class RackUI final : public juce::Component,
                      private juce::AudioProcessorValueTreeState::Listener,
                      private juce::AsyncUpdater,
-                     private juce::Timer {
+                     private juce::Timer,
+                     private juce::ScrollBar::Listener {
 public:
     static constexpr int kW = 1260, kH = 870;
     // Logical geometry: zoom never alters parameter state.
@@ -267,10 +268,10 @@ public:
     bool slotIsFullyVisible(int slot) const;
 private:
     void refreshRackNavigation();
+    void scrollBarMoved(juce::ScrollBar*,double start) override;
     void pageRack(int direction);
     void paintChassis(juce::Graphics&);
-    juce::Image chassisCache;
-    bool cachedLibraryVisible=true;
+    std::array<juce::Image,2> chassisCaches;
     void parameterChanged(const juce::String&, float) override { triggerAsyncUpdate(); }
     void handleAsyncUpdate() override;
     void timerCallback() override;
@@ -287,7 +288,8 @@ private:
     float inShown = -90.0f, outShown = -90.0f;
     juce::TextButton prevPreset{"<"}, nextPreset{">"}, snapA{"A"}, snapB{"B"}, snapCopy{"COPY"},
         undoBtn{"UNDO"}, redoBtn{"REDO"}, clearBtn{"CLEAR"}, bypassBtn{"BYPASS"};
-    juce::TextButton scaleBtn[5];
+    juce::TextButton scaleBtn{"SIZE"}, outputOptions{"OUTPUT"};
+    float currentScale=.7f;
     juce::TextButton stripsToggle{"STRIPS"}, editToggle{"EDIT"}, libraryToggle{"HIDE LIBRARY"};
     bool editing=false, libraryVisible=true;
     struct StripDrawer final : juce::Component {
@@ -321,7 +323,7 @@ private:
     LibraryPanel library;
     RackStrip strip;
     juce::Viewport viewport;
-    PathStrip pathStrip;
+    juce::ScrollBar rackScroll{false};
 };
 
 } // namespace skl::ui

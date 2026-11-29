@@ -513,8 +513,19 @@ bool SkellierProcessor::pasteSlotControls(int slot,int expectedType){
 void SkellierProcessor::removeSlot(int slot) {
     if (slot < 0 || slot >= kNumSlots || slotType(slot) == Empty) return;
     pushUndo();
-    if (soloSlot.load() == slot) soloSlot.store(-1);
-    writeEmpty(slot);
+    // Compact only on an explicit removal; loading older racks never rewrites slot IDs.
+    const int oldSolo=soloSlot.load();
+    int newSolo=oldSolo==slot?-1:oldSolo;
+    int dest=slot;
+    for(int src=slot+1;src<kNumSlots;++src){
+        if(slotType(src)==Empty)continue;
+        const auto value=readSlot(src);
+        writeSlot(dest,value);
+        if(oldSolo==src)newSolo=dest;
+        ++dest;
+    }
+    for(int s=dest;s<kNumSlots;++s)if(slotType(s)!=Empty)writeEmpty(s);
+    soloSlot.store(newSolo);
 }
 
 void SkellierProcessor::moveSlot(int from, int to, bool copy) {
@@ -766,6 +777,7 @@ void SkellierProcessor::getStateInformation(juce::MemoryBlock& dest) {
     auto state = apvts.copyState();
     for (int s = 0; s < kNumSlots; ++s)
         state.setProperty("art" + juce::String(s), artworkChoices[(size_t) s].load(), nullptr);
+    state.setProperty("editorScale", editorScale.load(std::memory_order_relaxed), nullptr);
     state.setProperty("tuneFlats", tuneFlats.load(std::memory_order_relaxed), nullptr);
     state.setProperty("tuneControlVersion",tuneControlVersion,nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary(*xml, dest);
@@ -809,6 +821,8 @@ void SkellierProcessor::setStateInformation(const void* data, int size) {
                 artworkChoices[(size_t) s] = juce::jlimit(0, 3,
                     (int) state.getProperty("art" + juce::String(s), 1));
             }
+            const float savedScale=float(state.getProperty("editorScale",.7f));
+            editorScale.store(std::isfinite(savedScale)?juce::jlimit(.7f,1.5f,savedScale):.7f,std::memory_order_relaxed);
             tuneFlats.store(bool(state.getProperty("tuneFlats",false)),std::memory_order_relaxed);
             state.setProperty("tuneControlVersion",tuneControlVersion,nullptr);
             if(!state.getChildWithProperty("id","output_guard").isValid()){

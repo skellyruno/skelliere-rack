@@ -252,9 +252,8 @@ void LcdDisplay::paint(Graphics& g) {
 void LevelMeter::paint(Graphics& g) {
     auto r = getLocalBounds().toFloat();
     auto bar = [&](Rectangle<float> a, float db, const juce::String& name) {
-        g.setColour(name=="OUT"&&guard_?Colour(0xff93d6a0):db>=0.f?Colour(0xfff36d61):pal::inkDim); g.setFont(font(10.5f,false));
+        g.setColour(db>=0.f?Colour(0xfff36d61):pal::inkDim); g.setFont(font(10.5f,false));
         auto label=a.removeFromLeft(23.0f);
-        if(name=="OUT"&&guard_){g.setColour(Colour(0xff345b39));g.fillRoundedRectangle(label.reduced(1,0),2.f);g.setColour(Colour(0xffc4edb8));}
         g.drawText(name, label, juce::Justification::centredLeft, false);
         paintRecessedWindow(g,a,4.f);a=a.reduced(2.5f,1.2f);
         const int segs = 36;
@@ -332,7 +331,7 @@ void SlotComponent::rebuild() {
     cells.clear();tuneHover=-1;
     const bool filled = type != Empty;
     artButton.setVisible(filled&&editing&&type!=FastComp);advancedButton.setVisible(hasAdvancedEngine(type)||hasNativePanel(type));if(hasNativePanel(type))advancedButton.setButtonText(type==GlitchNative?"PATTERN":"ENGINE");modulePresetButton.setVisible(filled);
-    appliedArtworkChoice = -1; panelCache={};
+    appliedArtworkChoice = -1; panelCache={};alternateEditCache={};
     powerBtn.setVisible(filled);
     for(auto* c:{&leftBtn,&rightBtn,&soloBtn})c->setVisible(filled&&editing);removeBtn.setVisible(filled);
     if (filled) {
@@ -424,7 +423,7 @@ void SlotComponent::syncArtwork() {
     const bool darkFet=type==FastComp&&proc.apvts.getRawParameterValue(SkellierProcessor::knobId(index,5))->load()>=.5f;
     const int key=choice*4+(darkDope?1:0)+(darkFet?2:0);
     if(key==appliedArtworkChoice)return;
-    appliedArtworkChoice=key;nativeChoice=type==FastComp?(darkFet?3:1):(darkDope?3:choice);panelCache={};
+    appliedArtworkChoice=key;nativeChoice=type==FastComp?(darkFet?3:1):(darkDope?3:choice);panelCache={};alternateEditCache={};
     const auto spec=originalSpec(type,nativeChoice);
     static const char* names[]={"GRAPHITE","SIGNATURE","SILVER","MIDNIGHT"};
     artButton.setButtonText("FINISH");artButton.setTooltip(juce::String("Metal finish: ")+names[choice]+" (appearance only; click to cycle)");
@@ -532,7 +531,7 @@ void SlotComponent::setMeter(float gr) {
 
 void SlotComponent::setEditMode(bool enabled) {
     if(editing==enabled)return;
-    editing=enabled;panelCache={};
+    editing=enabled;std::swap(panelCache,alternateEditCache);
     for(auto* c:{&leftBtn,&rightBtn,&soloBtn})c->setVisible(type!=Empty&&editing);artButton.setVisible(type!=Empty&&type!=FastComp&&editing);removeBtn.setVisible(type!=Empty);
     resized();repaint();
 }
@@ -1246,7 +1245,7 @@ RackUI::RackUI(SkellierProcessor& p)
     : proc(p),
       inKnob("Input", *p.apvts.getParameter("in"), fmtDb, Colour(0xffc9cbce), Colour(0xff17181a), 0.0, 0.0, true),
       outKnob("Output", *p.apvts.getParameter("out"), fmtDb, Colour(0xffc9cbce), Colour(0xff17181a), 0.0, 0.0, true),
-      library(p), strip(p), pathStrip(p) {
+      library(p), strip(p) {
     setSize(kW, kH);
     for (auto* b : {&prevPreset, &nextPreset, &snapA, &snapB, &snapCopy, &undoBtn, &redoBtn, &clearBtn, &bypassBtn}) addAndMakeVisible(*b);
     // Keep factory IDs stable while showing the empty default first.
@@ -1266,7 +1265,7 @@ RackUI::RackUI(SkellierProcessor& p)
     presetBox.addSeparator();
     presetBox.addItem("Save rack preset...",1001);
     presetBox.addItem("Load rack preset...",1002);
-    presetBox.setTextWhenNothingSelected("Custom rack");
+    presetBox.setTextWhenNothingSelected("Custom Rack");
     presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
     presetBox.beforeShow=[this]{refreshPresetDisplay();};
     presetBox.onChange = [this] {
@@ -1295,21 +1294,22 @@ RackUI::RackUI(SkellierProcessor& p)
     clearBtn.onClick = [this] { proc.clearRack(); say("Rack cleared. Undo brings it back."); };
     bypassBtn.setClickingTogglesState(true);
     bypassAtt = std::make_unique<juce::ButtonParameterAttachment>(*proc.apvts.getParameter("bypass"), bypassBtn);
-    static const char* zt[5] = {"80%", "90%", "100%", "125%", "150%"};
-    static const float zv[5] = {0.8f, 0.9f, 1.0f, 1.25f,1.5f};
-    for (int i = 0; i < 5; ++i) {
-        scaleBtn[i].setButtonText(zt[i]);
-        scaleBtn[i].setClickingTogglesState(true);
-        scaleBtn[i].setRadioGroupId(42);
-        scaleBtn[i].getProperties().set("plain", true);
-        scaleBtn[i].onClick = [this, i] { if (onScale) onScale(zv[i]); };
-        addAndMakeVisible(scaleBtn[i]);
-    }
-    scaleBtn[2].setToggleState(true, juce::dontSendNotification);
+    scaleBtn.setComponentID("rack.size");scaleBtn.setTooltip("Choose editor size");
+    scaleBtn.onClick=[this]{
+        juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
+        const int percentages[]={70,80,90,100,125,150};
+        for(int percent:percentages)menu.addItem(percent,juce::String(percent)+"%",true,std::abs(currentScale-percent*.01f)<.001f);
+        juce::Component::SafePointer<RackUI> safe(this);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&scaleBtn).withParentComponent(this),[safe](int result){
+            if(safe!=nullptr&&result>0&&safe->onScale)safe->onScale(result*.01f);
+        });
+    };
+    addAndMakeVisible(scaleBtn);addAndMakeVisible(outputOptions);
     lcd.setText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");
     addAndMakeVisible(lcd); addAndMakeVisible(meters); addAndMakeVisible(inKnob); addAndMakeVisible(outKnob);
-    meters.setTooltip("Input/output peak meter. Click for optional -1 dBFS output peak protection (not true peak). Green OUT indicates guard enabled; red IN or unguarded OUT indicates over 0 dBFS.");
-    meters.onOptions=[this]{juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());const bool enabled=proc.apvts.getRawParameterValue("output_guard")->load()>.5f;menu.addSectionHeader("OUTPUT HEADROOM");menu.addItem(1,"Sample peak guard (-1 dBFS)",true,enabled);juce::Component::SafePointer<RackUI> safe(this);menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&meters).withParentComponent(this).withMinimumWidth(230),[safe](int choice){if(safe==nullptr||choice!=1)return;auto* parameter=safe->proc.apvts.getParameter("output_guard");parameter->beginChangeGesture();parameter->setValueNotifyingHost(parameter->getValue()>.5f?0.f:1.f);parameter->endChangeGesture();safe->say(parameter->getValue()>.5f?"Output peak guard ON (-1 dBFS)":"Output peak guard OFF");});};
+    meters.setTooltip("Input/output peak meter. Red indicates a peak at or above 0 dBFS.");
+    outputOptions.setComponentID("rack.output.options");outputOptions.setTooltip("Output headroom settings");
+    outputOptions.onClick=[this]{juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());const bool enabled=proc.apvts.getRawParameterValue("output_guard")->load()>.5f;menu.addSectionHeader("OUTPUT HEADROOM");menu.addItem(1,"Sample peak guard (-1 dBFS)",true,enabled);juce::Component::SafePointer<RackUI> safe(this);menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&outputOptions).withParentComponent(this).withMinimumWidth(230),[safe](int choice){if(safe==nullptr||choice!=1)return;auto* parameter=safe->proc.apvts.getParameter("output_guard");parameter->beginChangeGesture();parameter->setValueNotifyingHost(parameter->getValue()>.5f?0.f:1.f);parameter->endChangeGesture();safe->say(parameter->getValue()>.5f?"Output peak guard ON (-1 dBFS)":"Output peak guard OFF");});};
     stripsLabel.setText("DREAM STRIPS", juce::dontSendNotification);
     stripsLabel.setFont(font(12.0f, true));
     stripsLabel.setColour(juce::Label::textColourId, pal::inkDim);
@@ -1346,12 +1346,11 @@ RackUI::RackUI(SkellierProcessor& p)
     libraryToggle.onClick=[this]{setLibraryVisible(!libraryVisible);};
     addAndMakeVisible(libraryToggle);
     viewport.setViewedComponent(&strip, false);
-    viewport.setScrollBarsShown(false, true);
+    viewport.setScrollBarsShown(false,false,false,true);
     viewport.setScrollBarThickness(8);
     addAndMakeVisible(viewport);
-    addAndMakeVisible(pathStrip);
-    pathStrip.onNavigate=[this](int slot){revealSlot(slot);};
-    pathStrip.onPage=[this](int direction){pageRack(direction);};
+    rackScroll.setComponentID("rack.horizontal.scroll");rackScroll.setAutoHide(false);
+    rackScroll.setSingleStepSize(24.0);rackScroll.addListener(this);addAndMakeVisible(rackScroll);
     for(auto& slot:strip.slots){slot->onSelected=[this](int i){handleUpdateNowIfNeeded();revealSlot(i);};slot->onNotice=[this](const juce::String& message){say(message);};}
     stripDrawer.toFront(false);
     for (int s = 0; s < kNumSlots; ++s) { proc.apvts.addParameterListener(SkellierProcessor::typeId(s), this); proc.apvts.addParameterListener(SkellierProcessor::extraId(s), this); proc.apvts.addParameterListener(SkellierProcessor::onId(s), this); }
@@ -1360,7 +1359,7 @@ RackUI::RackUI(SkellierProcessor& p)
 }
 
 RackUI::~RackUI() {
-    stopTimer();proc.apvts.removeParameterListener("bypass",this);
+    stopTimer();rackScroll.removeListener(this);proc.apvts.removeParameterListener("bypass",this);
     cancelPendingUpdate();
     for (int s = 0; s < kNumSlots; ++s) { proc.apvts.removeParameterListener(SkellierProcessor::typeId(s), this); proc.apvts.removeParameterListener(SkellierProcessor::extraId(s), this); proc.apvts.removeParameterListener(SkellierProcessor::onId(s), this); }
 }
@@ -1416,9 +1415,9 @@ void RackUI::chooseRackPresetFile(bool save){
         juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->rackPresetChooser.reset();});
     });
 }
-void RackUI::refreshPresetDisplay(){if(!presetBox.isPopupActive()){const int id=proc.matchingFactoryPreset()+1;if(presetBox.getSelectedId()!=id)presetBox.setSelectedId(id,juce::dontSendNotification);}}
+void RackUI::refreshPresetDisplay(){if(!presetBox.isPopupActive()){const int id=proc.matchingFactoryPreset()+1;if(presetBox.getSelectedId()!=id){presetBox.setSelectedId(id,juce::dontSendNotification);presetBox.resized();}}}
 void RackUI::clearDragFeedback(){for(auto& slot:strip.slots)slot->clearDragFeedback();}
-void RackUI::syncScaleButtons(float scale){const float values[]={.8f,.9f,1.f,1.25f,1.5f};for(int i=0;i<5;++i)scaleBtn[i].setToggleState(std::abs(scale-values[i])<.001f,juce::dontSendNotification);}
+void RackUI::syncScaleButtons(float scale){currentScale=scale;}
 void RackUI::handleAsyncUpdate() {
     const int anchor=strip.geometry().first(viewport.getViewPositionX());
     bool changed=false;
@@ -1429,7 +1428,6 @@ void RackUI::handleAsyncUpdate() {
     }
     if(changed){strip.resized();viewport.setViewPosition(strip.geometry().anchor(anchor),0);}
     refreshRackNavigation();
-    pathStrip.repaint();
     if(changed)refreshPresetDisplay();
 }
 
@@ -1438,7 +1436,7 @@ void RackUI::timerCallback() {
     const float artworkDt=lastArtworkTick>0.0?float((artworkNow-lastArtworkTick)*.001):0.f;
     lastArtworkTick=artworkNow;lcd.update(artworkNow);
     const int solo=proc.soloSlot.load();
-    if(solo!=shownSolo){shownSolo=solo;pathStrip.repaint();}
+    if(solo!=shownSolo)shownSolo=solo;
     const bool bypass=proc.apvts.getRawParameterValue("bypass")->load()>.5f;
     auto toDb = [](float g) { return g > 1.0e-5f ? 20.0f * std::log10(g) : -90.0f; };
     inShown = juce::jmax(toDb(proc.takeInputPeak()), inShown - 2.0f);
@@ -1468,7 +1466,7 @@ void RackUI::timerCallback() {
 void RackUI::setEditMode(bool enabled) {
     editing=enabled;editToggle.setToggleState(enabled,juce::dontSendNotification);
     for(auto* b:{&snapA,&snapB,&snapCopy,&undoBtn,&redoBtn,&clearBtn,&stripsToggle})b->setVisible(enabled);
-    for(auto& b:scaleBtn)b.setVisible(enabled);
+    scaleBtn.setVisible(enabled);outputOptions.setVisible(enabled);
     if(!enabled)closeStripDrawer();
     for(auto& slot:strip.slots)if(slot)slot->setEditMode(enabled);
     resized();repaint();
@@ -1476,7 +1474,6 @@ void RackUI::setEditMode(bool enabled) {
 void RackUI::revealSlot(int slot){
     if(slot<0||slot>=kNumSlots)return;
     strip.resized();
-    pathStrip.setFocusedSlot(slot);
     viewport.setViewPosition(strip.geometry().reveal(slot,viewport.getViewPositionX()),0);
     refreshRackNavigation();
 }
@@ -1484,9 +1481,11 @@ bool RackUI::slotIsFullyVisible(int slot) const{
     return slot>=0&&slot<kNumSlots&&viewport.getViewArea().contains(strip.slots[static_cast<size_t>(slot)]->getBounds());
 }
 void RackUI::refreshRackNavigation(){
-    const auto geo=strip.geometry();const int scroll=viewport.getViewPositionX();
-    pathStrip.setVisibleRange(geo.first(scroll),geo.last(scroll));
+    const auto geo=strip.geometry();
+    rackScroll.setRangeLimits(0.0,double(geo.total),juce::dontSendNotification);
+    rackScroll.setCurrentRange(double(viewport.getViewPositionX()),double(geo.view),juce::dontSendNotification);
 }
+void RackUI::scrollBarMoved(juce::ScrollBar* bar,double start){if(bar==&rackScroll)viewport.setViewPosition(juce::roundToInt(start),0);}
 void RackUI::pageRack(int direction){
     viewport.setViewPosition(strip.geometry().page(direction,viewport.getViewPositionX(),libraryVisible),0);
     refreshRackNavigation();
@@ -1529,7 +1528,7 @@ bool RackUI::libraryLayoutIsValid() const {
         && !nextPreset.getBounds().intersects(inKnob.getBounds())
         && !inKnob.getBounds().intersects(meters.getBounds())
         && !meters.getBounds().intersects(outKnob.getBounds())
-        && (!editing||editToggle.getRight()<=scaleBtn[0].getX())
+        && (!editing||(editToggle.getRight()<=scaleBtn.getX()&&scaleBtn.getRight()<=outputOptions.getX()))
         && bypassBtn.getX()-libraryToggle.getRight()>=6
         && bypassBtn.getX()-libraryToggle.getRight()<=12
         && editToggle.getX()-bypassBtn.getRight()>=6
@@ -1546,7 +1545,7 @@ void RackUI::resized() {
     undoBtn.setBounds(466,66,51,27);redoBtn.setBounds(520,66,51,27);clearBtn.setBounds(574,66,51,27);
     stripsToggle.setBounds(642,66,69,27);bypassBtn.setBounds(editing?827:1062,66,76,27);
     editToggle.setBounds(editing?911:1150,66,editing?81:87,27);
-    for(int k=0;k<5;++k)scaleBtn[k].setBounds(1005+k*47,66,43,27);
+    scaleBtn.setBounds(1005,66,92,27);outputOptions.setBounds(1105,66,126,27);
     stripDrawer.setBounds(8,105,1244,49);
     stripsLabel.setBounds(10,9,104,30);defaultStrip.setBounds(116,9,82,30);
     for(int k=0;k<stripButtons.size();++k)stripButtons[k]->setBounds(203+k*110,9,105,30);
@@ -1557,7 +1556,7 @@ void RackUI::resized() {
     const int rackLeft=libraryVisible?visibleRackX:hiddenRackX;
     strip.setLibraryMode(libraryVisible);
     viewport.setBounds(rackLeft,rackY,rackgeo::viewWidth(libraryVisible),rackH);
-    pathStrip.setBounds(25,784,1210,62);
+    rackScroll.setBounds(42,804,1176,24);
     refreshRackNavigation();
 }
 
@@ -1565,8 +1564,9 @@ void RackUI::paint(Graphics& g) {
     if(getWidth()<=0||getHeight()<=0)return;
     // Static shell: meter and knob repaints reuse grain, rails and footer.
     const int rw=getWidth()*3/2,rh=getHeight()*3/2;
-    if(!chassisCache.isValid()||chassisCache.getWidth()!=rw||chassisCache.getHeight()!=rh||cachedLibraryVisible!=libraryVisible){
-        chassisCache=juce::Image(juce::Image::RGB,rw,rh,true);cachedLibraryVisible=libraryVisible;
+    auto& chassisCache=chassisCaches[libraryVisible?1:0];
+    if(!chassisCache.isValid()||chassisCache.getWidth()!=rw||chassisCache.getHeight()!=rh){
+        chassisCache=juce::Image(juce::Image::RGB,rw,rh,true);
         Graphics cached(chassisCache);cached.addTransform(juce::AffineTransform::scale(1.5f));paintChassis(cached);
     }
     g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);g.setOpacity(1.f);g.drawImage(chassisCache,getLocalBounds().toFloat());
@@ -1616,7 +1616,7 @@ SkellierEditor::SkellierEditor(SkellierProcessor& p) : juce::AudioProcessorEdito
     ui = std::make_unique<skl::ui::RackUI>(p);
     addAndMakeVisible(*ui);
     ui->onScale = [this](float z) { applyScale(z); };
-    applyScale(1.0f);
+    applyScale(p.editorScale.load(std::memory_order_relaxed));
     p.addIdentityViewer();
 }
 
@@ -1628,7 +1628,7 @@ SkellierEditor::~SkellierEditor() {
 
 void SkellierEditor::dragOperationEnded(const juce::DragAndDropTarget::SourceDetails&){if(ui)ui->clearDragFeedback();}
 void SkellierEditor::applyScale(float z) {
-    if(!std::isfinite(z))return;z=juce::jlimit(.8f,1.5f,z);ui->clearDragFeedback();ui->syncScaleButtons(z);
+    if(!std::isfinite(z))return;z=juce::jlimit(.7f,1.5f,z);static_cast<SkellierProcessor&>(*getAudioProcessor()).editorScale.store(z,std::memory_order_relaxed);ui->clearDragFeedback();ui->syncScaleButtons(z);
     ui->setTransform(juce::AffineTransform::scale(z));
     ui->setBounds(0, 0, skl::ui::RackUI::kW, skl::ui::RackUI::kH);
     setSize(juce::roundToInt((float) skl::ui::RackUI::kW * z), juce::roundToInt((float) skl::ui::RackUI::kH * z));
