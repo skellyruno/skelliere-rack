@@ -147,6 +147,17 @@ inline void processorRegression() {
         p.applyFactory(i);require(p.matchingFactoryPreset()==i,"Factory preset identity");if(i>=7){require(p.apvts.getRawParameterValue("output_guard")->load()>.5f,"Recording guard enabled");require(p.slotType(0)==skl::NoiseGateUnified&&p.slotOn(0)&&p.slotType(1)==skl::Tune&&!p.slotOn(1),"Recording front stages");require(p.rackLatency()==p.latencyOfTune()&&p.latencyOfTune()>0,"Recording Tune latency contract");}int occupied=0;for(int slot=0;slot<skl::kNumSlots;++slot)if(p.slotType(slot)!=skl::Empty)++occupied;
         require(occupied>=7,"Incomplete factory rack");juce::MemoryBlock state;p.getStateInformation(state);const int first=p.slotType(0);p.clearRack();p.setStateInformation(state.getData(),int(state.getSize()));require(p.slotType(0)==first&&p.matchingFactoryPreset()==i,"Factory rack recall");
     }
+    // Existing serialized racks keep their exact old limiter input; only explicit
+    // factory selection receives the new calibration. All IDs stay unchanged.
+    {const float oldGains[]={3,4,4,3,0,0,1.5f},newGains[]={7,7.5f,7.5f,6.2f,3.5f,3,5.5f};
+     for(int j=0;j<7;++j){p.applyFactory(14+j);int slot=-1;for(int s=0;s<skl::kNumSlots;++s)if(p.slotType(s)==skl::Limiter)slot=s;
+        require(slot>=0,"Calibrated adlib limiter missing");const auto id=p.knobId(slot,0);
+        auto gain=[&]{return skl::toReal(skl::info(skl::Limiter).knobs[0],p.apvts.getRawParameterValue(id)->load());};
+        require(std::abs(gain()-newGains[j])<1e-4f,"Factory adlib gain");
+        set(id,skl::toNorm(skl::info(skl::Limiter).knobs[0],oldGains[j]));juce::MemoryBlock saved;p.getStateInformation(saved);
+        p.applyFactory(14+j);p.setStateInformation(saved.getData(),int(saved.getSize()));require(std::abs(gain()-oldGains[j])<1e-4f,"Old adlib session changed on recall");
+        p.applyFactory(14+j);require(std::abs(gain()-newGains[j])<1e-4f,"Explicit factory recalibration");
+     }}
     p.applyFactory(7);const auto received=skellcore::world::makeMusicalTuning(9,1,432.5);
     require(p.applyReceivedTuning(1,received)&&!p.slotOn(1),"Receive tuning must preserve Tune power");
     require(std::abs(p.apvts.getRawParameterValue(p.knobId(1,3))->load()-9.f/11.f)<1e-6f&&p.apvts.getRawParameterValue(p.knobId(1,4))->load()==1.f,"Received root/scale");

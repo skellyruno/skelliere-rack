@@ -21,3 +21,7 @@ done
 
 "${CXX:-g++}" -std=c++17 -O2 -DSKELLIERE_SHARED_FLANG=1 -Itests/stub -ISkellCore/include -ISource -ISource/Recovered tests/test_recording_sync.cpp Source/SharedFlang/NativeChorus/ChorusFx.cpp Source/SharedFlang/NativeFlangus/FlangusRT.cpp "$test_dir/ConsoleEG.o" "$test_dir/VocalPitch.o" "$test_dir/VoiceShiftCore.o" -o "$test_dir/recording-sync"
 "$test_dir/recording-sync"
+
+# Calibrated adlib levels, gain-only quiet response, and hot-input peak safety.
+"${CXX:-g++}" -std=c++17 -O2 -DSKELLIERE_SHARED_FLANG=1 -Itests/stub -ISkellCore/include -ISource -ISource/Recovered tests/test_recording_level.cpp Source/SharedFlang/NativeChorus/ChorusFx.cpp Source/SharedFlang/NativeFlangus/FlangusRT.cpp "$test_dir/ConsoleEG.o" "$test_dir/VocalPitch.o" "$test_dir/VoiceShiftCore.o" -o "$test_dir/recording-level"
+"$test_dir/recording-level"
