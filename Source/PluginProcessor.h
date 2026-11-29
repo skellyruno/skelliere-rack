@@ -74,6 +74,7 @@ public:
     std::atomic<int> soloSlot{-1};
     std::array<std::atomic<int>,skl::kNumSlots> artworkChoices{{1,1,1,1,1,1,1,1,1,1,1,1}};
     bool addModule(int,int slot=-1);
+    bool replaceModule(int type,int slot);
     void removeSlot(int);
     bool resetSlotControls(int slot,int expectedType);
     bool toggleSlotPower(int slot,int expectedType);
@@ -96,7 +97,7 @@ public:
     static juce::String factoryName(int);
     static juce::StringArray modulePresetNames(int type);
     bool applyModulePreset(int slot,int expectedType,int preset);
-    std::atomic<float> editorScale{.7f}; // per-instance display preference, not an automation parameter
+    std::atomic<float> editorScale{.63f}; // per-instance display preference, not an automation parameter
     std::atomic<bool> tuneFlats{false}; // display preference, never a DSP parameter
     bool canUndo() const { return !undoStack.empty(); }
     bool canRedo() const { return !redoStack.empty(); }

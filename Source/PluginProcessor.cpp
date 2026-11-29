@@ -521,6 +521,13 @@ bool SkellierProcessor::addModule(int type, int slot) {
     return true;
 }
 
+bool SkellierProcessor::replaceModule(int type,int slot){
+    if(slot<0||slot>=kNumSlots||slotType(slot)==Empty||type<=Empty||type>=kNumRackTypes||!importedAvailable(type))return false;
+    SlotValues v;v.type=type;
+    if(type==GlitchNative)v.native[nGlitchTrim]=(24.f-1.3f)/24.f;
+    for(int k=0;k<kMaxKnobs;++k)v.k[k]=k<info(type).numKnobs?defaultNorm(type,k):.5f;
+    pushUndo();writeSlot(slot,v);return true;
+}
 bool SkellierProcessor::resetSlotControls(int slot,int expectedType){
     if(slot<0||slot>=kNumSlots||expectedType<=Empty||slotType(slot)!=expectedType||!importedAvailable(expectedType))return false;
     const auto current=readSlot(slot);SlotValues defaults;defaults.type=expectedType;defaults.on=current.on;defaults.artwork=current.artwork;
@@ -883,8 +890,8 @@ void SkellierProcessor::setStateInformation(const void* data, int size) {
                 artworkChoices[(size_t) s] = juce::jlimit(0, 3,
                     (int) state.getProperty("art" + juce::String(s), 1));
             }
-            const float savedScale=float(state.getProperty("editorScale",.7f));
-            editorScale.store(std::isfinite(savedScale)?juce::jlimit(.7f,1.5f,savedScale):.7f,std::memory_order_relaxed);
+            const float savedScale=float(state.getProperty("editorScale",.63f));
+            editorScale.store(std::isfinite(savedScale)?juce::jlimit(.63f,1.5f,savedScale):.63f,std::memory_order_relaxed);
             tuneFlats.store(bool(state.getProperty("tuneFlats",false)),std::memory_order_relaxed);
             state.setProperty("tuneControlVersion",tuneControlVersion,nullptr);
             if(!state.getChildWithProperty("id","output_guard").isValid()){

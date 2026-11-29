@@ -58,10 +58,10 @@ static void paintMixHeadReadout(Graphics& g,Rectangle<float> r,float input,float
     }
 }
 
-static void paintHushMeter(Graphics& g,Rectangle<float> r,float db,bool plate){
+static void paintHushMeter(Graphics& g,Rectangle<float> r,float db,bool plate,float maxDb=24.f){
     auto track=r.reduced(12,0).withTrimmedTop(27).withTrimmedBottom(22);track.setWidth(16.f);
-    if(plate){paintHardwarePlate(g,r,Colour(0xff29343a),false,5.f,3.f);paintRecessedWindow(g,track,2);g.setFont(font(9.5f,true));g.setColour(Colour(0xffcbd5cf));g.drawText("GR dB",r.withHeight(24),juce::Justification::centred);for(int i=0;i<=4;++i){float y=track.getY()+track.getHeight()*i*.25f;g.setColour(Colour(0xff80908d));g.drawHorizontalLine(int(y),track.getRight()+3,track.getRight()+8);g.drawText(juce::String(i*6),Rectangle<float>(track.getRight()+10,y-7,22,14),juce::Justification::centredLeft);}}
-    else {const float v=juce::jlimit(0.f,1.f,std::abs(db)/24.f);auto bar=track.reduced(2).withHeight(track.reduced(2).getHeight()*v);g.setGradientFill(juce::ColourGradient::vertical(Colour(0xffe0ffad),bar.getY(),Colour(0xffa3d86b),bar.getBottom()));g.fillRoundedRectangle(bar,1);}
+    if(plate){paintHardwarePlate(g,r,Colour(0xff29343a),false,5.f,3.f);paintRecessedWindow(g,track,2);g.setFont(font(9.5f,true));g.setColour(Colour(0xffcbd5cf));g.drawText("GR dB",r.withHeight(24),juce::Justification::centred);for(int i=0;i<=4;++i){float y=track.getY()+track.getHeight()*i*.25f;g.setColour(Colour(0xff80908d));g.drawHorizontalLine(int(y),track.getRight()+3,track.getRight()+8);g.drawText(juce::String(int(i*maxDb*.25f)),Rectangle<float>(track.getRight()+10,y-7,22,14),juce::Justification::centredLeft);}}
+    else {const float v=juce::jlimit(0.f,1.f,std::abs(db)/maxDb);auto bar=track.reduced(2).withHeight(track.reduced(2).getHeight()*v);g.setGradientFill(juce::ColourGradient::vertical(Colour(0xffe0ffad),bar.getY(),Colour(0xffa3d86b),bar.getBottom()));g.fillRoundedRectangle(bar,1);}
 }
 // Two independent real meter scales: gain reduction in dB and output peak in dBFS.
 static void paintSSLReduction(Graphics& g,Rectangle<float> r,float db,float peak,bool plate){
@@ -376,7 +376,8 @@ void SlotComponent::rebuild() {
             if(signatureEffect(type)||identityMeter(type)||identityArt(type)){auto previous=cell->slider.onValueChange;cell->slider.onValueChange=[this,previous,j]{if(previous)previous();if(type==BusComp)busTarget=std::clamp(j,0,4);auto l=originalLayout(type,getWidth(),editing);repaint(l.meter.getUnion(l.detail).expanded(2));};}
             if(type==SkellNoise&&j==1)cell->slider.setTooltip("Adaptive noise threshold: maximum tracked noise level in dB. Raise for louder background noise; lower to protect quiet vocal detail. Amount sets suppression strength.");
             if(type==SkellNoise&&j==2)cell->slider.setTooltip("Recovery time of the attenuation as signal level changes.");
-            if(type==SkellNoise&&j==0){cell->slider.getProperties().set("hushFader",true);cell->slider.setSliderStyle(juce::Slider::LinearVertical);}
+            if((type==SkellNoise&&j==0)||(type==NoiseGateUnified&&j==1)){cell->slider.getProperties().set("hushFader",true);cell->slider.setSliderStyle(juce::Slider::LinearVertical);}
+            if(type==NoiseGateUnified&&j==5){cell->slider.getProperties().set("colorSwitch",true);cell->slider.getProperties().set("switchLabels",juce::String(k.names));cell->slider.setTooltip("Click to switch Manual / Auto gate");}
             if(type==SkellSSL){
                 cell->slider.getProperties().set("consoleCell",true);
                 if(k.steps==2)cell->slider.getProperties().set("sslSwitch",true);
@@ -724,7 +725,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
             pg.setColour(Colour(0xffbcb6a7));pg.setFont(font(8.f,true));pg.drawFittedText("SPECTRAL",plaque.withY(plaque.getBottom()-40.f).withHeight(16.f).toNearestInt(),juce::Justification::centred,1);pg.drawFittedText("4",plaque.withY(plaque.getBottom()-24.f).withHeight(14.f).toNearestInt(),juce::Justification::centred,1);
             paintDopePeak(pg,layout.meter.toFloat(),-60,true);
         }
-        else if(type==SkellNoise&&!layout.meter.isEmpty())paintHushMeter(pg,layout.meter.toFloat(),0,true);
+        else if((type==SkellNoise||type==NoiseGateUnified)&&!layout.meter.isEmpty())paintHushMeter(pg,layout.meter.toFloat(),0,true,type==NoiseGateUnified?60.f:24.f);
         else if(type==SkellMixHead&&!layout.meter.isEmpty()){
             paintMixHeadBadge(pg,mixHeadBadgeBounds(w).toFloat());
             paintMixHeadPeak(pg,layout.meter.toFloat(),-60.f,true);
@@ -774,7 +775,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         paintEngravedFigure(g,{27.f,34.f,18.f,24.f},ink.withAlpha(.72f),BonePose::stand,artworkMotion.phase);
     if(type==SkellSSL&&!vuRect.isEmpty()){paintSSLReduction(g,vuRect.toFloat(),needle,outputDb,false);}
     else if(type==SkellDope&&!vuRect.isEmpty()){paintDopePeak(g,vuRect.toFloat(),outputDb,false);}
-    else if(type==SkellNoise&&!vuRect.isEmpty()){paintHushMeter(g,vuRect.toFloat(),needle,false);}
+    else if((type==SkellNoise||type==NoiseGateUnified)&&!vuRect.isEmpty()){paintHushMeter(g,vuRect.toFloat(),needle,false,type==NoiseGateUnified?60.f:24.f);}
     else if(type==SkellMixHead&&!vuRect.isEmpty()){
         paintMixHeadPeak(g,vuRect.toFloat(),outputDb,false);
     }else if(signatureMeter(type)&&!vuRect.isEmpty()){
@@ -807,8 +808,11 @@ void SlotComponent::paintOverChildren(Graphics& g){
     if (dragOver) {
         const auto ink=dropAction==DropAction::add?Colour(0xffa9d9ac):pal::amber;
         g.setColour(ink);g.drawRoundedRectangle(b.reduced(2.0f),4.f,1.8f);
-        if(dropAction==DropAction::swap){auto badge=b.withSizeKeepingCentre(168.f,30.f).withY(81.f);paintHardwarePlate(g,badge,Colour(0xff45382c),true,4.f,2.f);paintRecessedWindow(g,badge.reduced(3.f),3.f);g.setColour(ink);g.drawRoundedRectangle(badge.reduced(1.f),4.f,.8f);g.setFont(font(12.f,true));g.drawText("SWAP WITH BAY "+slotLetter(index),badge,juce::Justification::centred);}
-    }else if(hasKeyboardFocus(false)){g.setColour(pal::amber.withAlpha(.8f));g.drawRoundedRectangle(b.reduced(3.f),4.f,.9f);}
+        if(dropAction==DropAction::insertBefore||dropAction==DropAction::insertAfter){
+            auto marker=b.withWidth(6.f);if(dropAction==DropAction::insertAfter)marker.setX(b.getRight()-6.f);g.fillRoundedRectangle(marker.reduced(1.f,3.f),2.f);
+        }
+        if(dropAction==DropAction::replace||dropAction==DropAction::swap){auto badge=b.withSizeKeepingCentre(168.f,30.f).withY(81.f);paintHardwarePlate(g,badge,Colour(0xff45382c),true,4.f,2.f);paintRecessedWindow(g,badge.reduced(3.f),3.f);g.setColour(ink);g.drawRoundedRectangle(badge.reduced(1.f),4.f,.8f);g.setFont(font(12.f,true));g.drawText(juce::String(dropAction==DropAction::replace?"REPLACE BAY ":"SWAP WITH BAY ")+slotLetter(index),badge,juce::Justification::centred);}
+    }
 }
 
 bool SlotComponent::selectTuneKey(juce::Point<float> point,bool commit){
@@ -905,6 +909,11 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
         menu.addItem(8,"Paste settings",proc.canPasteSlotControls(index,type));
         menu.addItem(9,"Reset effect controls");
         const auto presets=proc.modulePresetNames(type);if(!presets.isEmpty()){juce::PopupMenu group;for(int j=0;j<presets.size();++j)group.addItem(200+j,presets[j]);menu.addSubMenu("Effect presets",group);}
+        juce::PopupMenu replacements;
+        const int categories[]={CatDynamics,CatTone,CatSpace,CatUtility};
+        const char* labels[]={"Dynamics","Tone / EQ","Modulation / Space","Utility"};
+        for(int c=0;c<4;++c){juce::PopupMenu group;for(int t=1;t<kNumRackTypes;++t)if(catalogVisible(t)&&info(t).cat==categories[c])group.addItem(100+t,displayName(t));replacements.addSubMenu(labels[c],group);}
+        menu.addSubMenu("Replace effect",replacements);
         menu.addSeparator();menu.addItem(6,"Remove effect");
     }
     juce::Component::SafePointer<SlotComponent> safe(this);
@@ -917,8 +926,8 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
         if(safe==nullptr||choice==0||!safe->actionStillValid(originalType,revision))return;
         auto& p=safe->proc;const int slot=safe->index;
         if(choice>=101&&choice<100+kNumRackTypes){
-            if(originalType!=Empty||!catalogVisible(choice-100))return;
-            if(p.addModule(choice-100,slot)){if(safe->onSelected)safe->onSelected(slot);if(safe->onNotice)safe->onNotice(juce::String(displayName(choice-100))+" added to bay "+slotLetter(slot));}
+            if(!catalogVisible(choice-100))return;
+            if(originalType==Empty?p.addModule(choice-100,slot):p.replaceModule(choice-100,slot)){if(safe->onSelected)safe->onSelected(slot);if(safe->onNotice)safe->onNotice(juce::String(displayName(choice-100))+" added to bay "+slotLetter(slot));}
             else if(safe->onNotice)safe->onNotice("Unable to add effect");
         }else if(choice==1){
             p.toggleSlotPower(slot,originalType);
@@ -959,16 +968,25 @@ bool SlotComponent::acceptsDrop(const SourceDetails& d,bool copy) const {
         auto* tile=dynamic_cast<ModuleTile*>(d.sourceComponent.get());
         const int t=text.substring(4).getIntValue();
         const auto* lib=tile?tile->findParentComponentOfClass<LibraryPanel>():nullptr;
-        return tile&&tile->isVisible()&&lib&&lib->isVisible()&&juce::DragAndDropContainer::findParentDragContainerFor(tile)==juce::DragAndDropContainer::findParentDragContainerFor(const_cast<SlotComponent*>(this))&&tile->type==t&&text=="mod:"+juce::String(t)&&t>Empty&&t<kNumRackTypes&&catalogVisible(t)&&proc.slotType(index)==Empty;
+        return tile&&tile->isVisible()&&lib&&lib->isVisible()&&juce::DragAndDropContainer::findParentDragContainerFor(tile)==juce::DragAndDropContainer::findParentDragContainerFor(const_cast<SlotComponent*>(this))&&tile->type==t&&text=="mod:"+juce::String(t)&&t>Empty&&t<kNumRackTypes&&catalogVisible(t);
     }
     if(text.startsWith("slot:")){const auto* slot=dynamic_cast<SlotComponent*>(d.sourceComponent.get());return slot&& &slot->proc==&proc&&juce::DragAndDropContainer::findParentDragContainerFor(const_cast<SlotComponent*>(slot))==juce::DragAndDropContainer::findParentDragContainerFor(const_cast<SlotComponent*>(this))&&slot->index!=index&&text==slot->rackDragDescription()&&proc.slotType(slot->index)!=Empty&&(!copy||proc.slotType(index)==Empty);}
     return false;
 }
+SlotComponent::DropAction SlotComponent::libraryDropAction(juce::Point<int> point) const {
+    if(proc.slotType(index)==Empty)return DropAction::add;
+    const int edge=std::max(18,getWidth()/8);
+    const bool before=point.x<edge,after=point.x>=getWidth()-edge;
+    if(!before&&!after)return DropAction::replace;
+    const int target=index+(after?1:0);
+    for(int i=target;i<kNumSlots;++i)if(proc.slotType(i)==Empty)return before?DropAction::insertBefore:DropAction::insertAfter;
+    return DropAction::none;
+}
 void SlotComponent::itemDragEnter(const SourceDetails& d){itemDragMove(d);}
 void SlotComponent::itemDragMove(const SourceDetails& d){
-    const bool copy=juce::ModifierKeys::getCurrentModifiers().isAltDown(),next=acceptsDrop(d,copy);const auto text=d.description.toString();
+    const bool copy=juce::ModifierKeys::getCurrentModifiers().isAltDown();bool next=acceptsDrop(d,copy);const auto text=d.description.toString();
     int module=0;auto action=DropAction::none;
-    if(next){if(text.startsWith("mod:")){module=text.substring(4).getIntValue();action=DropAction::add;}
+    if(next){if(text.startsWith("mod:")){module=text.substring(4).getIntValue();action=libraryDropAction(d.localPosition);next=action!=DropAction::none;}
         else if(auto* source=dynamic_cast<SlotComponent*>(d.sourceComponent.get())){module=proc.slotType(source->index);action=copy?DropAction::copy:proc.slotType(index)==Empty?DropAction::move:DropAction::swap;}}
     if(dragOver!=next||draggedModule!=module||dropAction!=action){dragOver=next;draggedModule=module;dropAction=action;repaint();}
 }
@@ -976,7 +994,13 @@ void SlotComponent::itemDragExit(const SourceDetails&){clearDragFeedback();}
 void SlotComponent::itemDropped(const SourceDetails& d) {
     const bool copy=juce::ModifierKeys::getCurrentModifiers().isAltDown(),allowed=acceptsDrop(d,copy);itemDragExit(d);if(!allowed)return;
     const auto text=d.description.toString();
-    if(text.startsWith("mod:")){const int t=text.substring(4).getIntValue();if(proc.addModule(t,index)){if(onSelected)onSelected(index);if(onNotice)onNotice(juce::String(displayName(t))+" added to slot "+slotLetter(index));}}
+    if(text.startsWith("mod:")){
+        const int t=text.substring(4).getIntValue();const auto action=libraryDropAction(d.localPosition);
+        if(action==DropAction::none)return;
+        const int target=index+(action==DropAction::insertAfter?1:0);
+        const bool ok=action==DropAction::replace?proc.replaceModule(t,index):proc.addModule(t,target);
+        if(ok){if(onSelected)onSelected(target);if(onNotice)onNotice(juce::String(displayName(t))+(action==DropAction::replace?" replaced bay ":" added to bay ")+slotLetter(target));}
+    }
     else if(auto* source=dynamic_cast<SlotComponent*>(d.sourceComponent.get())){const int from=source->index;proc.moveSlot(from,index,copy);if(onSelected)onSelected(index);if(onNotice)onNotice(juce::String(copy?"Copied":"Moved")+" bay "+slotLetter(from)+" to "+slotLetter(index));}
 }
 
@@ -1005,7 +1029,7 @@ void RackStrip::resized() {
 ModuleTile::ModuleTile(int t, std::function<void(int)> sel, std::function<void(int)> add)
     : type(t), onSelect(std::move(sel)), onAdd(std::move(add)) {
     setViewportIgnoreDragFlag(true);setMouseCursor(juce::MouseCursor::DraggingHandCursor);setWantsKeyboardFocus(true);
-    setTitle(juce::String(displayName(type))+" - drag to an empty slot or double-click to add");
+    setTitle(juce::String(displayName(type))+" - drag to add, replace or insert");
 }
 
 void ModuleTile::paint(Graphics& g) {
@@ -1087,7 +1111,7 @@ LibraryPanel::LibraryPanel(SkellierProcessor& p) : proc(p) {
     infoLabel.setColour(juce::Label::textColourId, pal::inkDim);
     infoLabel.setJustificationType(juce::Justification::topLeft);
     infoLabel.setMinimumHorizontalScale(1.0f);
-    infoLabel.setText(juce::String(skl::activeCatalogCount())+" Skell effects. Drag to an empty slot or double-click to add.",juce::dontSendNotification);
+    infoLabel.setText(juce::String(skl::activeCatalogCount())+" Skell effects. Drag to add, replace or insert between bays.",juce::dontSendNotification);
     addAndMakeVisible(infoLabel);
     emptyResults.setComponentID("library.emptyResults");emptyResults.setText("NO MATCHING EFFECTS\nTry another search or category",juce::dontSendNotification);
     emptyResults.setFont(font(12.f));emptyResults.setColour(juce::Label::textColourId,Colour(0xffbfb3a0));emptyResults.setJustificationType(juce::Justification::centred);
@@ -1297,7 +1321,7 @@ RackUI::RackUI(SkellierProcessor& p)
     scaleBtn.setComponentID("rack.size");scaleBtn.setTooltip("Choose editor size");
     scaleBtn.onClick=[this]{
         juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
-        const int percentages[]={70,80,90,100,125,150};
+        const int percentages[]={63,70,80,90,100,125,150};
         for(int percent:percentages)menu.addItem(percent,juce::String(percent)+"%",true,std::abs(currentScale-percent*.01f)<.001f);
         juce::Component::SafePointer<RackUI> safe(this);
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&scaleBtn).withParentComponent(this),[safe](int result){
@@ -1495,7 +1519,8 @@ void RackUI::timerCallback() {
 
 void RackUI::setEditMode(bool enabled) {
     editing=enabled;editToggle.setToggleState(enabled,juce::dontSendNotification);
-    for(auto* b:{&snapA,&snapB,&snapCopy,&undoBtn,&redoBtn,&clearBtn,&stripsToggle})b->setVisible(enabled);
+    for(auto* b:{&snapA,&snapB,&snapCopy,&undoBtn,&redoBtn,&stripsToggle})b->setVisible(enabled);
+    clearBtn.setVisible(true);
     scaleBtn.setVisible(enabled);outputOptions.setVisible(enabled);
     if(!enabled)closeStripDrawer();
     for(auto& slot:strip.slots)if(slot)slot->setEditMode(enabled);
@@ -1570,9 +1595,9 @@ bool RackUI::libraryLayoutIsValid() const {
 void RackUI::resized() {
     prevPreset.setBounds(446,15,39,36);presetBox.setBounds(487,15,195,36);nextPreset.setBounds(686,15,39,36);
     inKnob.setBounds(780,4,115,59);meters.setBounds(898,13,187,39);outKnob.setBounds(1093,4,148,59);
-    lcd.setBounds(editing?24:30,67,editing?300:750,28);
+    lcd.setBounds(editing?24:30,67,editing?300:830,28);
     snapA.setBounds(335,66,30,27);snapB.setBounds(368,66,30,27);snapCopy.setBounds(402,66,49,27);
-    undoBtn.setBounds(466,66,51,27);redoBtn.setBounds(520,66,51,27);clearBtn.setBounds(574,66,51,27);
+    undoBtn.setBounds(466,66,51,27);redoBtn.setBounds(520,66,51,27);clearBtn.setBounds(editing?574:881,66,61,27);
     stripsToggle.setBounds(642,66,69,27);bypassBtn.setBounds(editing?827:1062,66,76,27);
     editToggle.setBounds(editing?911:1150,66,editing?81:87,27);
     scaleBtn.setBounds(1005,66,92,27);outputOptions.setBounds(1105,66,126,27);
@@ -1586,7 +1611,7 @@ void RackUI::resized() {
     const int rackLeft=libraryVisible?visibleRackX:hiddenRackX;
     strip.setLibraryMode(libraryVisible);
     viewport.setBounds(rackLeft,rackY,rackgeo::viewWidth(libraryVisible),rackH);
-    rackScroll.setBounds(42,804,1176,24);
+    rackScroll.setBounds(42,793,1176,18);
     refreshRackNavigation();
 }
 
@@ -1633,11 +1658,11 @@ void RackUI::paintChassis(Graphics& g) {
     g.setColour(Colour(0xff0e0c0a));g.drawRoundedRectangle(frame.reduced(4),7,1.7f);
     paintScrew(g,1245,117,4.5f,.6f);paintScrew(g,1245,765,4.5f,1.5f);
     if(!libraryVisible){paintScrew(g,14,117,4.2f,.9f);paintScrew(g,14,765,4.2f,1.3f);}
-    const auto foot=Rectangle<float>(8,780,1244,72);
+    const auto foot=Rectangle<float>(8,780,1244,44);
     g.setColour(juce::Colours::black.withAlpha(.72f));g.fillRoundedRectangle(foot.translated(0,2),10);
     paintHardwarePlate(g,foot,Colour(0xff10100e),true,12.f,4.5f);
     g.setColour(Colour(0xff100f0e).withAlpha(.22f));g.fillRoundedRectangle(foot.reduced(5.f),7.f);
-    paintScrew(g,25,816,6.f,.8f);paintScrew(g,1235,816,6.f,1.4f);
+    paintScrew(g,25,802,5.f,.8f);paintScrew(g,1235,802,5.f,1.4f);
 }
 
 // =================================================================== editor window
@@ -1658,7 +1683,7 @@ SkellierEditor::~SkellierEditor() {
 
 void SkellierEditor::dragOperationEnded(const juce::DragAndDropTarget::SourceDetails&){if(ui)ui->clearDragFeedback();}
 void SkellierEditor::applyScale(float z) {
-    if(!std::isfinite(z))return;z=juce::jlimit(.7f,1.5f,z);static_cast<SkellierProcessor&>(*getAudioProcessor()).editorScale.store(z,std::memory_order_relaxed);ui->clearDragFeedback();ui->syncScaleButtons(z);
+    if(!std::isfinite(z))return;z=juce::jlimit(.63f,1.5f,z);static_cast<SkellierProcessor&>(*getAudioProcessor()).editorScale.store(z,std::memory_order_relaxed);ui->clearDragFeedback();ui->syncScaleButtons(z);
     ui->setTransform(juce::AffineTransform::scale(z));
     ui->setBounds(0, 0, skl::ui::RackUI::kW, skl::ui::RackUI::kH);
     setSize(juce::roundToInt((float) skl::ui::RackUI::kW * z), juce::roundToInt((float) skl::ui::RackUI::kH * z));

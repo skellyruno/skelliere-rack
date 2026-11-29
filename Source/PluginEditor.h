@@ -128,7 +128,8 @@ private:
     int index, type = 0, tuneHover=-1, draggedModule=0;
     bool selectTuneKey(juce::Point<float>,bool commit);
     bool showTuneMenu(juce::Point<float>);
-    enum class DropAction { none, add, move, swap, copy };
+    enum class DropAction { none, add, move, swap, copy, replace, insertBefore, insertAfter };
+    DropAction libraryDropAction(juce::Point<int>) const;
     DropAction dropAction=DropAction::none;
     bool dragOver = false, dragging = false, shownPower=true, editing=false;
     uint32_t observedRevision=0, calloutRevision=0;
@@ -243,7 +244,7 @@ class RackUI final : public juce::Component,
                      private juce::Timer,
                      private juce::ScrollBar::Listener {
 public:
-    static constexpr int kW = 1260, kH = 870;
+    static constexpr int kW = 1260, kH = 842;
     // Logical geometry: zoom never alters parameter state.
     static constexpr int rackY=110, rackH=666, libraryX=8, libraryY=108, libraryW=228, libraryH=668;
     static constexpr int visibleRackX=rackgeo::left(true), hiddenRackX=rackgeo::left(false);
@@ -287,7 +288,7 @@ private:
     juce::TextButton prevPreset{"<"}, nextPreset{">"}, snapA{"A"}, snapB{"B"}, snapCopy{"COPY"},
         undoBtn{"UNDO"}, redoBtn{"REDO"}, clearBtn{"CLEAR"}, bypassBtn{"BYPASS"};
     juce::TextButton scaleBtn{"SIZE"}, outputOptions{"LEVELS"};
-    float currentScale=.7f;
+    float currentScale=.63f;
     juce::TextButton stripsToggle{"STRIPS"}, editToggle{"EDIT"}, libraryToggle{"HIDE LIBRARY"};
     bool editing=false, libraryVisible=true;
     struct StripDrawer final : juce::Component {

@@ -96,6 +96,16 @@ inline void processorRegression() {
     require(p.inputLearnResult().tenths==skl::RecordingLevelLearn::inactive&&!p.applyInputLearn(learned),"Recall retained stale learning session");
     require(std::abs(p.apvts.getRawParameterValue("in")->load()-learned.tenths*.1f)<1e-5f,"Fixed learned Input recall");
     set("in",0.f);p.beginInputLearn();p.clearRack();require(p.inputLearnResult().tenths==skl::RecordingLevelLearn::inactive,"Clear retained learning session");
+    // Replacement retains later slots and undo restores the original values.
+    p.clearRack();require(p.addModule(skl::Eq,0)&&p.addModule(skl::Tune,1),"Replacement fixture");
+    set(p.knobId(0,2),.73f);require(p.replaceModule(skl::NoiseGateUnified,0)&&p.slotType(0)==skl::NoiseGateUnified&&p.slotType(1)==skl::Tune,"Replace without shift");
+    p.undo();require(p.slotType(0)==skl::Eq&&std::abs(p.apvts.getRawParameterValue(p.knobId(0,2))->load()-.73f)<1e-6f,"Replacement undo");
+    require(p.addModule(skl::NoiseGateUnified,0)&&p.slotType(0)==skl::NoiseGateUnified&&p.slotType(1)==skl::Eq&&p.slotType(2)==skl::Tune,"Insertion preserves order");
+    p.undo();require(p.slotType(0)==skl::Eq&&p.slotType(1)==skl::Tune&&p.slotType(2)==skl::Empty,"Insertion undo");
+    p.applyFactory(7);require(std::abs(skl::toReal(skl::info(skl::NoiseGateUnified).knobs[1],p.apvts.getRawParameterValue(p.knobId(0,1))->load())-36.f)<1e-4f,"New recording gate range");
+    set(p.knobId(0,1),skl::toNorm(skl::info(skl::NoiseGateUnified).knobs[1],8.f));juce::MemoryBlock oldGate;p.getStateInformation(oldGate);
+    p.applyFactory(7);p.setStateInformation(oldGate.getData(),int(oldGate.getSize()));
+    require(std::abs(skl::toReal(skl::info(skl::NoiseGateUnified).knobs[1],p.apvts.getRawParameterValue(p.knobId(0,1))->load())-8.f)<1e-4f,"Legacy gate state retained");
     // Removing an effect compacts subsequent occupied slots without losing controls.
     p.clearRack();require(p.addModule(skl::Trim,0)&&p.addModule(skl::Tune,1)&&p.addModule(skl::Eq,2)&&p.addModule(skl::Trim,4),"Compact fixture");
     set(p.knobId(2,0),.37f);set(p.onId(2),0.f);p.artworkChoices[2].store(2);p.soloSlot.store(4);

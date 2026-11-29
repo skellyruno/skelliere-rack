@@ -131,6 +131,15 @@ inline OriginalLayout originalLayoutBase(int type,int width,bool editing=false) 
         l.cells[4]={10,394,cw,105};l.cells[5]={10+cw,394,lane-cw,105};
         l.meter={width-62,176,50,323};return l;
     }
+    // Hush-style hardware for the broadband gate: range fader and actual
+    // gain reduction, without changing any of the six gate parameter IDs.
+    if(type==NoiseGateUnified){
+        l.meter={18,108,68,192};l.cells[1]={89,108,width-105,192};
+        l.cells[0]={12,310,half,104};l.cells[5]={12+half,310,half,104};
+        const int col=(width-24)/3;
+        l.cells[4]={12,418,col,98};l.cells[2]={12+col,418,col,98};l.cells[3]={12+2*col,418,width-24-2*col,98};
+        return l;
+    }
     if(type==SkellNoise){l.meter={18,108,68,260};l.cells[0]={89,108,width-105,260};l.cells[1]={12,385,half,editing?126:158};l.cells[2]={12+half,385,half,editing?126:158};return l;}
     const bool window=!l.meter.isEmpty()||!l.detail.isEmpty();
     // Four-window controls leave a lower breathing area like real rack gear.
@@ -644,6 +653,12 @@ inline void paintOriginalMini(Graphics& g,juce::Rectangle<float> r,int type) {
     g.setColour(Colour(0xffd0bda1).withAlpha(.56f));g.drawRoundedRectangle(r.reduced(1.4f),4.f,.75f);
     g.setColour(juce::Colours::black.withAlpha(.36f));g.drawRoundedRectangle(r.reduced(2.8f),3.f,.7f);
     auto f=r.reduced(6);
+    if(type==SkellDemon&&demonReliefIsValid()){
+        g.setColour(Colour(0xff460d0b));g.fillRoundedRectangle(f,2.f);
+        const auto dst=f.withSizeKeepingCentre(f.getHeight()*432.f/496.f,f.getHeight());
+        g.setOpacity(1.f);g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.drawImage(demonReliefAtlas(),dst.getX(),dst.getY(),dst.getWidth(),dst.getHeight(),432,496,432,496);return;
+    }
     if(type==Reverb||type==Chorus){g.setColour(Colour(0xff151e25));g.fillRoundedRectangle(f,2.f);paintBoneFigure(g,f.reduced(1.f),Colour(0xffd4c8b0),type==Reverb?BonePose::stand:BonePose::mirror);return;}
     if(isAirPanel(type)){juce::Graphics::ScopedSaveState save(g);juce::Path clip;clip.addRoundedRectangle(f.getX(),f.getY(),f.getWidth(),f.getHeight(),2.f);g.reduceClipRegion(clip);g.setOpacity(1.f);g.drawImage(airAtmosphere(),f);g.setColour(Colour(0xfff2e9d0));g.drawLine(f.getX()+2,f.getBottom()-3,f.getRight()-2,f.getY()+3,.9f);return;}
     if(type==Bell){

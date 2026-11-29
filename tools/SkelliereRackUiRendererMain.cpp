@@ -54,12 +54,12 @@ int main(int argc, char** argv) {
     // Recreate the real editor for the same processor, as a DAW does.
     {
         SkellierEditor first(processor);
-        if(first.getWidth()!=882||first.getHeight()!=609)return 1;
+        if(first.getWidth()!=794||first.getHeight()!=530)return 1;
         visit(first,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))ui->onScale(.9f);});
     }
     {
         SkellierEditor reopened(processor);
-        if(reopened.getWidth()!=1134||reopened.getHeight()!=783)return 1;
+        if(reopened.getWidth()!=1134||reopened.getHeight()!=758)return 1;
     }
     processor.editorScale.store(.7f);
     const auto startEditor=Clock::now();
@@ -125,11 +125,12 @@ int main(int argc, char** argv) {
         if(processor.slotType(1)!=skl::Empty)return 1;
         auto preview=tile->dragPreview();auto previewFile=output.getChildFile("library_drag_preview.png");previewFile.deleteFile();if(!skellcore::ui::headless::writePng(preview,previewFile))return 1;
         target.itemDragEnter(details);target.itemDropped(details);sync();if(processor.slotType(0)!=skl::Empty||processor.slotType(1)!=tile->type||processor.slotType(2)!=skl::Empty||!save("library_drop_complete.png"))return 1;
-        if(target.isInterestedInDragSource(details))return 1;target.itemDropped(details);if(processor.slotType(2)!=skl::Empty)return 1;
+        juce::DragAndDropTarget::SourceDetails replace("mod:"+juce::String(tile->type),tile,target.getLocalBounds().getCentre());
+        if(!target.isInterestedInDragSource(replace))return 1;target.itemDropped(replace);sync();if(processor.slotType(1)!=tile->type||processor.slotType(2)!=skl::Empty)return 1;processor.undo();sync();
         processor.undo();sync();if(processor.slotType(1)!=skl::Empty)return 1;
         juce::DragAndDropTarget::SourceDetails wrong("mod:"+juce::String(skl::Exciter),tile,{});if(target.isInterestedInDragSource(wrong))return 1;
         processor.redo();sync();if(processor.slotType(1)!=tile->type)return 1;processor.undo();sync();
-        std::puts("Library drag target, cancellation, exact empty-slot drop, occupied rejection, source identity and undo/redo passed");
+        std::puts("Library drag target, cancellation, exact empty-slot drop, occupied replacement, source identity and undo/redo passed");
         for(int s=0;s<skl::kNumSlots-1;++s)if(!processor.addModule(skl::Eq,s))return 1;sync();tile->activate();if(processor.slotType(skl::kNumSlots-1)!=tile->type||!rackUI->slotIsFullyVisible(skl::kNumSlots-1))return 1;
         tile->activate();for(int s=0;s<skl::kNumSlots-1;++s)if(processor.slotType(s)!=skl::Eq)return 1;
         std::puts("Library double-click insertion, full rack rejection, no-result search, internal context menus and notice timeout passed");
@@ -198,21 +199,21 @@ int main(int argc, char** argv) {
     }
     skellcore::ui::headless::Options options;
     options.project="Skelliere Rack / "+juce::String(skl::activeCatalogCount())+" Skell effects";
-    options.scenes={{"catalog_1",1260,870,0,1},{"catalog_2",1260,870,1,1},{"catalog_3",1260,870,2,1},{"catalog_4",1260,870,3,1},{"catalog_5",1260,870,4,1},{"catalog_6",1260,870,5,1},{"catalog_7",1260,870,6,1},
-      {"catalog_80",1008,696,0,1},{"catalog_125",1575,1088,3,1},{"catalog_150",1890,1305,4,1},{"catalog_min",1260,870,6,1},{"catalog_max",1260,870,6,1},{"catalog_silver",1260,870,0,2},{"catalog_empty",1260,870,7,1},{"approved_studio",1260,870,8,1},{"approved_studio_150",1890,1305,8,1},{"approved_bypass",1260,870,9,1},{"studio_graphite",1260,870,8,0},{"studio_midnight",1260,870,8,3},{"studio_80",1008,696,8,1},{"full_rack",1260,870,10,1},{"studio_edit",1260,870,8,1},{"library_hidden",1260,870,10,1},{"library_hidden_edit",1260,870,10,1},{"library_hidden_80",1008,696,10,1},{"library_hidden_150",1890,1305,10,1},{"library_restored",1260,870,8,1},{"rack_last_slots",1260,870,10,1},{"rack_last_hidden",1260,870,10,1},{"color_modules",1260,870,11,1},{"color_modules_edit",1260,870,11,1},{"color_modules_80",1008,696,11,1},{"color_modules_150",1890,1305,11,1},{"engine_modules",1260,870,12,1},{"engine_modules_edit",1260,870,12,1},{"engine_modules_80",1008,696,12,1},{"engine_modules_150",1890,1305,12,1},{"gate_modules",1260,870,13,1},{"gate_modules_edit",1260,870,13,1},{"gate_modules_80",1008,696,13,1},{"gate_modules_150",1890,1305,13,1}};
+    options.scenes={{"catalog_1",1260,842,0,1},{"catalog_2",1260,842,1,1},{"catalog_3",1260,842,2,1},{"catalog_4",1260,842,3,1},{"catalog_5",1260,842,4,1},{"catalog_6",1260,842,5,1},{"catalog_7",1260,842,6,1},
+      {"catalog_80",1008,674,0,1},{"catalog_125",1575,1053,3,1},{"catalog_150",1890,1263,4,1},{"catalog_min",1260,842,6,1},{"catalog_max",1260,842,6,1},{"catalog_silver",1260,842,0,2},{"catalog_empty",1260,842,7,1},{"approved_studio",1260,842,8,1},{"approved_studio_150",1890,1263,8,1},{"approved_bypass",1260,842,9,1},{"studio_graphite",1260,842,8,0},{"studio_midnight",1260,842,8,3},{"studio_80",1008,674,8,1},{"full_rack",1260,842,10,1},{"studio_edit",1260,842,8,1},{"library_hidden",1260,842,10,1},{"library_hidden_edit",1260,842,10,1},{"library_hidden_80",1008,674,10,1},{"library_hidden_150",1890,1263,10,1},{"library_restored",1260,842,8,1},{"rack_last_slots",1260,842,10,1},{"rack_last_hidden",1260,842,10,1},{"color_modules",1260,842,11,1},{"color_modules_edit",1260,842,11,1},{"color_modules_80",1008,674,11,1},{"color_modules_150",1890,1263,11,1},{"engine_modules",1260,842,12,1},{"engine_modules_edit",1260,842,12,1},{"engine_modules_80",1008,674,12,1},{"engine_modules_150",1890,1263,12,1},{"gate_modules",1260,842,13,1},{"gate_modules_edit",1260,842,13,1},{"gate_modules_80",1008,674,13,1},{"gate_modules_150",1890,1263,13,1}};
     options.mustDiffer={{"catalog_min","catalog_max"},{"catalog_1","catalog_silver"},{"approved_studio","approved_bypass"},{"studio_graphite","studio_midnight"},{"approved_studio","studio_edit"},{"full_rack","library_hidden"},{"library_hidden","library_hidden_edit"},{"full_rack","rack_last_slots"},{"library_hidden","rack_last_hidden"}};
     if(!args.full){
-        options.scenes={{"approved_studio",1260,870,8,1},{"studio_edit",1260,870,8,1},{"library_hidden",1260,870,10,1},{"studio_midnight",1260,870,8,3}};
+        options.scenes={{"approved_studio",1260,842,8,1},{"studio_edit",1260,842,8,1},{"library_hidden",1260,842,10,1},{"studio_midnight",1260,842,8,3}};
         options.mustDiffer={{"approved_studio","studio_edit"},{"approved_studio","studio_midnight"}};
     }
-    if(args.engines){options.scenes={{"engine_modules",1260,870,12,1},{"engine_modules_edit",1260,870,12,1},{"engine_modules_80",1008,696,12,1},{"engine_modules_150",1890,1305,12,1}};options.mustDiffer={{"engine_modules","engine_modules_edit"}};}
-    if(args.colors){options.scenes={{"color_modules",1260,870,11,1},{"color_modules_edit",1260,870,11,1},{"color_modules_80",1008,696,11,1},{"color_modules_150",1890,1305,11,1}};options.mustDiffer={{"color_modules","color_modules_edit"}};}
-    if(args.gates){options.scenes={{"gate_modules",1260,870,13,1},{"gate_modules_edit",1260,870,13,1},{"gate_modules_80",1008,696,13,1},{"gate_modules_150",1890,1305,13,1}};options.mustDiffer={{"gate_modules","gate_modules_edit"}};}
-    if(args.consolidated){options.scenes={{"new_dynamics",1260,870,14,1},{"new_color",1260,870,15,1},{"new_space",1260,870,16,1},{"new_utility",1260,870,17,1},{"new_dynamics_150",1890,1305,14,1},{"new_utility_edit",1260,870,17,1}};options.mustDiffer={{"new_utility","new_utility_edit"}};for(int i=0;i<(skl::activeCatalogCount()+3)/4;++i)options.scenes.push_back({"identity_"+juce::String(i+1),1260,870,18+i,1});options.scenes.push_back({"identity_80",1008,696,18,1});options.scenes.push_back({"tune_edit",1260,870,18,1});options.scenes.push_back({"tune_150",1890,1305,18,1});options.scenes.push_back({"mixhead_switches_150",1890,1305,12,1});options.scenes.push_back({"tune_flats",1260,870,18,1});options.scenes.push_back({"fet_black",1260,870,17,1});options.mustDiffer.push_back({"new_utility","fet_black"});options.scenes.push_back({"tune_slow",1260,870,18,1});options.scenes.push_back({"tune_fast",1260,870,18,1});options.mustDiffer.push_back({"tune_slow","tune_fast"});}
-    if(args.full&&!args.consolidated){options.scenes.push_back({"new_dynamics",1260,870,14,1});options.scenes.push_back({"new_color",1260,870,15,1});options.scenes.push_back({"new_space",1260,870,16,1});options.scenes.push_back({"new_utility",1260,870,17,1});}
-    if(!args.engines&&!args.colors&&!args.gates&&!args.consolidated){options.scenes.push_back({"guard_on",1260,870,8,1});}
-    if(!args.engines&&!args.colors&&!args.gates&&!args.consolidated)options.scenes.push_back({"rack_70",882,609,8,1});
-    int expectedWidth=1260,expectedHeight=870,expectedCount=4;bool bindings=true,libraryOK=true,expectedLibrary=true,navOK=true,expectedLast=false;
+    if(args.engines){options.scenes={{"engine_modules",1260,842,12,1},{"engine_modules_edit",1260,842,12,1},{"engine_modules_80",1008,674,12,1},{"engine_modules_150",1890,1263,12,1}};options.mustDiffer={{"engine_modules","engine_modules_edit"}};}
+    if(args.colors){options.scenes={{"color_modules",1260,842,11,1},{"color_modules_edit",1260,842,11,1},{"color_modules_80",1008,674,11,1},{"color_modules_150",1890,1263,11,1}};options.mustDiffer={{"color_modules","color_modules_edit"}};}
+    if(args.gates){options.scenes={{"gate_modules",1260,842,13,1},{"gate_modules_edit",1260,842,13,1},{"gate_modules_80",1008,674,13,1},{"gate_modules_150",1890,1263,13,1}};options.mustDiffer={{"gate_modules","gate_modules_edit"}};}
+    if(args.consolidated){options.scenes={{"new_dynamics",1260,842,14,1},{"new_color",1260,842,15,1},{"new_space",1260,842,16,1},{"new_utility",1260,842,17,1},{"new_dynamics_150",1890,1263,14,1},{"new_utility_edit",1260,842,17,1}};options.mustDiffer={{"new_utility","new_utility_edit"}};for(int i=0;i<(skl::activeCatalogCount()+3)/4;++i)options.scenes.push_back({"identity_"+juce::String(i+1),1260,842,18+i,1});options.scenes.push_back({"identity_80",1008,674,18,1});options.scenes.push_back({"tune_edit",1260,842,18,1});options.scenes.push_back({"tune_150",1890,1263,18,1});options.scenes.push_back({"mixhead_switches_150",1890,1263,12,1});options.scenes.push_back({"tune_flats",1260,842,18,1});options.scenes.push_back({"fet_black",1260,842,17,1});options.mustDiffer.push_back({"new_utility","fet_black"});options.scenes.push_back({"tune_slow",1260,842,18,1});options.scenes.push_back({"tune_fast",1260,842,18,1});options.mustDiffer.push_back({"tune_slow","tune_fast"});}
+    if(args.full&&!args.consolidated){options.scenes.push_back({"new_dynamics",1260,842,14,1});options.scenes.push_back({"new_color",1260,842,15,1});options.scenes.push_back({"new_space",1260,842,16,1});options.scenes.push_back({"new_utility",1260,842,17,1});}
+    if(!args.engines&&!args.colors&&!args.gates&&!args.consolidated){options.scenes.push_back({"guard_on",1260,842,8,1});}
+    if(!args.engines&&!args.colors&&!args.gates&&!args.consolidated)options.scenes.push_back({"rack_70",882,589,8,1});
+    int expectedWidth=1260,expectedHeight=842,expectedCount=4;bool bindings=true,libraryOK=true,expectedLibrary=true,navOK=true,expectedLast=false;
     options.configure=[&](const skellcore::ui::headless::Scene& scene){
         expectedWidth=scene.width;expectedHeight=scene.height;expectedCount=0;bindings=true;libraryOK=true;navOK=true;processor.clearRack();
         processor.apvts.getParameter("output_guard")->setValueNotifyingHost(scene.id=="guard_on"?1.f:0.f);
@@ -321,7 +322,7 @@ int main(int argc, char** argv) {
         std::puts("Native Delay and Glitch control bindings/captures passed");
     }
 #endif
-    options.configure({"approved_studio",1260,870,8,1});
+    options.configure({"approved_studio",1260,842,8,1});
     skl::ui::SlotComponent* tape=nullptr;
     visit(editor,[&](juce::Component& c){if(auto* slot=dynamic_cast<skl::ui::SlotComponent*>(&c))if(slot->currentType()==skl::Delay)tape=slot;});
     if(!tape)return 1;
