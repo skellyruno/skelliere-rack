@@ -1314,9 +1314,25 @@ RackUI::RackUI(SkellierProcessor& p)
         menu.addSectionHeader("RECORDING LEVELS");
         menu.addItem(2,"Auto level calibration",true,proc.apvts.getRawParameterValue("recording_calibration")->load()>.5f);
         menu.addItem(1,"Sample peak guard (-1 dBFS)",true,proc.apvts.getRawParameterValue("output_guard")->load()>.5f);
+        const auto learned=proc.inputLearnResult();
+        menu.addSeparator();
+        menu.addItem(3,learned.tenths==skl::RecordingLevelLearn::inactive?"Learn vocal input":"Restart input measurement");
+        if(learned.tenths!=skl::RecordingLevelLearn::inactive){
+            if(learned.tenths>=0)menu.addItem(4,"Set Input to +"+juce::String(learned.tenths*.1f,1)+" dB (stop first)");
+            else menu.addItem(4,learned.tenths==skl::RecordingLevelLearn::invalid?"Invalid / too long - restart":"Measuring - play entire vocal",false,false);
+            menu.addItem(5,"Cancel measurement");
+        }
         juce::Component::SafePointer<RackUI> safe(this);
-        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&outputOptions).withParentComponent(this).withMinimumWidth(250),[safe](int choice){
-            if(safe==nullptr||(choice!=1&&choice!=2))return;
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&outputOptions).withParentComponent(this).withMinimumWidth(285),[safe,learned](int choice){
+            if(safe==nullptr)return;
+            if(choice==3){safe->proc.beginInputLearn();safe->say("Play isolated vocal, stop, reopen Levels");return;}
+            if(choice==5){safe->proc.cancelInputLearn();safe->say("Input measurement cancelled");return;}
+            if(choice==4){
+                if(safe->proc.applyInputLearn(learned))safe->say("Fixed Input +"+juce::String(learned.tenths*.1f,1)+" dB / Auto OFF");
+                else safe->say("Measurement changed - reopen Levels");
+                return;
+            }
+            if(choice!=1&&choice!=2)return;
             auto* parameter=safe->proc.apvts.getParameter(choice==2?"recording_calibration":"output_guard");
             parameter->beginChangeGesture();parameter->setValueNotifyingHost(parameter->getValue()>.5f?0.f:1.f);parameter->endChangeGesture();
             if(choice==2)safe->say(parameter->getValue()>.5f?"Auto level calibration ON":"Auto level calibration OFF");

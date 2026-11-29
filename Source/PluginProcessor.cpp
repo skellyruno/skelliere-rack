@@ -166,7 +166,7 @@ void SkellierProcessor::clearMeterTelemetry() noexcept {
 void SkellierProcessor::releasePreparedStorage(){
     // Host lifecycle: processing is stopped before prepare/release. UI reads
     // only processor-owned atomic telemetry, never destroyed module objects.
-    prepared=false;clearMeterTelemetry();
+    prepared=false;inputLearn.cancel();clearMeterTelemetry();
     for(auto& slot:mods)for(auto& module:slot)module.reset();
     tuneModule.reset();bypassDelay=LatencyAlignedBypass{};
     for(auto& v:nativeModel)v.store(-1,std::memory_order_relaxed);
@@ -225,6 +225,7 @@ void SkellierProcessor::prepareToPlay(double sr, int samplesPerBlock) {
     bypassDelay.prepare(tuneModule->latency()+kNumSlots*std::max(mods[0][SkellDemon]->latency(),mods[0][SkellMixHead]->latency()));
     for (int s = 0; s < kNumSlots; ++s) {lastType[s] = -1;jetPeak[static_cast<size_t>(s)].store(0,std::memory_order_relaxed);exciterPeak[size_t(s)].store(0,std::memory_order_relaxed);}
     outputGuard.prepare(sampleRate_);
+    inputLearn.prepare(sampleRate_);
     recordingCalibration.prepare(sampleRate_);calibrationOutput.resize(size_t(maxBlock));
     seenCalibrationEpoch=calibrationEpoch.load(std::memory_order_acquire);
     inputGain.reset(sampleRate_, .020); outputGain.reset(sampleRate_, .020);
@@ -274,6 +275,7 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     // timing jump relative to other tracks when a Tune module is present.
     const auto stereoPeak=[&](){return buffer.getMagnitude(0,total);};
     const float rawPeak = stereoPeak();
+    inputLearn.observe(buffer.getReadPointer(0),ch>1?buffer.getReadPointer(1):nullptr,total);
     bypassDelay.process(buffer, latency, bypass);
     const auto epoch=calibrationEpoch.load(std::memory_order_acquire);
     if(epoch!=seenCalibrationEpoch){recordingCalibration.reset();seenCalibrationEpoch=epoch;}
@@ -431,6 +433,19 @@ float SkellierProcessor::gainReduction(int s) const {
 }
 
 // ------------------------------------------------------------------ editing (message thread)
+bool SkellierProcessor::applyInputLearn(skl::RecordingLevelLearn::Result result) {
+    const int tenths=inputLearn.consume(result);
+    if(tenths<0)return false;
+    // Set auto OFF and invalidate its learned state before publishing the
+    // fixed manual gain. Same existing host parameters, no extra DSP stage.
+    auto* autoParam=apvts.getParameter("recording_calibration");
+    autoParam->beginChangeGesture();setParam("recording_calibration",0.f);autoParam->endChangeGesture();
+    calibrationEpoch.fetch_add(1,std::memory_order_release);
+    auto* inputParam=apvts.getParameter("in");
+    inputParam->beginChangeGesture();setParam("in",float(tenths)*.1f);inputParam->endChangeGesture();
+    return true;
+}
+
 void SkellierProcessor::setParam(const juce::String& id, float realValue) {
     if (auto* p = apvts.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(realValue));
 }
@@ -568,6 +583,7 @@ void SkellierProcessor::moveSlot(int from, int to, bool copy) {
 }
 
 void SkellierProcessor::clearRack() {
+    inputLearn.cancel();
     pushUndo();
     setParam("recording_calibration",0.f);
     calibrationEpoch.fetch_add(1,std::memory_order_release);
@@ -576,6 +592,7 @@ void SkellierProcessor::clearRack() {
 }
 
 void SkellierProcessor::applyFactory(int index) {
+    inputLearn.cancel();
     const auto& list = factory();
     const int chosen=juce::jlimit(0,numFactory()-1,index);
     const auto& p=list[size_t(chosen)];
@@ -666,6 +683,7 @@ juce::String SkellierProcessor::captureRack() const {
 void SkellierProcessor::restoreRack(const juce::String& text) {
     const auto xml = juce::XmlDocument::parse(text);
     if (xml == nullptr || !xml->hasTagName("RACK")) return;
+    inputLearn.cancel();
     SlotValues vals[kNumSlots];
     for (auto* e : xml->getChildWithTagNameIterator("SLOT")) {
         const int i = e->getIntAttribute("i", -1);
@@ -813,6 +831,7 @@ void SkellierProcessor::getStateInformation(juce::MemoryBlock& dest) {
 void SkellierProcessor::setStateInformation(const void* data, int size) {
     if (auto xml = getXmlFromBinary(data, size))
         if (xml->hasTagName(apvts.state.getType())) {
+            inputLearn.cancel();
             auto state = juce::ValueTree::fromXml(*xml);
             for(auto& revision:slotRevisions)revision.fetch_add(1,std::memory_order_release);
             // APVTS retains missing parameter values on replacement. Explicitly

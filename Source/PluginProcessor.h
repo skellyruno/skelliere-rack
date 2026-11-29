@@ -1,6 +1,7 @@
 #pragma once
 #include "OutputPeakGuard.h"
 #include "RecordingCalibration.h"
+#include "RecordingLevelLearn.h"
 #include "IdentitySignal.h"
 #include <JuceHeader.h>
 #include "RackModuleFactory.h"
@@ -63,6 +64,11 @@ public:
     void addIdentityViewer() noexcept {identityViewers.fetch_add(1,std::memory_order_relaxed);}
     void removeIdentityViewer() noexcept {identityViewers.fetch_sub(1,std::memory_order_relaxed);}
     bool readIdentitySignal(int slot,int type,uint32_t after,skl::ui::IdentitySignalFrame& out) const noexcept {return slot>=0&&slot<skl::kNumSlots&&identitySignals[size_t(slot)].read(out,type,slotRevision(slot),after);}
+    // Capture raw input without altering audio. Apply only on explicit UI action.
+    void beginInputLearn() noexcept {inputLearn.begin();}
+    void cancelInputLearn() noexcept {inputLearn.cancel();}
+    skl::RecordingLevelLearn::Result inputLearnResult() const noexcept {return inputLearn.result();}
+    bool applyInputLearn(skl::RecordingLevelLearn::Result);
     float takeInputPeak() { return inPeak.exchange(0); }
     float takeOutputPeak() { return outPeak.exchange(0); }
     std::atomic<int> soloSlot{-1};
@@ -155,6 +161,7 @@ private:
     skl::OutputPeakGuard outputGuard;
     std::atomic<float>* calibrationRaw=nullptr;
     skl::RecordingCalibration recordingCalibration;
+    skl::RecordingLevelLearn inputLearn;
     std::vector<float> calibrationOutput;
     std::atomic<unsigned> calibrationEpoch{0};
     unsigned seenCalibrationEpoch=0;

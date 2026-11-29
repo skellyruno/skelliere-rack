@@ -55,6 +55,21 @@ inline void processorRegression() {
     set("bypass",1);for(int i=0;i<257;++i){calAudio.setSample(0,i,.08f);calAudio.setSample(1,i,-.04f);}p.processBlock(calAudio,calMidi);
     require(calAudio.getSample(0,256)==.08f&&calAudio.getSample(1,256)==-.04f,"Calibration bypass");
     set("bypass",0);p.clearRack();require(p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"Clear calibration");
+    // Learn from raw input, not a boosted knob or processed output. Capture
+    // changes no parameters; deliberate apply uses existing Input and Auto.
+    set("in",0.f);set("out",0.f);set("output_guard",0.f);
+    p.beginInputLearn();
+    for(int b=0;b<600;++b){for(int i=0;i<257;++i){calAudio.setSample(0,i,.08f);calAudio.setSample(1,i,-.056f);}p.processBlock(calAudio,calMidi);}
+    auto learned=p.inputLearnResult();require(learned.tenths>=79&&learned.tenths<=82,"Learned input from raw source");
+    require(p.apvts.getRawParameterValue("in")->load()==0.f,"Learning changed Input");
+    require(calAudio.getSample(0,256)==.08f&&calAudio.getSample(1,256)==-.056f,"Learning changed audio");
+    require(p.applyInputLearn(learned),"Apply learned input");
+    require(std::abs(p.apvts.getRawParameterValue("in")->load()-learned.tenths*.1f)<1e-5f&&p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"Fixed learned input not applied");
+    juce::MemoryBlock fixedState;p.getStateInformation(fixedState);set("in",0.f);
+    p.beginInputLearn();p.setStateInformation(fixedState.getData(),int(fixedState.getSize()));
+    require(p.inputLearnResult().tenths==skl::RecordingLevelLearn::inactive&&!p.applyInputLearn(learned),"Recall retained stale learning session");
+    require(std::abs(p.apvts.getRawParameterValue("in")->load()-learned.tenths*.1f)<1e-5f,"Fixed learned Input recall");
+    set("in",0.f);p.beginInputLearn();p.clearRack();require(p.inputLearnResult().tenths==skl::RecordingLevelLearn::inactive,"Clear retained learning session");
     // Removing an effect compacts subsequent occupied slots without losing controls.
     p.clearRack();require(p.addModule(skl::Trim,0)&&p.addModule(skl::Tune,1)&&p.addModule(skl::Eq,2)&&p.addModule(skl::Trim,4),"Compact fixture");
     set(p.knobId(2,0),.37f);set(p.onId(2),0.f);p.artworkChoices[2].store(2);p.soloSlot.store(4);

@@ -10,7 +10,8 @@
 #include <iostream>
 using namespace skl;
 int main(int argc,char**argv){
-    if(argc!=8&&argc!=9)return 2; const bool calibrate=argc==9;
+    if(argc!=8&&argc!=9)return 2;
+    const bool calibrate=argc==9;
     int sr=atoi(argv[3]),block=atoi(argv[4]),preset=atoi(argv[5]);float input=atof(argv[6]),delta=atof(argv[7]);
     if(sr<32000||sr>192000||block<1||preset<7||preset>=int(factory().size())||!std::isfinite(input)||!std::isfinite(delta))return 2;
     std::ifstream f(argv[1],std::ios::binary|std::ios::ate);if(!f||f.tellg()<=0||size_t(f.tellg())%8)return 3;

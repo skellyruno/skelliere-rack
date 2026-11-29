@@ -92,7 +92,15 @@ int main(int argc, char** argv) {
         if(!search||!emptyResults||!outputOptions||outputOptions->isVisible())return 1;
         search->setText("zz-no-matching-effect-zz",false);search->onTextChange();if(!emptyResults->isVisible()||tile->isVisible()||!save("library_no_results.png"))return 1;
         search->clear();search->onTextChange();if(emptyResults->isVisible()||!tile->isVisible())return 1;
-        rackUI->setEditMode(true);if(!outputOptions->isVisible()||!outputOptions->onClick)return 1;outputOptions->onClick();bool outputMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getWidth()>=230&&editor.getLocalBounds().contains(editor.getLocalArea(&c,c.getLocalBounds())))outputMenu=true;});if(!outputMenu||!save("output_options.png"))return 1;juce::PopupMenu::dismissAllActiveMenus();rackUI->setEditMode(false);
+        rackUI->setEditMode(true);if(!outputOptions->isVisible()||!outputOptions->onClick)return 1;
+        auto checkLevelsMenu=[&](int children){outputOptions->onClick();bool found=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=children&&editor.getLocalBounds().contains(editor.getLocalArea(&c,c.getLocalBounds())))found=true;});return found;};
+        if(!checkLevelsMenu(4))return 1;juce::PopupMenu::dismissAllActiveMenus();
+        processor.beginInputLearn();juce::AudioBuffer<float> learning(2,512);juce::MidiBuffer learningMidi;
+        for(int b=0;b<300;++b){for(int i=0;i<512;++i){learning.setSample(0,i,.08f);learning.setSample(1,i,-.056f);}processor.processBlock(learning,learningMidi);}
+        if(processor.inputLearnResult().tenths<0)return 1;
+        rackUI->onScale(.7f);
+        if(!checkLevelsMenu(6)||!save("output_options.png"))return 1;
+        juce::PopupMenu::dismissAllActiveMenus();processor.cancelInputLearn();rackUI->onScale(1.f);rackUI->setEditMode(false);
         auto sync=[&]{for(auto& slot:rack->slots)slot->rebuild();rack->resized();for(int i=0;i<8;++i)rackUI->refreshLiveState();};sync();rackUI->revealSlot(1);
         auto& target=*rack->slots[1];juce::DragAndDropTarget::SourceDetails details("mod:"+juce::String(tile->type),tile,target.getLocalBounds().getCentre());
         // Test the actual coffin lid on the real empty component, independently
