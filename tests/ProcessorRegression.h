@@ -42,6 +42,14 @@ inline void processorRegression() {
     for(int b=0;b<900;++b){for(int i=0;i<257;++i){calAudio.setSample(0,i,.08f);calAudio.setSample(1,i,-.04f);}p.processBlock(calAudio,calMidi);}
     require(calAudio.getSample(0,256)>.24f&&std::abs(calAudio.getSample(1,256)/calAudio.getSample(0,256)+.5f)<1e-6f,"Host recording calibration not linked");
     require(p.getLatencySamples()==0,"Calibration added latency");
+    // Host-sized block larger than prepareToPlay, no effect or peak guard
+    // to hide an input/output calibration transition overrun.
+    set("recording_calibration",0.f);
+    for(int i=0;i<257;++i){calAudio.setSample(0,i,.98f);calAudio.setSample(1,i,-.49f);}
+    p.processBlock(calAudio,calMidi);
+    for(int i=0;i<257;++i){const float l=calAudio.getSample(0,i),r=calAudio.getSample(1,i);
+        require(l>=.979999f&&l<=1.000001f&&std::abs(r/l+.5f)<1e-6f,"Calibration disable headroom or stereo link");}
+
     set("bypass",1);for(int i=0;i<257;++i){calAudio.setSample(0,i,.08f);calAudio.setSample(1,i,-.04f);}p.processBlock(calAudio,calMidi);
     require(calAudio.getSample(0,256)==.08f&&calAudio.getSample(1,256)==-.04f,"Calibration bypass");
     set("bypass",0);p.clearRack();require(p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"Clear calibration");

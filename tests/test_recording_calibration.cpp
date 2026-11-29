@@ -45,6 +45,18 @@ int main(){
             assert(cal.input(.08f,-.04f,true)==fresh.input(.08f,-.04f,true));
             assert(cal.output()==fresh.output());
         }
+        // Disable/solo transitions must not allow the decaying boost to clip
+        // a newly loud take. Linked cap must apply even while fading out.
+        for(float hot:{.26f,.5f,.95f,1.f,1.25f}){
+            cal.reset();for(int i=0;i<int(sr*2);++i){cal.input(.08f,-.04f,true);}
+            assert(cal.gain()>3.9f);
+            const float g=cal.input(.04f,-hot,false);
+            assert(g>=1.f&&hot*g*cal.output()<=std::max(1.f,hot)+1.e-6f);
+            for(int i=0;i<int(sr*.05);++i){
+                const float remaining=cal.input(.04f,-hot,false);
+                assert(hot*remaining*cal.output()<=std::max(1.f,hot)+1.e-6f);
+            }
+        }
         // Same fixed-time detector at awkward host boundaries.
         auto render=[&](int block){RecordingCalibration c;c.prepare(sr);std::vector<float> v;const int n=int(sr*2);for(int a=0;a<n;a+=block)for(int i=a;i<std::min(n,a+block);++i){float x=.07f*std::sin(float(i*6.2831853*180/sr));v.push_back(c.input(x,x*.7f,true));v.push_back(c.output());}return v;};
         assert(render(1)==render(257)&&render(257)==render(1024));

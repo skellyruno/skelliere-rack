@@ -15,7 +15,22 @@ public:
     }
     void reset() noexcept {count=active=0;energy=peak=held=0.;target=0.;trim=0.;}
     float input(float l,float r,bool enabled) noexcept {
-        if(!enabled){if(trim==0.&&count==0&&active==0&&held==0.)return 1.f;count=active=0;energy=peak=held=0.;target=0.;}
+        if(!enabled){
+            if(trim==0.&&count==0&&active==0&&held==0.)return 1.f;
+            count=active=0;energy=peak=held=0.;target=0.;
+            // Disabling (including solo) fades the learned trim, but a new
+            // loud take must not be clipped by that remaining boost.
+            if(trim>0.){
+                const double a=std::isfinite(l)?std::abs(double(l)):0.;
+                const double b=std::isfinite(r)?std::abs(double(r)):0.;
+                const double p=std::max(a,b);
+                // Include the residual output trim in the conservative cap.
+                // (1+t)(1+s*t) = 1+t*(1+s*(1+t)); using the old t
+                // in the denominator bounds the smaller new t as well.
+                if(p>0.&&p*(1.+trim)*(1.+outputSlope*trim)>1.)
+                    trim=std::min(trim,std::max(0.,1./p-1.)/(1.+outputSlope*(1.+trim)));
+            }
+        }
         else {
             const double a=std::isfinite(l)?std::min(16.,std::abs(double(l))):0.;
             const double b=std::isfinite(r)?std::min(16.,std::abs(double(r))):0.;
@@ -39,9 +54,10 @@ public:
     }
     // Small final trim proportional to learned input correction. Applied before
     // the existing output guard, not inside the preset's compressor/limiter.
-    float output() const noexcept {return float(1.+std::min(.122018454,trim*.015));}
+    float output() const noexcept {return float(1.+std::min(.122018454,trim*outputSlope));}
     float gain() const noexcept {return float(1.+trim);}
 private:
+    static constexpr double outputSlope=.015;
     bool qualified() const noexcept {return active>=6||(active>=3&&held<.16);}
     static double desired(double p) noexcept {return std::clamp(.630957344/std::max(p,1.e-9)-1.,0.,2.981071706);}
     int frame=2400,count=0,active=0;
