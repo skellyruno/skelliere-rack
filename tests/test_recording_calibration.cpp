@@ -1,0 +1,26 @@
+#include "../Source/RecordingCalibration.h"
+#include <cassert>
+#include <chrono>
+#include <cstdio>
+#include <limits>
+#include <vector>
+using skl::RecordingCalibration;
+int main(){
+    for(double sr:{32000.,44100.,48000.,88200.,96000.,192000.}){
+        RecordingCalibration cal;cal.prepare(sr);
+        for(int i=0;i<int(sr*2);++i)assert(cal.input(0,0,true)==1.f);
+        for(int i=0;i<int(sr);++i)assert(cal.input(.0001f,-.0001f,true)==1.f);
+        for(int i=0;i<int(sr*6);++i){const auto g=cal.input(.08f,-.04f,true);assert(g>=1.f&&g<=3.981072f);assert(cal.output()>=1.f&&cal.output()<=1.122019f);}
+        assert(cal.gain()>3.9f);
+        const float held=cal.gain();for(int i=0;i<int(sr);++i)cal.input(0,0,true);assert(cal.gain()>=held&&cal.gain()<=3.981072f);
+        const auto loud=cal.input(.95f,-.475f,true);assert(loud*.95f<=1.000001f&&loud>=1.f);
+        for(int i=0;i<int(sr);++i)cal.input(.95f,-.475f,true);assert(cal.gain()==1.f);
+        cal.reset();for(int i=0;i<int(sr*6);++i)cal.input(.08f,-.04f,true);assert(cal.gain()>3.9f);
+        for(int i=0;i<int(sr);++i)cal.input(.08f,-.04f,false);assert(cal.gain()==1.f&&cal.output()==1.f);
+        assert(cal.input(std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity(),false)==1.f);
+        // Same fixed-time detector at awkward host boundaries.
+        auto render=[&](int block){RecordingCalibration c;c.prepare(sr);std::vector<float> v;const int n=int(sr*2);for(int a=0;a<n;a+=block)for(int i=a;i<std::min(n,a+block);++i){float x=.07f*std::sin(float(i*6.2831853*180/sr));v.push_back(c.input(x,x*.7f,true));v.push_back(c.output());}return v;};
+        assert(render(1)==render(257)&&render(257)==render(1024));
+    }
+    RecordingCalibration cal;cal.prepare(48000);volatile float sink=0;auto begin=std::chrono::steady_clock::now();for(int i=0;i<4800000;++i){float x=(i%256-128)*.0005f;sink+=cal.input(x,-x*.8f,true)*cal.output();}auto secs=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::printf("Recording calibration: six rates, silence, bounds, hot onset, disable, block invariance passed; %.3f ns/sample (detector only)\n",secs/4800000*1e9);(void)sink;
+}

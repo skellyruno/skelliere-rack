@@ -89,6 +89,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout SkellierProcessor::createLay
         layout.add(std::make_unique<AudioParameterFloat>(ParameterID{nativeId(slot,i),1},name,NormalisableRange<float>(0.f,1.f,spec.steps>1?1.f/float(spec.steps-1):0.f),nativeDefault(i)));
     }
     layout.add(std::make_unique<AudioParameterBool>(ParameterID{"output_guard",1}, "Output Peak Guard", false));
+    // Append after every existing parameter, including the output guard.
+    layout.add(std::make_unique<AudioParameterBool>(ParameterID{"recording_calibration",1}, "Recording Calibration", false));
     return layout;
 }
 
@@ -113,6 +115,7 @@ SkellierProcessor::SkellierProcessor()
     outRaw = apvts.getRawParameterValue("out");
     bypassRaw = apvts.getRawParameterValue("bypass");
     guardRaw = apvts.getRawParameterValue("output_guard");
+    calibrationRaw = apvts.getRawParameterValue("recording_calibration");
     // New sessions start with empty APVTS slots. Saved states still override defaults.
     undoStack.clear(); redoStack.clear();
 }
@@ -222,6 +225,8 @@ void SkellierProcessor::prepareToPlay(double sr, int samplesPerBlock) {
     bypassDelay.prepare(tuneModule->latency()+kNumSlots*std::max(mods[0][SkellDemon]->latency(),mods[0][SkellMixHead]->latency()));
     for (int s = 0; s < kNumSlots; ++s) {lastType[s] = -1;jetPeak[static_cast<size_t>(s)].store(0,std::memory_order_relaxed);exciterPeak[size_t(s)].store(0,std::memory_order_relaxed);}
     outputGuard.prepare(sampleRate_);
+    recordingCalibration.prepare(sampleRate_);calibrationOutput.resize(size_t(maxBlock));
+    seenCalibrationEpoch=calibrationEpoch.load(std::memory_order_acquire);
     inputGain.reset(sampleRate_, .020); outputGain.reset(sampleRate_, .020);
     inputGain.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(inRaw->load()));
     outputGain.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(outRaw->load()));
@@ -270,8 +275,10 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     const auto stereoPeak=[&](){return buffer.getMagnitude(0,total);};
     const float rawPeak = stereoPeak();
     bypassDelay.process(buffer, latency, bypass);
+    const auto epoch=calibrationEpoch.load(std::memory_order_acquire);
+    if(epoch!=seenCalibrationEpoch){recordingCalibration.reset();seenCalibrationEpoch=epoch;}
     if (bypass) {
-        outputGuard.reset();
+        recordingCalibration.reset();outputGuard.reset();
         clearMeterTelemetry();
         inPeak.store(juce::jmax(inPeak.load(), rawPeak));
         outPeak.store(juce::jmax(outPeak.load(), stereoPeak()));
@@ -279,11 +286,7 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     }
 
     inputGain.setTargetValue(inG); outputGain.setTargetValue(outG);
-    for(int i=0;i<total;++i) {
-        const float gain=inputGain.getNextValue();
-        for(int c=0;c<ch;++c) buffer.getWritePointer(c)[i]*=gain;
-    }
-    inPeak.store(juce::jmax(inPeak.load(), stereoPeak()));
+    float calibratedInputPeak=0.f;
 
     double bpm=120.,ppq=0.;int sigNum=4,sigDen=4;bool validPpq=false;
     if(auto* ph=getPlayHead())if(auto pos=ph->getPosition()){
@@ -293,12 +296,24 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     }
     bpm=std::clamp(std::isfinite(bpm)?bpm:120.,30.,300.);
     const int solo = soloSlot.load();
+    const bool calibrate=calibrationRaw->load(std::memory_order_relaxed)>.5f&&solo<0;
     float measuredJet[kNumSlots]{},measuredExciter[kNumSlots]{};
     const bool identityOpen=identityViewers.load(std::memory_order_relaxed)>0;
 
     for (int start = 0; start < total; start += maxBlock) {
         const int len = juce::jmin(maxBlock, total - start);
         juce::AudioBuffer<float> chunk(buffer.getArrayOfWritePointers(), ch, start, len);
+        // Match the per-sample portable reference, even if the host gives us
+        // more samples than prepareToPlay promised. Scratch was preallocated.
+        auto* calL=chunk.getWritePointer(0);auto* calR=ch>1?chunk.getWritePointer(1):nullptr;
+        for(int i=0;i<len;++i){
+            const float manual=inputGain.getNextValue();
+            for(int c=0;c<ch;++c)chunk.getWritePointer(c)[i]*=manual;
+            const float gain=recordingCalibration.input(calL[i],calR?calR[i]:calL[i],calibrate);
+            if(gain!=1.f)for(int c=0;c<ch;++c)chunk.getWritePointer(c)[i]*=gain;
+            calibrationOutput[size_t(i)]=recordingCalibration.output();
+        }
+        calibratedInputPeak=std::max(calibratedInputPeak,chunk.getMagnitude(0,len));
         for (int s = 0; s < kNumSlots; ++s) {
             const int type = types[s];
             if (type != lastType[s]) {
@@ -361,7 +376,10 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
             // allocations or locking; the existing buffer is read once.
             if(hasOutputPeak(type)&&active)measuredJet[s]=juce::jmax(measuredJet[s],chunk.getMagnitude(0,len));
         }
+        for(int i=0;i<len;++i)if(calibrationOutput[size_t(i)]!=1.f)
+            for(int c=0;c<ch;++c)chunk.getWritePointer(c)[i]*=calibrationOutput[size_t(i)];
     }
+    inPeak.store(juce::jmax(inPeak.load(),calibratedInputPeak));
 
     for(int s=0;s<kNumSlots;++s) {
         const int t=types[s];const bool live=onRaw[s]->load()>.5f&&(solo<0||solo==s);
@@ -551,6 +569,8 @@ void SkellierProcessor::moveSlot(int from, int to, bool copy) {
 
 void SkellierProcessor::clearRack() {
     pushUndo();
+    setParam("recording_calibration",0.f);
+    calibrationEpoch.fetch_add(1,std::memory_order_release);
     soloSlot.store(-1);
     for (int s = 0; s < kNumSlots; ++s) writeEmpty(s);
 }
@@ -563,6 +583,9 @@ void SkellierProcessor::applyFactory(int index) {
     // Recording recipes opt in to existing stereo-linked sample peak protection.
     // Legacy presets and previously saved projects retain their guard setting.
     if(chosen>=7)setParam("output_guard",1.f);
+    // Only an explicit new main-preset load opts into the calibrated sound.
+    setParam("recording_calibration",chosen>=7&&chosen<14?1.f:0.f);
+    calibrationEpoch.fetch_add(1,std::memory_order_release);
     soloSlot.store(-1);
     for (int s = 0; s < kNumSlots; ++s) {
         if (s >= (int) p.slots.size()) { writeEmpty(s); continue; }
@@ -625,6 +648,7 @@ juce::String SkellierProcessor::captureRack() const {
     juce::XmlElement root("RACK");
     root.setAttribute("tuneControlVersion",tuneControlVersion);
     root.setAttribute("outputGuard",guardRaw->load(std::memory_order_relaxed)>.5f?1:0);
+    root.setAttribute("recordingCalibration",calibrationRaw->load(std::memory_order_relaxed)>.5f?1:0);
     for (int s = 0; s < kNumSlots; ++s) {
         const auto v = readSlot(s);
         auto* e = root.createNewChildElement("SLOT");
@@ -664,6 +688,9 @@ void SkellierProcessor::restoreRack(const juce::String& text) {
     for (int s = 0; s < kNumSlots; ++s) writeSlot(s, vals[s]);
     // Absent on historical rack files: leave the host guard untouched.
     if(xml->hasAttribute("outputGuard"))setParam("output_guard",xml->getIntAttribute("outputGuard")!=0?1.f:0.f);
+    // Old rack files must not inherit the receiving rack's automatic gain.
+    setParam("recording_calibration",xml->getIntAttribute("recordingCalibration",0)==1?1.f:0.f);
+    calibrationEpoch.fetch_add(1,std::memory_order_release);
 }
 
 void SkellierProcessor::undo() {
@@ -740,6 +767,7 @@ bool SkellierProcessor::loadRackPreset(const juce::File& file){
     auto xml=readPresetXml(file);if(!xml||!xml->hasTagName("RACK"))return false;
     const int importedSlots=xml->getNumChildElements();if(importedSlots!=8&&importedSlots!=kNumSlots)return false;
     if(xml->hasAttribute("outputGuard")&&xml->getStringAttribute("outputGuard")!="0"&&xml->getStringAttribute("outputGuard")!="1")return false;
+    if(xml->hasAttribute("recordingCalibration")&&xml->getStringAttribute("recordingCalibration")!="0"&&xml->getStringAttribute("recordingCalibration")!="1")return false;
     bool seen[kNumSlots]{};
     for(auto* e:xml->getChildWithTagNameIterator("SLOT")){
         const int slot=e->getIntAttribute("i",-1),t=e->getIntAttribute("type",-1);
@@ -828,7 +856,11 @@ void SkellierProcessor::setStateInformation(const void* data, int size) {
             if(!state.getChildWithProperty("id","output_guard").isValid()){
                 juce::ValueTree parameter("PARAM");parameter.setProperty("id","output_guard",nullptr);parameter.setProperty("value",0.f,nullptr);state.appendChild(parameter,nullptr);
             }
+            if(!state.getChildWithProperty("id","recording_calibration").isValid()){
+                juce::ValueTree parameter("PARAM");parameter.setProperty("id","recording_calibration",nullptr);parameter.setProperty("value",0.f,nullptr);state.appendChild(parameter,nullptr);
+            }
             apvts.replaceState(state);
+            calibrationEpoch.fetch_add(1,std::memory_order_release);
             for(auto& revision:slotRevisions)revision.fetch_add(1,std::memory_order_release);
         }
     latencyUpdater.triggerAsyncUpdate();

@@ -5,7 +5,7 @@
 inline void processorRegression() {
     auto require=[](bool ok,const char* message) { if(!ok) throw std::runtime_error(message); };
     SkellierProcessor p;
-    require(p.getParameters().size()==4+skl::kNumSlots*(9+skl::kSslExtraCount+skl::kAdvancedCount+1+skl::kNativeControlCount),"Parameter count changed unexpectedly");
+    require(p.getParameters().size()==5+skl::kNumSlots*(9+skl::kSslExtraCount+skl::kAdvancedCount+1+skl::kNativeControlCount),"Parameter count changed unexpectedly");
     require(skl::kNumRackTypes==53 && skl::ProgramOpto==16 && skl::Gate==17 && skl::Slap==25 && skl::SkellAirFX==26 && skl::SkellDeEsserFX==27 && skl::SkellDope==28 && skl::SkellMixHead==29 && skl::SkellRubyQ==30 && skl::SkellDemon==31 && skl::SkellSSL==32 && skl::SkellNoise==33,"Catalog identities changed");
     for(int s=0;s<skl::kNumSlots;++s)require(p.slotType(s)==skl::Empty,"New instance must be empty");
     require(p.matchingFactoryPreset()==3&&!p.canUndo(),"Empty factory default and clean undo history");
@@ -24,8 +24,27 @@ inline void processorRegression() {
     for(int s=0;s<skl::kNumSlots;++s)for(int i=0;i<skl::kAdvancedCount;++i)ordered(p.advancedId(s,i));
     for(int s=0;s<skl::kNumSlots;++s)ordered(p.humanizeId(s));
     for(int s=0;s<skl::kNumSlots;++s)for(int i=0;i<skl::kNativeControlCount;++i)ordered(p.nativeId(s,i));
-    ordered("output_guard");
+    ordered("output_guard");ordered("recording_calibration");
     auto set=[&](const juce::String& id,float real) { auto* parameter=p.apvts.getParameter(id); require(parameter!=nullptr,"Parameter missing"); parameter->setValueNotifyingHost(parameter->convertTo0to1(real)); };
+    // Appended calibration is opt-in for explicit new main presets, never old state.
+    require(p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"New empty rack calibration");
+    p.applyFactory(7);require(p.apvts.getRawParameterValue("recording_calibration")->load()==1.f,"Main recording calibration");
+    juce::MemoryBlock calibratedState;p.getStateInformation(calibratedState);
+    p.applyFactory(14);require(p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"Adlib inherits main calibration");
+    p.undo();require(p.apvts.getRawParameterValue("recording_calibration")->load()==1.f,"Calibration undo");
+    p.redo();require(p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"Calibration redo");
+    p.setStateInformation(calibratedState.getData(),int(calibratedState.getSize()));require(p.apvts.getRawParameterValue("recording_calibration")->load()==1.f,"Calibration state recall");
+    auto legacyCal=p.apvts.copyState();legacyCal.removeChild(legacyCal.getChildWithProperty("id","recording_calibration"),nullptr);
+    juce::MemoryBlock legacyCalBytes;juce::AudioProcessor::copyXmlToBinary(*legacyCal.createXml(),legacyCalBytes);
+    p.setStateInformation(legacyCalBytes.getData(),int(legacyCalBytes.getSize()));require(p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"Legacy session calibration migration");
+    p.clearRack();set("recording_calibration",1.f);set("output_guard",0.f);
+    juce::AudioBuffer<float> calAudio(2,257);juce::MidiBuffer calMidi;
+    for(int b=0;b<900;++b){for(int i=0;i<257;++i){calAudio.setSample(0,i,.08f);calAudio.setSample(1,i,-.04f);}p.processBlock(calAudio,calMidi);}
+    require(calAudio.getSample(0,256)>.24f&&std::abs(calAudio.getSample(1,256)/calAudio.getSample(0,256)+.5f)<1e-6f,"Host recording calibration not linked");
+    require(p.getLatencySamples()==0,"Calibration added latency");
+    set("bypass",1);for(int i=0;i<257;++i){calAudio.setSample(0,i,.08f);calAudio.setSample(1,i,-.04f);}p.processBlock(calAudio,calMidi);
+    require(calAudio.getSample(0,256)==.08f&&calAudio.getSample(1,256)==-.04f,"Calibration bypass");
+    set("bypass",0);p.clearRack();require(p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"Clear calibration");
     // Removing an effect compacts subsequent occupied slots without losing controls.
     p.clearRack();require(p.addModule(skl::Trim,0)&&p.addModule(skl::Tune,1)&&p.addModule(skl::Eq,2)&&p.addModule(skl::Trim,4),"Compact fixture");
     set(p.knobId(2,0),.37f);set(p.onId(2),0.f);p.artworkChoices[2].store(2);p.soloSlot.store(4);
@@ -176,7 +195,7 @@ inline void processorRegression() {
     auto rackFile=folder.getNonexistentChildFile("skelliere-test",".skellrack"),effectFile=folder.getNonexistentChildFile("skelliere-test",".skelleffect");
     p.applyFactory(7);require(p.saveRackPreset(rackFile)&&p.saveEffectPreset(0,skl::NoiseGateUnified,effectFile),"Preset export");
     set("output_guard",0.f);
-    p.clearRack();require(p.loadRackPreset(rackFile)&&p.matchingFactoryPreset()==7&&p.apvts.getRawParameterValue("output_guard")->load()>.5f,"Rack import roundtrip");
+    p.clearRack();require(p.loadRackPreset(rackFile)&&p.matchingFactoryPreset()==7&&p.apvts.getRawParameterValue("output_guard")->load()>.5f&&p.apvts.getRawParameterValue("recording_calibration")->load()>.5f,"Rack import roundtrip");
     set(p.knobId(0,0),.9f);require(!p.loadEffectPreset(1,skl::Tune,effectFile)&&p.loadEffectPreset(0,skl::NoiseGateUnified,effectFile)&&p.matchingFactoryPreset()==7,"Effect import roundtrip");
     rackFile.deleteFile();effectFile.deleteFile();
     p.clearRack(); // isolate the legacy choice test from extension-preset fixtures

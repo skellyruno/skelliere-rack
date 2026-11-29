@@ -1,5 +1,6 @@
 #pragma once
 #include "OutputPeakGuard.h"
+#include "RecordingCalibration.h"
 #include "IdentitySignal.h"
 #include <JuceHeader.h>
 #include "RackModuleFactory.h"
@@ -152,6 +153,11 @@ private:
     std::atomic<float>* bypassRaw=nullptr;
     std::atomic<float>* guardRaw=nullptr;
     skl::OutputPeakGuard outputGuard;
+    std::atomic<float>* calibrationRaw=nullptr;
+    skl::RecordingCalibration recordingCalibration;
+    std::vector<float> calibrationOutput;
+    std::atomic<unsigned> calibrationEpoch{0};
+    unsigned seenCalibrationEpoch=0;
     std::unique_ptr<skl::ModuleBase> mods[skl::kNumSlots][skl::kNumRackTypes];
     std::unique_ptr<skl::ModuleBase> tuneModule;
     skl::LatencyAlignedBypass bypassDelay;

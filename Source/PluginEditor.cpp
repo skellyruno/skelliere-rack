@@ -1308,8 +1308,21 @@ RackUI::RackUI(SkellierProcessor& p)
     lcd.setText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");
     addAndMakeVisible(lcd); addAndMakeVisible(meters); addAndMakeVisible(inKnob); addAndMakeVisible(outKnob);
     meters.setTooltip("Input/output peak meter. Red indicates a peak at or above 0 dBFS.");
-    outputOptions.setComponentID("rack.output.options");outputOptions.setTooltip("Output headroom settings");
-    outputOptions.onClick=[this]{juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());const bool enabled=proc.apvts.getRawParameterValue("output_guard")->load()>.5f;menu.addSectionHeader("OUTPUT HEADROOM");menu.addItem(1,"Sample peak guard (-1 dBFS)",true,enabled);juce::Component::SafePointer<RackUI> safe(this);menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&outputOptions).withParentComponent(this).withMinimumWidth(230),[safe](int choice){if(safe==nullptr||choice!=1)return;auto* parameter=safe->proc.apvts.getParameter("output_guard");parameter->beginChangeGesture();parameter->setValueNotifyingHost(parameter->getValue()>.5f?0.f:1.f);parameter->endChangeGesture();safe->say(parameter->getValue()>.5f?"Output peak guard ON (-1 dBFS)":"Output peak guard OFF");});};
+    outputOptions.setComponentID("rack.output.options");outputOptions.setTooltip("Input calibration and output headroom");
+    outputOptions.onClick=[this]{
+        juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
+        menu.addSectionHeader("RECORDING LEVELS");
+        menu.addItem(2,"Auto level calibration",true,proc.apvts.getRawParameterValue("recording_calibration")->load()>.5f);
+        menu.addItem(1,"Sample peak guard (-1 dBFS)",true,proc.apvts.getRawParameterValue("output_guard")->load()>.5f);
+        juce::Component::SafePointer<RackUI> safe(this);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&outputOptions).withParentComponent(this).withMinimumWidth(250),[safe](int choice){
+            if(safe==nullptr||(choice!=1&&choice!=2))return;
+            auto* parameter=safe->proc.apvts.getParameter(choice==2?"recording_calibration":"output_guard");
+            parameter->beginChangeGesture();parameter->setValueNotifyingHost(parameter->getValue()>.5f?0.f:1.f);parameter->endChangeGesture();
+            if(choice==2)safe->say(parameter->getValue()>.5f?"Auto level calibration ON":"Auto level calibration OFF");
+            else safe->say(parameter->getValue()>.5f?"Output peak guard ON (-1 dBFS)":"Output peak guard OFF");
+        });
+    };
     stripsLabel.setText("DREAM STRIPS", juce::dontSendNotification);
     stripsLabel.setFont(font(12.0f, true));
     stripsLabel.setColour(juce::Label::textColourId, pal::inkDim);

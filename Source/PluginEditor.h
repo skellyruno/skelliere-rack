@@ -286,7 +286,7 @@ private:
     float inShown = -90.0f, outShown = -90.0f;
     juce::TextButton prevPreset{"<"}, nextPreset{">"}, snapA{"A"}, snapB{"B"}, snapCopy{"COPY"},
         undoBtn{"UNDO"}, redoBtn{"REDO"}, clearBtn{"CLEAR"}, bypassBtn{"BYPASS"};
-    juce::TextButton scaleBtn{"SIZE"}, outputOptions{"OUTPUT"};
+    juce::TextButton scaleBtn{"SIZE"}, outputOptions{"LEVELS"};
     float currentScale=.7f;
     juce::TextButton stripsToggle{"STRIPS"}, editToggle{"EDIT"}, libraryToggle{"HIDE LIBRARY"};
     bool editing=false, libraryVisible=true;
