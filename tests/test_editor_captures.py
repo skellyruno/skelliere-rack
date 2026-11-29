@@ -13,8 +13,8 @@ PNG = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR",struct.pack(">IIBBBBB",1,1,8,2,0,0,0
 
 class CaptureValidationTest(unittest.TestCase):
     def fixture(self, root, mode):
-        count = 5 if mode=="quick" else 46
-        names = ["approved_studio.png","guard_on.png"] + [f"scene{i}.png" for i in range(count-2)]
+        count = 6 if mode=="quick" else 47
+        names = ["approved_studio.png","guard_on.png","rack_70.png"] + [f"scene{i}.png" for i in range(count-3)]
         (root/"manifest.json").write_text(json.dumps({"count":count,"scenes":[{"file":n,"width":1,"height":1} for n in names]}))
         expected = set(names)|INTERACTIONS
         if mode=="quick":
@@ -31,7 +31,7 @@ class CaptureValidationTest(unittest.TestCase):
                 root=Path(tmp)
                 expected=self.fixture(root,mode)
                 self.assertEqual(validate(root,mode),len(expected))
-                self.assertEqual(len(expected),25 if mode=="quick" else 65)
+                self.assertEqual(len(expected),26 if mode=="quick" else 66)
 
     def test_missing_last_bay_and_unexpected_file(self):
         with tempfile.TemporaryDirectory() as tmp:

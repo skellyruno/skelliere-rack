@@ -51,6 +51,17 @@ int main(int argc, char** argv) {
     using Clock=std::chrono::steady_clock;
     auto ms=[](Clock::time_point t){return std::chrono::duration<double,std::milli>(Clock::now()-t).count();};
     {skl::ui::LcdDisplay display;display.setText("idle");display.setNotice("added",100.);display.update(3599.);if(display.currentText()!="ADDED")return 1;display.update(3600.);if(display.currentText()!="IDLE")return 1;display.setNotice("first",4000.);display.setNotice("second",5000.);display.update(7500.);if(display.currentText()!="SECOND")return 1;display.update(8500.);if(display.currentText()!="IDLE")return 1;}
+    // Recreate the real editor for the same processor, as a DAW does.
+    {
+        SkellierEditor first(processor);
+        if(first.getWidth()!=882||first.getHeight()!=609)return 1;
+        visit(first,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))ui->onScale(.9f);});
+    }
+    {
+        SkellierEditor reopened(processor);
+        if(reopened.getWidth()!=1134||reopened.getHeight()!=783)return 1;
+    }
+    processor.editorScale.store(.7f);
     const auto startEditor=Clock::now();
     SkellierEditor editor(processor);
     const auto editorMs=ms(startEditor);
@@ -59,6 +70,7 @@ int main(int argc, char** argv) {
         auto save=[&](const juce::String& name){auto image=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);auto f=output.getChildFile(name);f.deleteFile();juce::FileOutputStream stream(f);juce::PNGImageFormat png;return image.isValid()&&stream.openedOk()&&png.writeImageToStream(image,stream);};
         juce::ComboBox* preset=nullptr;visit(editor,[&](juce::Component& c){if(auto* box=dynamic_cast<juce::ComboBox*>(&c))if(box->getProperties().contains("rackPresetMenu"))preset=box;});
         if(!preset||preset->getSelectedId()!=4||preset->getItemId(0)!=8||!save("fresh_empty.png"))return 1;
+        visit(editor,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))ui->onScale(1.f);});
         const int expectedOrder[]={8,9,10,11,12,13,14,15,16,17,18,19,20,21,4,1,2,5,6,3,7,1001,1002};
         if(preset->getNumItems()!=23)return 1;
         for(int i=0;i<23;++i)if(preset->getItemId(i)!=expectedOrder[i])return 1;
@@ -75,12 +87,12 @@ int main(int argc, char** argv) {
         processor.clearRack();skl::ui::RackStrip* rack=nullptr;skl::ui::ModuleTile* tile=nullptr;skl::ui::RackUI* rackUI=nullptr;
         visit(editor,[&](juce::Component& c){if(auto* r=dynamic_cast<skl::ui::RackStrip*>(&c))rack=r;if(auto* t=dynamic_cast<skl::ui::ModuleTile*>(&c))if(t->type==skl::NoiseGateUnified)tile=t;if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))rackUI=ui;});
         if(!rack||!tile||!rackUI)return 1;
-        juce::TextEditor* search=nullptr;juce::Component* emptyResults=nullptr;skl::ui::LevelMeter* meters=nullptr;
-        visit(editor,[&](juce::Component& c){if(auto* text=dynamic_cast<juce::TextEditor*>(&c))if(text->getProperties().contains("skellSearch"))search=text;if(c.getComponentID()=="library.emptyResults")emptyResults=&c;if(auto* m=dynamic_cast<skl::ui::LevelMeter*>(&c))meters=m;});
-        if(!search||!emptyResults||!meters)return 1;
+        juce::TextEditor* search=nullptr;juce::Component* emptyResults=nullptr;juce::TextButton* outputOptions=nullptr;
+        visit(editor,[&](juce::Component& c){if(auto* text=dynamic_cast<juce::TextEditor*>(&c))if(text->getProperties().contains("skellSearch"))search=text;if(c.getComponentID()=="library.emptyResults")emptyResults=&c;if(c.getComponentID()=="rack.output.options")outputOptions=dynamic_cast<juce::TextButton*>(&c);});
+        if(!search||!emptyResults||!outputOptions||outputOptions->isVisible())return 1;
         search->setText("zz-no-matching-effect-zz",false);search->onTextChange();if(!emptyResults->isVisible()||tile->isVisible()||!save("library_no_results.png"))return 1;
         search->clear();search->onTextChange();if(emptyResults->isVisible()||!tile->isVisible())return 1;
-        meters->onOptions();bool outputMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getWidth()>=230)outputMenu=true;});if(!outputMenu||!save("output_options.png"))return 1;juce::PopupMenu::dismissAllActiveMenus();
+        rackUI->setEditMode(true);if(!outputOptions->isVisible()||!outputOptions->onClick)return 1;outputOptions->onClick();bool outputMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getWidth()>=230)outputMenu=true;});if(!outputMenu||!save("output_options.png"))return 1;juce::PopupMenu::dismissAllActiveMenus();rackUI->setEditMode(false);
         auto sync=[&]{for(auto& slot:rack->slots)slot->rebuild();rack->resized();for(int i=0;i<8;++i)rackUI->refreshLiveState();};sync();rackUI->revealSlot(1);
         auto& target=*rack->slots[1];juce::DragAndDropTarget::SourceDetails details("mod:"+juce::String(tile->type),tile,target.getLocalBounds().getCentre());
         // Test the actual coffin lid on the real empty component, independently
@@ -234,6 +246,9 @@ int main(int argc, char** argv) {
             // the exact whole-module fit and keep its target fully visible.
             for(int i=0;i<skl::kNumSlots;++i){ui->revealSlot(i);navOK=ui->slotIsFullyVisible(i)&&ui->fittedRackIsValid()&&navOK;}
             for(int i=skl::kNumSlots-1;i>=0;--i){ui->revealSlot(i);navOK=ui->slotIsFullyVisible(i)&&ui->fittedRackIsValid()&&navOK;}
+            auto* scroll=dynamic_cast<juce::ScrollBar*>(ui->findChildWithID("rack.horizontal.scroll"));
+            if(!scroll||!scroll->isVisible())navOK=false;
+            else{scroll->setCurrentRangeStart(scroll->getMaximumRangeLimit()-scroll->getCurrentRangeSize(),juce::sendNotificationSync);navOK=ui->slotIsFullyVisible(skl::kNumSlots-1)&&navOK;scroll->setCurrentRangeStart(0.0,juce::sendNotificationSync);navOK=ui->slotIsFullyVisible(0)&&navOK;}
             if(expectedLast)ui->revealSlot(skl::kNumSlots-1);
         }});
         // Check the current models in both layouts, then restore requested screenshot mode.
@@ -340,11 +355,15 @@ int main(int argc, char** argv) {
     if(!args.engines&&!args.colors&&!args.gates&&!args.consolidated){
         const auto off=juce::ImageFileFormat::loadFrom(output.getChildFile("approved_studio.png"));const auto on=juce::ImageFileFormat::loadFrom(output.getChildFile("guard_on.png"));
         if(!off.isValid()||!on.isValid())return 1;
-        // The green guard badge occupies only a small part of the header;
-        // use exact image pixels instead of a coarse scene fingerprint.
-        juce::Rectangle<int> region;visit(editor,[&](juce::Component& c){if(dynamic_cast<skl::ui::LevelMeter*>(&c))region=editor.getLocalArea(&c,c.getLocalBounds());});region=region.getIntersection(off.getBounds()).getIntersection(on.getBounds());
-        int changed=0;for(int y=region.getY();y<region.getBottom();++y)for(int x=region.getX();x<region.getRight();++x){const auto a=off.getPixelAt(x,y),b=on.getPixelAt(x,y);if(a!=b&&b.getGreen()>b.getRed()+12&&b.getGreen()>b.getBlue()+5)++changed;}
-        if(changed<8){std::fprintf(stderr,"Output guard badge missing from actual editor capture\n");return 1;}
+        // The guard must no longer decorate the output label. Check the exact
+        // label pixels with identical simulated meter levels, independent of audio.
+        skl::ui::LevelMeter meter;meter.setSize(187,39);meter.setLevels(-18.f,-12.f,false);
+        const auto neutral=meter.createComponentSnapshot(meter.getLocalBounds());
+        meter.setLevels(-18.f,-12.f,true);
+        const auto guarded=meter.createComponentSnapshot(meter.getLocalBounds());
+        if(!neutral.isValid()||!guarded.isValid())return 1;
+        for(int y=0;y<neutral.getHeight();++y)for(int x=0;x<neutral.getWidth();++x)
+            if(neutral.getPixelAt(x,y)!=guarded.getPixelAt(x,y)){std::fprintf(stderr,"Guard changed neutral meter appearance\n");return 1;}
     }
     for (const auto& error : result.errors) std::fprintf(stderr, "%s\n", error.toRawUTF8());
     std::printf("Captured %d real Skelliere Rack editor screenshots\n", result.captured);

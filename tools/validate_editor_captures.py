@@ -19,7 +19,7 @@ rack_twelve_first.png rack_twelve_last.png
 def validate(folder, mode):
     folder = Path(folder)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8-sig"))
-    count = 5 if mode == "quick" else 46
+    count = 6 if mode == "quick" else 47
     scenes = manifest["scenes"]
     if manifest["count"] != count or len(scenes) != count:
         raise ValueError(f"{mode}: expected {count} manifest scenes")
@@ -29,7 +29,7 @@ def validate(folder, mode):
         if not isinstance(name, str) or Path(name).name != name or not name.endswith(".png") or name in names:
             raise ValueError(f"Invalid or duplicate scene filename: {name}")
         names.add(name)
-    if "guard_on.png" not in names or "approved_studio.png" not in names:
+    if not {"guard_on.png","approved_studio.png","rack_70.png"} <= names:
         raise ValueError("Missing required main scene")
     expected = names | INTERACTIONS
     if mode == "quick":

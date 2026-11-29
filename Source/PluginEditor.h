@@ -61,8 +61,6 @@ public:
         inDb_=inDb;outDb_=outDb;guard_=guard;repaint();
     }
     void paint(juce::Graphics&) override;
-    std::function<void()> onOptions;
-    void mouseDown(const juce::MouseEvent&) override {if(onOptions)onOptions();}
 private:
     bool guard_=false;
     float inDb_ = -90.0f, outDb_ = -90.0f;
@@ -322,7 +320,10 @@ private:
     juce::OwnedArray<StripButton> stripButtons;
     LibraryPanel library;
     RackStrip strip;
-    juce::Viewport viewport;
+    struct RackViewport final : juce::Viewport {
+        std::function<void()> onViewChanged;
+        void visibleAreaChanged(const juce::Rectangle<int>&) override {if(onViewChanged)onViewChanged();}
+    } viewport;
     juce::ScrollBar rackScroll{false};
 };
 

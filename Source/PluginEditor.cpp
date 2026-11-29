@@ -1351,6 +1351,7 @@ RackUI::RackUI(SkellierProcessor& p)
     addAndMakeVisible(viewport);
     rackScroll.setComponentID("rack.horizontal.scroll");rackScroll.setAutoHide(false);
     rackScroll.setSingleStepSize(24.0);rackScroll.addListener(this);addAndMakeVisible(rackScroll);
+    viewport.onViewChanged=[this]{refreshRackNavigation();};
     for(auto& slot:strip.slots){slot->onSelected=[this](int i){handleUpdateNowIfNeeded();revealSlot(i);};slot->onNotice=[this](const juce::String& message){say(message);};}
     stripDrawer.toFront(false);
     for (int s = 0; s < kNumSlots; ++s) { proc.apvts.addParameterListener(SkellierProcessor::typeId(s), this); proc.apvts.addParameterListener(SkellierProcessor::extraId(s), this); proc.apvts.addParameterListener(SkellierProcessor::onId(s), this); }
@@ -1359,7 +1360,7 @@ RackUI::RackUI(SkellierProcessor& p)
 }
 
 RackUI::~RackUI() {
-    stopTimer();rackScroll.removeListener(this);proc.apvts.removeParameterListener("bypass",this);
+    stopTimer();viewport.onViewChanged={};rackScroll.removeListener(this);proc.apvts.removeParameterListener("bypass",this);
     cancelPendingUpdate();
     for (int s = 0; s < kNumSlots; ++s) { proc.apvts.removeParameterListener(SkellierProcessor::typeId(s), this); proc.apvts.removeParameterListener(SkellierProcessor::extraId(s), this); proc.apvts.removeParameterListener(SkellierProcessor::onId(s), this); }
 }
