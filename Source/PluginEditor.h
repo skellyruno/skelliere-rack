@@ -25,6 +25,7 @@ public:
     struct ControlSlider final : juce::Slider {
         bool isSwitch() { return bool(getProperties().getWithDefault("colorSwitch",false)); }
         bool isChoice(){return getProperties().contains("modeChoices");}
+        bool choicePopupGesture=false;
         // Clicking a labeled position is idempotent, not a toggle. The
         // horizontal MixHead and compact SSL switches use left/right; other
         // binary keys use top/bottom. Keep the same Slider attachment/ID.
@@ -34,8 +35,10 @@ public:
             if(selected>=0)setValue(double(selected),juce::sendNotificationSync);
         }
         void mouseDown(const juce::MouseEvent& e) override {
+            choicePopupGesture=false;
             if(getProperties().contains("fetRatio")&&!e.mods.isPopupMenu()){grabKeyboardFocus();setValue(std::clamp(int(e.position.y*5/std::max(1,getHeight())),0,4)*.25,juce::sendNotificationSync);}
-            else if(isChoice()&&!e.mods.isPopupMenu()){
+            else if(isChoice()&&e.mods.isPopupMenu()){
+                choicePopupGesture=true;
                 const auto labels=juce::StringArray::fromTokens(getProperties()["modeChoices"].toString(),",","");
                 juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
                 for(int j=0;j<labels.size();++j)menu.addItem(j+1,labels[j],true,std::abs(getValue()-double(j)/std::max(1,labels.size()-1))<.001);
@@ -47,8 +50,12 @@ public:
             else if(isSwitch() && !e.mods.isPopupMenu()){grabKeyboardFocus();selectSwitchAt(e.position);}
             else juce::Slider::mouseDown(e);
         }
-        void mouseDrag(const juce::MouseEvent& e) override { if(!isSwitch()&&!isChoice()&&!getProperties().contains("fetRatio"))juce::Slider::mouseDrag(e); }
-        void mouseUp(const juce::MouseEvent& e) override { if(!isSwitch()&&!isChoice()&&!getProperties().contains("fetRatio"))juce::Slider::mouseUp(e); }
+        void mouseDrag(const juce::MouseEvent& e) override {
+            if(isSwitch()&&bool(getProperties().getWithDefault("tapeSelector",false))&&!e.mods.isPopupMenu()){
+                selectSwitchAt({std::clamp(e.position.x,0.f,float(std::max(0,getWidth()-1))),float(getHeight())*.5f});
+            }else if(!isSwitch()&&!choicePopupGesture&&!e.mods.isPopupMenu()&&!getProperties().contains("fetRatio"))juce::Slider::mouseDrag(e);
+        }
+        void mouseUp(const juce::MouseEvent& e) override { if(!isSwitch()&&!choicePopupGesture&&!e.mods.isPopupMenu()&&!getProperties().contains("fetRatio"))juce::Slider::mouseUp(e);choicePopupGesture=false; }
         void mouseDoubleClick(const juce::MouseEvent& e) override { if(!isSwitch()&&!isChoice()&&!getProperties().contains("fetRatio"))juce::Slider::mouseDoubleClick(e); }
     } slider;
 private:
@@ -183,13 +190,19 @@ private:
     juce::TextButton leftBtn{"<"}, rightBtn{">"}, removeBtn{"x"}, soloBtn{"S"};
 };
 
-class RackStrip final : public juce::Component {
+class RackStrip final : public juce::Component, public juce::DragAndDropTarget {
 public:
     explicit RackStrip(SkellierProcessor&);
     static constexpr int kGap = rackgeo::gap, kPad = rackgeo::pad;
     void setLibraryMode(bool visible){if(libraryMode!=visible){libraryMode=visible;resized();}}
     void resized() override;
     rackgeo::PackedRack geometry() const;
+    int displayedCount=4;
+    void expose(int slot){displayedCount=std::clamp(std::max(displayedCount,slot+1),4,skl::kNumSlots);resized();}
+    bool isInterestedInDragSource(const SourceDetails&) override;
+    void itemDragMove(const SourceDetails&) override;
+    void itemDragExit(const SourceDetails&) override;
+    void itemDropped(const SourceDetails&) override;
     bool libraryMode=true;
     std::array<std::unique_ptr<SlotComponent>, skl::kNumSlots> slots;
 };
@@ -353,6 +366,7 @@ private:
         void visibleAreaChanged(const juce::Rectangle<int>&) override {if(onViewChanged)onViewChanged();}
     } viewport;
     juce::ScrollBar rackScroll{false};
+    juce::TextButton addCrypt{"+"};
 };
 
 } // namespace skl::ui

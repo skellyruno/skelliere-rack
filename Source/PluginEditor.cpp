@@ -11,7 +11,7 @@ using namespace skl::ui;
 using juce::Graphics;
 using juce::Rectangle;
 
-static juce::String slotLetter(int i) { return juce::String::charToString((juce::juce_wchar) ('A' + i)); }
+static juce::String slotLetter(int i) { return juce::String(i+1); }
 static int textWidth(const juce::Font& f, const juce::String& s) { return juce::GlyphArrangement::getStringWidthInt(f, s); }
 
 // A single measured aggregate output peak, not invented stereo channels.
@@ -331,10 +331,10 @@ SlotComponent::SlotComponent(SkellierProcessor& p, int i) : proc(p), index(i) {
 void SlotComponent::rebuild() {
     syncTransientState();
     const int nextType=proc.slotType(index);if(type!=nextType){clearDragFeedback();emptyLid.reset();}type=nextType;
-    setTitle("Bay "+slotLetter(index)+(type==Empty?juce::String(" / Empty. Enter to add effect"):" / "+juce::String(displayName(type))));
+    setTitle("Crypt "+slotLetter(index)+(type==Empty?juce::String(" / Empty. Enter to add effect"):" / "+juce::String(displayName(type))));
     cells.clear();tuneHover=-1;
     const bool filled = type != Empty;
-    artButton.setVisible(false);advancedButton.setVisible(hasAdvancedEngine(type)||hasNativePanel(type));if(hasNativePanel(type))advancedButton.setButtonText(type==GlitchNative?"PATTERN":"ENGINE");modulePresetButton.setVisible(filled);
+    artButton.setVisible(false);advancedButton.setVisible(type==GlitchNative&&hasNativePanel(type));if(hasNativePanel(type))advancedButton.setButtonText(type==GlitchNative?"PATTERN":"ENGINE");modulePresetButton.setVisible(filled);
     appliedArtworkChoice = -1; panelCache={};alternateEditCache={};
     powerBtn.setVisible(filled);
     for(auto& b:flangModes)b.setVisible(type==FlangNative);
@@ -597,8 +597,8 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
     }
     g.setImageResamplingQuality(Graphics::mediumResamplingQuality);g.drawImageAt(panelCache,0,0);
     const auto engraving=b.withY(30.f).withHeight(16.f);
-    g.setFont(font(10.5f,true).withExtraKerningFactor(.12f));g.setColour(Colour(0xff0b0907));g.drawText("BAY  "+slotLetter(index),engraving.translated(0,1),juce::Justification::centred);
-    g.setColour(Colour(0xffb6a994));g.drawText("BAY  "+slotLetter(index),engraving,juce::Justification::centred);
+    g.setFont(font(10.5f,true).withExtraKerningFactor(.12f));g.setColour(Colour(0xff0b0907));g.drawText("CRYPT  "+slotLetter(index),engraving.translated(0,1),juce::Justification::centred);
+    g.setColour(Colour(0xffb6a994));g.drawText("CRYPT  "+slotLetter(index),engraving,juce::Justification::centred);
     auto inner=b.reduced(13.f,18.f);
     const float cx=b.getCentreX(),cy=b.getCentreY();
     const bool hot=dragOver||isMouseOver(true)||hasKeyboardFocus(false);
@@ -612,7 +612,7 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
         g.setColour(accent.brighter(.1f));g.setFont(font(15.f,true));g.drawFittedText(displayName(draggedModule),Rectangle<float>(12,cy+15,b.getWidth()-24,24).toNearestInt(),juce::Justification::centred,1);
         const auto badge=Rectangle<float>(cx-std::min(85.f,b.getWidth()*.4f),cy+48,std::min(170.f,b.getWidth()*.8f),26.f);
         g.setColour(accent.darker(.86f));g.fillRoundedRectangle(badge,4.f);g.setColour(accent.withAlpha(.8f));g.drawRoundedRectangle(badge,4.f,.8f);
-        g.setFont(font(11.f,true));g.setColour(accent.brighter(.16f));g.drawFittedText(juce::String(dropAction==DropAction::move?"MOVE TO ":dropAction==DropAction::copy?"COPY TO ":"RELEASE TO ADD  /  ")+"BAY "+slotLetter(index),badge.reduced(5,2).toNearestInt(),juce::Justification::centred,1);
+        g.setFont(font(11.f,true));g.setColour(accent.brighter(.16f));g.drawFittedText(juce::String(dropAction==DropAction::move?"MOVE TO ":dropAction==DropAction::copy?"COPY TO ":"RELEASE TO ADD  /  ")+"CRYPT "+slotLetter(index),badge.reduced(5,2).toNearestInt(),juce::Justification::centred,1);
         return;
     }
     // A compact sculpted hardware insert, with the existing Skell figure
@@ -844,7 +844,7 @@ void SlotComponent::paintOverChildren(Graphics& g){
         if(dropAction==DropAction::insertBefore||dropAction==DropAction::insertAfter){
             auto marker=b.withWidth(6.f);if(dropAction==DropAction::insertAfter)marker.setX(b.getRight()-6.f);g.fillRoundedRectangle(marker.reduced(1.f,3.f),2.f);
         }
-        if(dropAction==DropAction::replace||dropAction==DropAction::swap){auto badge=b.withSizeKeepingCentre(168.f,30.f).withY(81.f);paintHardwarePlate(g,badge,Colour(0xff45382c),true,4.f,2.f);paintRecessedWindow(g,badge.reduced(3.f),3.f);g.setColour(ink);g.drawRoundedRectangle(badge.reduced(1.f),4.f,.8f);g.setFont(font(12.f,true));g.drawText(juce::String(dropAction==DropAction::replace?"REPLACE BAY ":"SWAP WITH BAY ")+slotLetter(index),badge,juce::Justification::centred);}
+        if(dropAction==DropAction::replace||dropAction==DropAction::swap){auto badge=b.withSizeKeepingCentre(168.f,30.f).withY(81.f);paintHardwarePlate(g,badge,Colour(0xff45382c),true,4.f,2.f);paintRecessedWindow(g,badge.reduced(3.f),3.f);g.setColour(ink);g.drawRoundedRectangle(badge.reduced(1.f),4.f,.8f);g.setFont(font(12.f,true));g.drawText(juce::String(dropAction==DropAction::replace?"REPLACE CRYPT ":"SWAP WITH CRYPT ")+slotLetter(index),badge,juce::Justification::centred);}
     }
 }
 
@@ -960,7 +960,7 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
         auto& p=safe->proc;const int slot=safe->index;
         if(choice>=101&&choice<100+kNumRackTypes){
             if(!catalogVisible(choice-100))return;
-            if(originalType==Empty?p.addModule(choice-100,slot):p.replaceModule(choice-100,slot)){if(safe->onSelected)safe->onSelected(slot);if(safe->onNotice)safe->onNotice(juce::String(displayName(choice-100))+" added to bay "+slotLetter(slot));}
+            if(originalType==Empty?p.addModule(choice-100,slot):p.replaceModule(choice-100,slot)){if(safe->onSelected)safe->onSelected(slot);if(safe->onNotice)safe->onNotice(juce::String(displayName(choice-100))+" added to crypt "+slotLetter(slot));}
             else if(safe->onNotice)safe->onNotice("Unable to add effect");
         }else if(choice==1){
             p.toggleSlotPower(slot,originalType);
@@ -1008,7 +1008,7 @@ bool SlotComponent::acceptsDrop(const SourceDetails& d,bool copy) const {
 }
 SlotComponent::DropAction SlotComponent::libraryDropAction(juce::Point<int> point) const {
     if(proc.slotType(index)==Empty)return DropAction::add;
-    const int edge=std::max(18,getWidth()/8);
+    const int edge=std::max(12,getWidth()/12);
     const bool before=point.x<edge,after=point.x>=getWidth()-edge;
     if(!before&&!after)return DropAction::replace;
     const int target=index+(after?1:0);
@@ -1032,9 +1032,9 @@ void SlotComponent::itemDropped(const SourceDetails& d) {
         if(action==DropAction::none)return;
         const int target=index+(action==DropAction::insertAfter?1:0);
         const bool ok=action==DropAction::replace?proc.replaceModule(t,index):proc.addModule(t,target);
-        if(ok){if(onSelected)onSelected(target);if(onNotice)onNotice(juce::String(displayName(t))+(action==DropAction::replace?" replaced bay ":" added to bay ")+slotLetter(target));}
+        if(ok){if(onSelected)onSelected(target);if(onNotice)onNotice(juce::String(displayName(t))+(action==DropAction::replace?" replaced crypt ":" added to crypt ")+slotLetter(target));}
     }
-    else if(auto* source=dynamic_cast<SlotComponent*>(d.sourceComponent.get())){const int from=source->index;proc.moveSlot(from,index,copy);if(onSelected)onSelected(index);if(onNotice)onNotice(juce::String(copy?"Copied":"Moved")+" bay "+slotLetter(from)+" to "+slotLetter(index));}
+    else if(auto* source=dynamic_cast<SlotComponent*>(d.sourceComponent.get())){const int from=source->index;proc.moveSlot(from,index,copy);if(onSelected)onSelected(index);if(onNotice)onNotice(juce::String(copy?"Copied":"Moved")+" crypt "+slotLetter(from)+" to "+slotLetter(index));}
 }
 
 RackStrip::RackStrip(SkellierProcessor& p) {
@@ -1048,14 +1048,42 @@ RackStrip::RackStrip(SkellierProcessor& p) {
 rackgeo::PackedRack RackStrip::geometry() const {
     std::array<bool,kNumSlots> narrow{},fixed{};
     for(int i=0;i<kNumSlots;++i)if(slots[i]){narrow[i]=slots[i]->currentType()==SkellSSL;fixed[i]=slots[i]->currentType()==SkellDemon;}
-    return rackgeo::pack(libraryMode,narrow,fixed);
+    int count=std::max(displayedCount,rackgeo::count(libraryMode));
+    for(int i=0;i<kNumSlots;++i)if(slots[i]&&slots[i]->currentType()!=Empty)count=std::max(count,i+1);
+    return rackgeo::pack(libraryMode,narrow,fixed,count);
 }
 void RackStrip::resized() {
     const auto geo=geometry();
-    for(int i=0;i<kNumSlots;++i)if(slots[i])
-        slots[i]->setBounds(geo.x[i],2,geo.w[i],SlotComponent::kHeight);
+    for(int i=0;i<kNumSlots;++i)if(slots[i]){
+        slots[i]->setVisible(i<geo.used);
+        if(i<geo.used)slots[i]->setBounds(geo.x[i],2,geo.w[i],SlotComponent::kHeight);
+    }
     if(getWidth()!=geo.total||getHeight()!=SlotComponent::kHeight+4)
         setSize(geo.total,SlotComponent::kHeight+4);
+}
+
+// The rail gaps are drop targets too; no dead four-pixel seam.
+bool RackStrip::isInterestedInDragSource(const SourceDetails& d){
+    for(auto& slot:slots)if(slot&&slot->isVisible()&&slot->isInterestedInDragSource(d))return true;
+    return false;
+}
+static int cryptDropIndex(const rackgeo::PackedRack& geo,int x){
+    for(int i=0;i<geo.used-1;++i)if(x<geo.x[i]+geo.w[i]+rackgeo::gap/2)return i;
+    return geo.used-1;
+}
+void RackStrip::itemDragMove(const SourceDetails& d){
+    const auto geo=geometry();const int i=cryptDropIndex(geo,d.localPosition.x);
+    for(int j=0;j<geo.used;++j)if(j!=i)slots[j]->clearDragFeedback();
+    auto point=d.localPosition-slots[i]->getPosition();
+    point.x=std::clamp(point.x,0,slots[i]->getWidth()-1);
+    slots[i]->itemDragMove(SourceDetails(d.description,d.sourceComponent.get(),point));
+}
+void RackStrip::itemDragExit(const SourceDetails&){for(auto& slot:slots)slot->clearDragFeedback();}
+void RackStrip::itemDropped(const SourceDetails& d){
+    const auto geo=geometry();const int i=cryptDropIndex(geo,d.localPosition.x);
+    auto point=d.localPosition-slots[i]->getPosition();
+    point.x=std::clamp(point.x,0,slots[i]->getWidth()-1);
+    itemDragExit(d);slots[i]->itemDropped(SourceDetails(d.description,d.sourceComponent.get(),point));
 }
 
 // =================================================================== library
@@ -1135,7 +1163,7 @@ LibraryPanel::LibraryPanel(SkellierProcessor& p) : proc(p) {
         auto* tile = new ModuleTile(t,[this](int type){select(type);},[this](int type){
             int target=-1;for(int s=0;s<kNumSlots;++s)if(proc.slotType(s)==Empty){target=s;break;}
             if(target<0||!proc.addModule(type,target)){if(onNotice)onNotice("Rack full / remove an effect to make space");return;}
-            if(onAdded)onAdded(target);if(onNotice)onNotice(juce::String(displayName(type))+" added to bay "+slotLetter(target));
+            if(onAdded)onAdded(target);if(onNotice)onNotice(juce::String(displayName(type))+" added to crypt "+slotLetter(target));
         });
         tiles.add(tile);
         tileContent.addAndMakeVisible(tile);
@@ -1144,7 +1172,7 @@ LibraryPanel::LibraryPanel(SkellierProcessor& p) : proc(p) {
     infoLabel.setColour(juce::Label::textColourId, pal::inkDim);
     infoLabel.setJustificationType(juce::Justification::topLeft);
     infoLabel.setMinimumHorizontalScale(1.0f);
-    infoLabel.setText(juce::String(skl::activeCatalogCount())+" Skell effects. Drag to add, replace or insert between bays.",juce::dontSendNotification);
+    infoLabel.setText(juce::String(skl::activeCatalogCount())+" Skell effects. Drag to add, replace or insert between crypts.",juce::dontSendNotification);
     addAndMakeVisible(infoLabel);
     emptyResults.setComponentID("library.emptyResults");emptyResults.setText("NO MATCHING EFFECTS\nTry another search or category",juce::dontSendNotification);
     emptyResults.setFont(font(12.f));emptyResults.setColour(juce::Label::textColourId,Colour(0xffbfb3a0));emptyResults.setJustificationType(juce::Justification::centred);
@@ -1446,6 +1474,8 @@ RackUI::RackUI(SkellierProcessor& p)
     viewport.setScrollBarsShown(false,false,false,true);
     viewport.setScrollBarThickness(8);
     addAndMakeVisible(viewport);
+    addAndMakeVisible(addCrypt);addCrypt.setComponentID("rack.add.crypt");addCrypt.setTooltip("Expose another empty crypt");
+    addCrypt.onClick=[this]{const int next=strip.geometry().used;if(next>=kNumSlots){say("All twelve host-automatable crypts exposed");return;}strip.expose(next);revealSlot(next);say("Crypt "+juce::String(next+1)+" ready");};
     rackScroll.setComponentID("rack.horizontal.scroll");rackScroll.setAutoHide(false);
     rackScroll.setSingleStepSize(24.0);rackScroll.addListener(this);addAndMakeVisible(rackScroll);
     viewport.onViewChanged=[this]{refreshRackNavigation();};
@@ -1583,15 +1613,16 @@ void RackUI::setEditMode(bool enabled) {
 }
 void RackUI::revealSlot(int slot){
     if(slot<0||slot>=kNumSlots)return;
-    strip.resized();
+    strip.expose(slot);
     viewport.setViewPosition(strip.geometry().reveal(slot,viewport.getViewPositionX()),0);
     refreshRackNavigation();
 }
 bool RackUI::slotIsFullyVisible(int slot) const{
-    return slot>=0&&slot<kNumSlots&&viewport.getViewArea().contains(strip.slots[static_cast<size_t>(slot)]->getBounds());
+    return slot>=0&&slot<strip.geometry().used&&viewport.getViewArea().contains(strip.slots[static_cast<size_t>(slot)]->getBounds());
 }
 void RackUI::refreshRackNavigation(){
     const auto geo=strip.geometry();
+    addCrypt.setEnabled(geo.used<kNumSlots);
     rackScroll.setRangeLimits(0.0,double(geo.total),juce::dontSendNotification);
     rackScroll.setCurrentRange(double(viewport.getViewPositionX()),double(geo.view),juce::dontSendNotification);
 }
@@ -1617,11 +1648,13 @@ void RackUI::setLibraryVisible(bool visible) {
 bool RackUI::fittedRackIsValid() const {
     const auto area=viewport.getViewArea();const auto geo=strip.geometry();
     if(viewport.getRight()!=rackgeo::end(libraryVisible)||area.getWidth()!=geo.view||strip.getWidth()!=geo.total)return false;
-    for(int i=0;i<kNumSlots;++i){
+    for(int i=0;i<geo.used;++i){
         const auto b=strip.slots[static_cast<size_t>(i)]->getBounds();
         if(b.getX()!=geo.x[i]||b.getWidth()!=geo.w[i])return false;
     }
-    return (1252-(viewport.getRight()-rackgeo::pad))==14;
+    return (1252-(viewport.getRight()-rackgeo::pad))==(libraryVisible?30:34)
+        && !viewport.getBounds().intersects(addCrypt.getBounds())
+        && getLocalBounds().contains(addCrypt.getBounds());
 }
 bool RackUI::libraryLayoutIsValid() const {
     const int left=libraryVisible?visibleRackX:hiddenRackX;
@@ -1667,6 +1700,7 @@ void RackUI::resized() {
     strip.setLibraryMode(libraryVisible);
     viewport.setBounds(rackLeft,rackY,rackgeo::viewWidth(libraryVisible),rackH);
     rackScroll.setBounds(42,793,1176,18);
+    addCrypt.setBounds(1228,rackY+(rackH-36)/2,28,36);
     refreshRackNavigation();
 }
 

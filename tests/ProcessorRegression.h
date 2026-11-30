@@ -1,8 +1,49 @@
 #pragma once
 #include "../Source/PluginProcessor.h"
+#include "../Source/RackPresets.h"
 #include <stdexcept>
 #include <cstdio>
+// Check the actual AudioProcessor path, not merely the offline rack renderer.
+// A voice-like synthetic signal is used here; private recordings are never committed.
+inline void recordingHostParity() {
+    using namespace skl;
+    constexpr int sr=44100,block=257;
+    for(int index:{7,8}){
+        SkellierProcessor host;host.applyFactory(index);host.prepareToPlay(sr,block);
+        const auto& preset=factory()[size_t(index)];
+        std::vector<std::unique_ptr<ModuleBase>> modules;
+        std::vector<std::array<float,kMaxKnobs>> controls;
+        for(const auto& slot:preset.slots){
+            auto mod=makeRackModule(slot.type);mod->prepare(sr,block,2);mod->reset();
+            std::array<float,kMaxKnobs> k{};
+            for(int j=0;j<info(slot.type).numKnobs;++j)k[j]=defaultNorm(slot.type,j);
+            for(auto [j,v]:slot.set)k[j]=toNorm(info(slot.type).knobs[j],v);
+            if(slot.type==Tune)static_cast<SkellyTune*>(mod.get())->setReferenceA(440.f);
+            mod->setTempo(120.);modules.push_back(std::move(mod));controls.push_back(k);
+        }
+        RecordingCalibration calibration;calibration.prepare(sr);
+        OutputPeakGuard guard;guard.prepare(sr);juce::MidiBuffer midi;
+        double error=0,energy=0,peak=0;
+        for(int start=0;start<3*sr;start+=block){
+            const int n=std::min(block,3*sr-start);juce::AudioBuffer<float> actual(2,n),expected(2,n);float output[block];
+            for(int i=0;i<n;++i){
+                const double t=double(start+i)/sr,env=.28+.72*std::pow(std::sin(kPi*3.7*t),2);
+                const float l=float(env*(.22*std::sin(2*kPi*173*t)+.07*std::sin(2*kPi*519*t)+.035*std::sin(2*kPi*3300*t))),r=.83f*l;
+                actual.setSample(0,i,l);actual.setSample(1,i,r);
+                const float g=calibration.input(l,r,true);expected.setSample(0,i,l*g);expected.setSample(1,i,r*g);output[i]=calibration.output();
+            }
+            host.processBlock(actual,midi);
+            for(size_t j=0;j<modules.size();++j)modules[j]->process(expected,controls[j].data(),preset.slots[j].on);
+            for(int i=0;i<n;++i){float l=expected.getSample(0,i)*output[i],r=expected.getSample(1,i)*output[i];guard.process(l,r,true);
+                for(int ch=0;ch<2;++ch){const double a=actual.getSample(ch,i),b=ch?r:l;error+=(a-b)*(a-b);energy+=b*b;peak=std::max(peak,std::abs(a));}}
+        }
+        if(!(energy>0.&&error/energy<1.e-9&&peak<=.891252))throw std::runtime_error("Recording host/portable parity or peak guard");
+        std::printf("Factory %d actual host vs portable relative error %.3g, sample peak %.4f\n",index,error/energy,peak);
+        host.releaseResources();
+    }
+}
 inline void processorRegression() {
+    recordingHostParity();
     auto require=[](bool ok,const char* message) { if(!ok) throw std::runtime_error(message); };
     SkellierProcessor p;
     require(p.getParameters().size()==5+skl::kNumSlots*(9+skl::kSslExtraCount+skl::kAdvancedCount+1+skl::kNativeControlCount),"Parameter count changed unexpectedly");

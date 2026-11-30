@@ -2,6 +2,15 @@
 #include <cassert>
 #include <iostream>
 int main(){
+    for(bool library:{false,true}){
+        std::array<bool,skl::ui::rackgeo::slotCount> empty{};
+        for(int n=4;n<=skl::ui::rackgeo::slotCount;++n){
+            auto g=skl::ui::rackgeo::pack(library,empty,empty,n);
+            assert(g.used==std::max(n,skl::ui::rackgeo::count(library)));
+            assert(g.total>=g.view&&g.fullyVisible(g.used-1,g.reveal(g.used-1,0)));
+            assert(!g.fullyVisible(g.used,0));
+        }
+    }
     using skl::ui::rackgeo::binaryPosition;
     for(int size:{43,58,70,86,104}){
         assert(binaryPosition(size*.5f,size*.25f,size,size,false)==0);
@@ -16,8 +25,8 @@ int main(){
  int checked=0;
  for(bool library:{false,true}){
   const int w=width(library),n=count(library);
-  assert(end(library)==1242);
-  assert(1252-(end(library)-pad)==14);
+  assert(end(library)==(library?1226:1222));
+  assert(1252-(end(library)-pad)==(library?30:34));
   for(int f=-2;f<=slotCount+2;++f){
    const int start=clampFirst(f,library);
    assert(firstFromOffset(offset(f,library),library)==start);

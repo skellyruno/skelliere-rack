@@ -12,6 +12,9 @@
 #if JUCE_WINDOWS
 #include <windows.h>
 #include <psapi.h>
+// Windows headers may define function-like macros even after JUCE headers.
+#undef min
+#undef max
 #endif
 #include "../tests/ProcessorRegression.h"
 
@@ -21,7 +24,26 @@ static void visit(juce::Component& component, const std::function<void(juce::Com
         visit(*component.getChildComponent(i), action);
 }
 
+// Private audio audit mode for the actual native processor. Same raw format
+// and alignment as RecordingPresetRender; this is not a DAW wrapper test.
+static int renderHostVocal(const char* input,const char* output,int preset) {
+    if(preset<7||preset>=14)return 2;
+    std::ifstream f(input,std::ios::binary|std::ios::ate);if(!f||f.tellg()<=0||size_t(f.tellg())%8)return 3;
+    std::vector<float> raw(size_t(f.tellg())/sizeof(float));f.seekg(0);f.read(reinterpret_cast<char*>(raw.data()),std::streamsize(raw.size()*sizeof(float)));if(!f)return 3;
+    juce::ScopedJuceInitialiser_GUI gui;
+    SkellierProcessor processor;processor.applyFactory(preset);processor.prepareToPlay(44100,512);
+    const size_t frames=raw.size()/2,latency=size_t(processor.rackLatency());
+    juce::MidiBuffer midi;std::ofstream out(output,std::ios::binary);if(!out)return 3;
+    for(size_t start=0;start<frames+latency;start+=512){
+        const int len=int(std::min<size_t>(512,frames+latency-start));juce::AudioBuffer<float> b(2,len);
+        for(int i=0;i<len;++i)for(int ch=0;ch<2;++ch)b.setSample(ch,i,start+i<frames?raw[(start+i)*2+ch]:0.f);
+        processor.processBlock(b,midi);
+        for(int i=0;i<len;++i)if(start+i>=latency){float pair[]={b.getSample(0,i),b.getSample(1,i)};if(!std::isfinite(pair[0])||!std::isfinite(pair[1]))return 4;out.write(reinterpret_cast<const char*>(pair),sizeof(pair));}
+    }
+    processor.releaseResources();std::printf("Actual processor factory %d latency %zu frames %zu\n",preset,latency,frames);return !out;
+}
 int main(int argc, char** argv) {
+    if(argc==5&&juce::String(argv[1])=="--render-vocal")return renderHostVocal(argv[2],argv[3],juce::String(argv[4]).getIntValue());
     const auto args=rackcapture::parse(std::vector<std::string>(argv+1,argv+argc));
     if(!args.error.empty()){std::fprintf(stderr,"%s\n",args.error.c_str());return 2;}
     juce::ScopedJuceInitialiser_GUI gui;
@@ -87,6 +109,14 @@ int main(int argc, char** argv) {
         processor.clearRack();skl::ui::RackStrip* rack=nullptr;skl::ui::ModuleTile* tile=nullptr;skl::ui::RackUI* rackUI=nullptr;
         visit(editor,[&](juce::Component& c){if(auto* r=dynamic_cast<skl::ui::RackStrip*>(&c))rack=r;if(auto* t=dynamic_cast<skl::ui::ModuleTile*>(&c))if(t->type==skl::NoiseGateUnified)tile=t;if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))rackUI=ui;});
         if(!rack||!tile||!rackUI)return 1;
+        // A fresh empty rack displays four crypts. The right rail expands the
+        // visible rack without altering any host parameters or preset state.
+        rackUI->refreshLiveState();for(auto& slot:rack->slots)slot->rebuild();rack->displayedCount=4;rack->resized();rackUI->refreshLiveState();
+        auto* plus=dynamic_cast<juce::Button*>(rackUI->findChildWithID("rack.add.crypt"));
+        if(!plus||!plus->isEnabled()||!plus->onClick||rack->geometry().used!=4)return 1;
+        plus->onClick();if(rack->geometry().used!=5||!rackUI->slotIsFullyVisible(4)||processor.slotType(4)!=skl::Empty)return 1;
+        rackUI->revealSlot(0);
+
         juce::TextEditor* search=nullptr;juce::Component* emptyResults=nullptr;juce::TextButton* outputOptions=nullptr;
         visit(editor,[&](juce::Component& c){if(auto* text=dynamic_cast<juce::TextEditor*>(&c))if(text->getProperties().contains("skellSearch"))search=text;if(c.getComponentID()=="library.emptyResults")emptyResults=&c;if(c.getComponentID()=="rack.output.options")outputOptions=dynamic_cast<juce::TextButton*>(&c);});
         if(!search||!emptyResults||!outputOptions||outputOptions->isVisible())return 1;
@@ -160,6 +190,13 @@ int main(int argc, char** argv) {
         for(int s=0;s<skl::kNumSlots-1;++s)if(!processor.addModule(skl::Eq,s))return 1;sync();tile->activate();if(processor.slotType(skl::kNumSlots-1)!=tile->type||!rackUI->slotIsFullyVisible(skl::kNumSlots-1))return 1;
         tile->activate();for(int s=0;s<skl::kNumSlots-1;++s)if(processor.slotType(s)!=skl::Eq)return 1;
         std::puts("Library double-click insertion, full rack rejection, no-result search, internal context menus and notice timeout passed");
+        // A drop on the actual four-pixel rail seam inserts rather than vanishes.
+        processor.clearRack();processor.addModule(skl::Eq,0);processor.addModule(skl::Comp,1);sync();rackUI->revealSlot(0);
+        const auto seam=rack->slots[0]->getBounds().getRight()+1;
+        juce::DragAndDropTarget::SourceDetails gap("mod:"+juce::String(tile->type),tile,{seam,100});
+        if(!rack->isInterestedInDragSource(gap))return 1;rack->itemDragMove(gap);rack->itemDropped(gap);sync();
+        if(processor.slotType(0)!=skl::Eq||processor.slotType(1)!=tile->type||processor.slotType(2)!=skl::Comp)return 1;
+        processor.undo();sync();if(processor.slotType(1)!=skl::Comp||processor.slotType(2)!=skl::Empty)return 1;
         // Capture an occupied-slot swap, and reject stale or malformed sources.
         processor.clearRack();if(!processor.addModule(skl::Eq,0)||!processor.addModule(skl::Comp,1))return 1;sync();rackUI->revealSlot(0);rackUI->revealSlot(1);rackUI->clearNotice();
         auto& source=*rack->slots[0];auto& dest=*rack->slots[1];auto& vacant=*rack->slots[2];
