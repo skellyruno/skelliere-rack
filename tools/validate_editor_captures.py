@@ -13,7 +13,7 @@ effect_preset_menu.png library_drag_preview.png library_drop_target.png
 library_drop_complete.png rack_drag_swap.png dream_strips_overflow.png
 dream_strip_replace.png main_preset_menu_80.png main_preset_menu_125.png
 effect_preset_menu_80.png effect_preset_menu_125.png
-rack_twentyone_first.png rack_twentyone_last.png crypt_signal_levels.png
+rack_twentyone_first.png rack_twentyone_last.png crypt_signal_levels.png crypt_balance_menu.png lookahead_70.png
 quad_flang_controls.png quad_flang_63.png theme_menu.png library_demon.png
 switches_70.png switches_100.png library_audit_1.png library_audit_2.png library_audit_3.png library_audit_4.png
 """.split())

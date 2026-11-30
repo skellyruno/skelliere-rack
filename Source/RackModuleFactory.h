@@ -1,6 +1,7 @@
 #pragma once
 #include "Dsp.h"
 #include "QuadResponse.h"
+#include "LookaheadLimiter.h"
 #include "ExtraRackModules.h"
 #include "RackCompressor.h"
 #include "RackProgramOpto.h"
@@ -122,7 +123,21 @@ private:
 class UnavailableNativeModule final:public ModuleBase {
 public:void prepare(double,int,int) override{} void reset() override{} void process(juce::AudioBuffer<float>&,const float*,bool) override{}
 };
+class LookaheadBrick final:public ModuleBase {
+public:
+    void prepare(double sr,int,int) override {core.prepare(sr);reset();}
+    void reset() override {core.reset();meterValue.store(0);}
+    int latency() const override{return core.latency();}
+    float meter() const override{return meterValue.load(std::memory_order_relaxed);}
+    void process(juce::AudioBuffer<float>& b,const float* k,bool active) override {
+        if(b.getNumChannels()==0)return;
+        core.process(b.getWritePointer(0),b.getNumChannels()>1?b.getWritePointer(1):nullptr,b.getNumSamples(),db2g(realOf(LookaheadLimit,0,k)),db2g(realOf(LookaheadLimit,1,k)),realOf(LookaheadLimit,2,k),active);
+        meterValue.store(core.reduction(),std::memory_order_relaxed);
+    }
+private: LookaheadLimiter core;std::atomic<float> meterValue{0};
+};
 inline std::unique_ptr<ModuleBase> makeRackModule(int type) {
+    if(type==LookaheadLimit)return std::make_unique<LookaheadBrick>();
 #if SKELLIERE_NATIVE_IMPORTS || SKELLIERE_SHARED_FLANG
     if(type==FlangNative)return std::make_unique<NativeFlangRack>();
 #endif

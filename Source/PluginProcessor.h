@@ -4,6 +4,7 @@
 #include "RecordingLevelLearn.h"
 #include "IdentitySignal.h"
 #include "CryptLevelProbe.h"
+#include "CryptBlend.h"
 #include <JuceHeader.h>
 #include "RackModuleFactory.h"
 #include <SkellCore/WorldTuning.h>
@@ -45,6 +46,11 @@ public:
     static juce::String advancedId(int s,int k) { return "s"+juce::String(s)+"_adv_"+juce::String(k); }
     static juce::String humanizeId(int s) { return "s"+juce::String(s)+"_tune_humanize"; }
     static juce::String nativeId(int s,int k) { return "s"+juce::String(s)+"_native_"+juce::String(k); }
+    static juce::String cryptMixId(int s) {return "s"+juce::String(s)+"_mix";}
+    static juce::String cryptGainId(int s) {return "s"+juce::String(s)+"_gain";}
+    float cryptMix(int s) const noexcept {return mixRaw[s]->load(std::memory_order_relaxed);}
+    float cryptGain(int s) const noexcept {return gainRaw[s]->load(std::memory_order_relaxed);}
+    bool setCryptBalance(int slot,int expectedType,float mix,float db);
     void editNativeControl(int slot,int effect,int control,float value);
     void triggerNativeGlitch(int slot) noexcept;
     skl::NativeValues nativeDisplayValues(int slot) const noexcept;
@@ -124,7 +130,7 @@ public:
     int rackLatency() const;
 private:
     static std::unique_ptr<skl::ModuleBase> makeModule(int t) { return skl::makeRackModule(t); }
-    struct SlotValues { int type=0; int artwork=-1; bool on=true; float k[skl::kMaxKnobs]={.5f,.5f,.5f,.5f,.5f,.5f}; std::array<float,skl::kSslExtraCount> ssl=skl::sslDefaults(); skl::AdvancedValues advanced=skl::advancedDefaults(); float humanize=0.f; skl::NativeValues native=skl::nativeDefaults(); };
+    struct SlotValues { int type=0; int artwork=-1; bool on=true; float k[skl::kMaxKnobs]={.5f,.5f,.5f,.5f,.5f,.5f}; std::array<float,skl::kSslExtraCount> ssl=skl::sslDefaults(); skl::AdvancedValues advanced=skl::advancedDefaults(); float humanize=0.f; float mix=1.f,gain=0.f; skl::NativeValues native=skl::nativeDefaults(); };
     void timerCallback() override {serviceNative();pollSkellKey();}
     void pollSkellKey();
     std::unique_ptr<skellcore::world::LocalTuningBus> keyBus;
@@ -155,7 +161,9 @@ private:
         SkellierProcessor& owner;
     } latencyUpdater{*this};
     std::array<std::atomic<uint32_t>,skl::kNumSlots> slotRevisions{};
-    std::array<skl::ui::IdentitySignalCapture,skl::kNumSlots> identitySignals;
+    // Allocated at construction, never on the audio thread. Keep processor
+    // objects small enough for hosts and the Windows verification executable.
+    std::unique_ptr<skl::ui::IdentitySignalCapture[]> identitySignals=std::make_unique<skl::ui::IdentitySignalCapture[]>(skl::kNumSlots);
     std::atomic<unsigned> identityViewers{0};
     std::atomic<float>* typeRaw[skl::kNumSlots]={};
     std::atomic<float>* extraRaw[skl::kNumSlots]={};
@@ -173,6 +181,8 @@ private:
     skl::RecordingCalibration recordingCalibration;
     skl::RecordingLevelLearn inputLearn;
     skl::CryptLevelProbe cryptProbe;
+    std::array<skl::CryptBlend,skl::kNumSlots> cryptBlends;
+    std::atomic<float>* mixRaw[skl::kNumSlots]{}, *gainRaw[skl::kNumSlots]{};
     std::vector<float> calibrationOutput;
     std::atomic<unsigned> calibrationEpoch{0};
     unsigned seenCalibrationEpoch=0;

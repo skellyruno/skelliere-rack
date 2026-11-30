@@ -31,7 +31,7 @@ static int renderHostVocal(const char* input,const char* output,int preset) {
     std::ifstream f(input,std::ios::binary|std::ios::ate);if(!f||f.tellg()<=0||size_t(f.tellg())%8)return 3;
     std::vector<float> raw(size_t(f.tellg())/sizeof(float));f.seekg(0);f.read(reinterpret_cast<char*>(raw.data()),std::streamsize(raw.size()*sizeof(float)));if(!f)return 3;
     juce::ScopedJuceInitialiser_GUI gui;
-    SkellierProcessor processor;processor.applyFactory(preset);processor.prepareToPlay(44100,512);
+    auto processorStorage=std::make_unique<SkellierProcessor>();auto& processor=*processorStorage;processor.applyFactory(preset);processor.prepareToPlay(44100,512);
     const size_t frames=raw.size()/2,latency=size_t(processor.rackLatency());
     juce::MidiBuffer midi;std::ofstream out(output,std::ios::binary);if(!out)return 3;
     for(size_t start=0;start<frames+latency;start+=512){
@@ -48,7 +48,7 @@ static int benchmarkCrypts() {
     juce::ScopedJuceInitialiser_GUI gui;
     const int types[]={skl::Eq,skl::FastComp,skl::ProgramOpto,skl::DeEsserUnified,skl::SkellRubyQ,skl::NoiseGateUnified,skl::SkellMixHead,skl::FlangNative,skl::EchoUnified,skl::RoomUnified,skl::StereoUnified,skl::Limiter};
     for(int sr:{48000,96000,192000}){
-        SkellierProcessor p;auto start=Clock::now();p.prepareToPlay(sr,512);
+        auto processorStorage=std::make_unique<SkellierProcessor>();auto& p=*processorStorage;auto start=Clock::now();p.prepareToPlay(sr,512);
         const auto prepareMs=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
         for(int count:{skl::kPreviousSlots,skl::kNumSlots}){
             p.clearRack();for(int i=0;i<count;++i)if(!p.addModule(types[i%12],i))return 2;
@@ -94,9 +94,10 @@ int main(int argc, char** argv) {
     }
     if(!skl::ui::necromancerArtworkReady()||!skl::ui::litNecroCap().isValid()||skl::ui::litNecroCap().getWidth()!=256){std::fprintf(stderr,"Missing original Necromancer hero-dial artwork\n");return 1;}
     if(!skl::ui::demonReliefIsValid()){std::fprintf(stderr,"Demon relief atlas decode failed\n");return 1;}
+    std::printf("Processor object footprint: %zu bytes\n",sizeof(SkellierProcessor));
     try { processorRegression(); }
     catch(const std::exception& e) { std::fprintf(stderr,"Processor regression: %s\n",e.what()); return 1; }
-    SkellierProcessor processor;
+    auto processorStorage=std::make_unique<SkellierProcessor>();auto& processor=*processorStorage;
     processor.prepareToPlay(48000.0, 512);
     // Capture the actual new-instance editor before loading scene fixtures.
     using Clock=std::chrono::steady_clock;
@@ -213,6 +214,10 @@ int main(int argc, char** argv) {
         if(processor.slotType(1)!=skl::Empty)return 1;
         auto preview=tile->dragPreview();auto previewFile=output.getChildFile("library_drag_preview.png");previewFile.deleteFile();if(!skellcore::ui::headless::writePng(preview,previewFile))return 1;
         target.itemDragEnter(details);target.itemDropped(details);sync();if(processor.slotType(0)!=skl::Empty||processor.slotType(1)!=tile->type||processor.slotType(2)!=skl::Empty||!save("library_drop_complete.png"))return 1;
+        rackUI->onScale(.7f);target.showSlotMenu();bool balanceMenu=false;
+        visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=12)balanceMenu=true;});
+        if(!balanceMenu||!save("crypt_balance_menu.png"))return 1;
+        juce::PopupMenu::dismissAllActiveMenus();rackUI->onScale(1.f);
         juce::DragAndDropTarget::SourceDetails replace("mod:"+juce::String(tile->type),tile,target.getLocalBounds().getCentre());
         if(!target.isInterestedInDragSource(replace))return 1;target.itemDropped(replace);sync();if(processor.slotType(1)!=tile->type||processor.slotType(2)!=skl::Empty)return 1;processor.undo();sync();
         processor.undo();sync();if(processor.slotType(1)!=skl::Empty)return 1;
@@ -282,6 +287,11 @@ int main(int argc, char** argv) {
             juce::PopupMenu::dismissAllActiveMenus();
         }
         rackUI->onScale(1.f);std::puts("Main and compact effect popups fit at 80 and 125 percent");
+        processor.clearRack();if(!processor.addModule(skl::LookaheadLimit,0)||!processor.addModule(skl::Limiter,1)||!processor.addModule(skl::Eq,2))return 1;
+        sync();rackUI->revealSlot(0);rackUI->onScale(.7f);
+        for(int i=0;i<3;++i)if(!rack->slots[i]->exerciseSpriteBindings()||!rack->slots[i]->artworkLayoutIsValid())return 1;
+        if(!save("lookahead_70.png"))return 1;
+        rackUI->onScale(1.f);
         processor.clearRack();const int twentyOne[]={skl::NoiseGateUnified,skl::Tune,skl::Eq,skl::FastComp,skl::ProgramOpto,skl::DeEsserUnified,skl::FlangNative,skl::EchoUnified,skl::RoomUnified,skl::Doubler,skl::StereoUnified,skl::LevelUnified,skl::SkellRubyQ,skl::SkellMixHead,skl::SkellSSL,skl::Exciter,skl::Resonance,skl::AirUnified,skl::DriveUnified,skl::Trim,skl::Limiter};
         static_assert(sizeof(twentyOne)/sizeof(twentyOne[0])==skl::kNumSlots);
         for(int i=0;i<skl::kNumSlots;++i)if(!processor.addModule(twentyOne[i],i))return 1;

@@ -9,7 +9,7 @@ inline void recordingHostParity() {
     using namespace skl;
     constexpr int sr=44100,block=257;
     for(int index:{7,8}){
-        SkellierProcessor host;host.applyFactory(index);host.prepareToPlay(sr,block);
+        auto hostStorage=std::make_unique<SkellierProcessor>();auto& host=*hostStorage;host.applyFactory(index);host.prepareToPlay(sr,block);
         const auto& preset=factory()[size_t(index)];
         std::vector<std::unique_ptr<ModuleBase>> modules;
         std::vector<std::array<float,kMaxKnobs>> controls;
@@ -45,9 +45,10 @@ inline void recordingHostParity() {
 inline void processorRegression() {
     recordingHostParity();
     auto require=[](bool ok,const char* message) { if(!ok) throw std::runtime_error(message); };
-    SkellierProcessor p;
-    require(p.getParameters().size()==5+skl::kNumSlots*(9+skl::kSslExtraCount+skl::kAdvancedCount+1+skl::kNativeControlCount),"Parameter count changed unexpectedly");
-    require(skl::kNumRackTypes==53 && skl::ProgramOpto==16 && skl::Gate==17 && skl::Slap==25 && skl::SkellAirFX==26 && skl::SkellDeEsserFX==27 && skl::SkellDope==28 && skl::SkellMixHead==29 && skl::SkellRubyQ==30 && skl::SkellDemon==31 && skl::SkellSSL==32 && skl::SkellNoise==33,"Catalog identities changed");
+    static_assert(sizeof(SkellierProcessor)<128*1024,"Unexpected large processor stack footprint");
+    auto processorStorage=std::make_unique<SkellierProcessor>();auto& p=*processorStorage;
+    require(p.getParameters().size()==5+skl::kNumSlots*(11+skl::kSslExtraCount+skl::kAdvancedCount+1+skl::kNativeControlCount),"Parameter count changed unexpectedly");
+    require(skl::kNumRackTypes==54 && skl::ProgramOpto==16 && skl::Gate==17 && skl::Slap==25 && skl::SkellAirFX==26 && skl::SkellDeEsserFX==27 && skl::SkellDope==28 && skl::SkellMixHead==29 && skl::SkellRubyQ==30 && skl::SkellDemon==31 && skl::SkellSSL==32 && skl::SkellNoise==33,"Catalog identities changed");
     for(int s=0;s<skl::kNumSlots;++s)require(p.slotType(s)==skl::Empty,"New instance must be empty");
     require(p.matchingFactoryPreset()==3&&!p.canUndo(),"Empty factory default and clean undo history");
     p.prepareToPlay(48000,7);
@@ -70,7 +71,24 @@ inline void processorRegression() {
     orderedSlots(0,skl::kPreviousSlots);
     ordered("output_guard");ordered("recording_calibration");
     orderedSlots(skl::kPreviousSlots,skl::kNumSlots);
+    for(int s=0;s<skl::kNumSlots;++s){ordered(p.cryptMixId(s));ordered(p.cryptGainId(s));}
     auto set=[&](const juce::String& id,float real) { auto* parameter=p.apvts.getParameter(id); require(parameter!=nullptr,"Parameter missing"); parameter->setValueNotifyingHost(parameter->convertTo0to1(real)); };
+    // Native per-crypt mix/trim, automation, recall, and latency alignment.
+    require(p.addModule(skl::Trim,0),"Crypt balance fixture");set(p.knobId(0,0),skl::toNorm(skl::info(skl::Trim).knobs[0],6.f));
+    require(p.setCryptBalance(0,skl::Trim,.5f,-6.f),"Set crypt balance");
+    {juce::AudioBuffer<float> b(2,257);juce::MidiBuffer midi;
+     for(int j=0;j<80;++j){for(int c=0;c<2;++c)for(int i=0;i<257;++i)b.setSample(c,i,.1f);p.processBlock(b,midi);}
+     const float expected=.05f*(1.f+std::pow(10.f,.3f))*std::pow(10.f,-.3f);
+     require(std::abs(b.getSample(0,256)-expected)<1e-5f,"Parallel trim output");}
+    juce::MemoryBlock balanced;p.getStateInformation(balanced);p.undo();require(p.cryptMix(0)==1.f&&p.cryptGain(0)==0.f,"Crypt balance undo");
+    p.redo();require(std::abs(p.cryptMix(0)-.5f)<1e-6f&&std::abs(p.cryptGain(0)+6.f)<1e-5f,"Crypt balance redo");
+    p.clearRack();p.setStateInformation(balanced.getData(),int(balanced.getSize()));require(std::abs(p.cryptGain(0)+6.f)<1e-5f,"Crypt balance host recall");
+    auto balanceFile=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("skell-balance-",".skellrack");
+    require(p.saveRackPreset(balanceFile),"Save balanced rack");p.clearRack();require(p.loadRackPreset(balanceFile)&&std::abs(p.cryptMix(0)-.5f)<1e-6f,"Balanced rack recall");balanceFile.deleteFile();
+    p.clearRack();require(p.addModule(skl::Tune,0),"Parallel latency fixture");require(p.setCryptBalance(0,skl::Tune,0.f,0.f),"Dry Tune mix");
+    {const int latency=p.rackLatency();juce::AudioBuffer<float> b(2,latency+257);juce::MidiBuffer midi;b.clear();b.setSample(0,0,.2f);b.setSample(1,0,-.1f);p.processBlock(b,midi);
+     for(int i=0;i<b.getNumSamples();++i)require(b.getSample(0,i)==(i==latency?.2f:0.f)&&b.getSample(1,i)==(i==latency?-.1f:0.f),"Parallel Tune dry latency");}
+    p.clearRack();
     // Appended calibration is opt-in for explicit new main presets, never old state.
     require(p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"New empty rack calibration");
     p.applyFactory(7);require(p.apvts.getRawParameterValue("recording_calibration")->load()==1.f,"Main recording calibration");
@@ -440,14 +458,14 @@ inline void processorRegression() {
     p.moveSlot(0,1,true);require(p.canRedo(),"Failed copy discarded redo history");
     p.redo();require(p.slotType(finalBay)==skl::Empty,"Redo after failed copy failed");
     // Per-instance artwork must survive editor recreation and session save.
-    SkellierProcessor other; p.artworkChoices[0]=3;
+    auto otherStorage=std::make_unique<SkellierProcessor>();auto& other=*otherStorage; p.artworkChoices[0]=3;
     require(other.artworkChoices[0]==1,"Artwork leaked between instances");
     juce::MemoryBlock state; p.getStateInformation(state); p.artworkChoices[0]=0;
     p.setStateInformation(state.getData(),(int)state.getSize()); require(p.artworkChoices[0]==3,"Artwork state lost");
 #if !SKELLIERE_NATIVE_IMPORTS
     // Identical processing with display telemetry enabled and disabled.
     p.releaseResources();
-    {SkellierProcessor a,b;for(auto* q:{&a,&b}){q->prepareToPlay(48000,7);require(q->addModule(skl::DeEsserUnified,0)&&q->addModule(skl::StereoUnified,1)&&q->addModule(skl::LevelUnified,2),"Identity telemetry rack");}
+    {auto storageA=std::make_unique<SkellierProcessor>(),storageB=std::make_unique<SkellierProcessor>();auto& a=*storageA;auto& b=*storageB;for(auto* q:{&a,&b}){q->prepareToPlay(48000,7);require(q->addModule(skl::DeEsserUnified,0)&&q->addModule(skl::StereoUnified,1)&&q->addModule(skl::LevelUnified,2),"Identity telemetry rack");}
     b.addIdentityViewer();juce::AudioBuffer<float> x(2,63),y(2,63);juce::MidiBuffer midi;
     for(int block=0;block<100;++block){for(int c=0;c<2;++c)for(int n=0;n<63;++n)x.setSample(c,n,(c==0?.17f:-.29f)*std::sin(float(block*63+n)*.81f));y.makeCopyOf(x);a.processBlock(x,midi);b.processBlock(y,midi);for(int c=0;c<2;++c)for(int n=0;n<63;++n)require(x.getSample(c,n)==y.getSample(c,n),"Telemetry changed audio");}
     skl::ui::IdentitySignalFrame frame;require(b.readIdentitySignal(0,skl::DeEsserUnified,0,frame),"Missing real pre-effect spectrum frame");require(b.readIdentitySignal(1,skl::StereoUnified,0,frame),"Missing real post-effect stereo frame");require(!a.readIdentitySignal(0,skl::DeEsserUnified,0,frame),"Closed editor collected signal");require(b.takeJetPeak(2)>0.f,"Missing level meter signal");

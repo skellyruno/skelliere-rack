@@ -949,19 +949,22 @@ public:
         const auto thumb=t.toFloat();
         if(thumb.isEmpty())return;
         if(vertical){g.setColour(Colour(down?0xffaa9c82:over?0xff8f806b:0xff2a2722));g.fillRoundedRectangle(thumb,3.f);return;}
-        // Chassis-matched recessed track and satin nickel carriage. The
-        // rail remains visible at both sides; hover only warms the metal.
-        const auto rail=Rectangle<float>(float(x)+1,float(y)+2,float(w)-2,float(h)-4);
+        // Engraved rack rail, with recessed subdivisions and a substantial
+        // brushed-metal carriage. Same palette as the hardware faceplates.
+        const auto rail=Rectangle<float>(float(x)+1,float(y)+1,float(w)-2,float(h)-2);
         paintRecessedWindow(g,rail,3.f);
-        g.setColour(Colour(0xffac9676).withAlpha(.33f));g.drawHorizontalLine(int(rail.getY()+1),rail.getX()+4,rail.getRight()-4);
-        const auto slider=thumb.reduced(1.f,1.f);
+        auto lane=rail.reduced(3.f,3.f);
+        g.setColour(Colour(0xff40392e));g.drawHorizontalLine(int(lane.getCentreY()),lane.getX(),lane.getRight());
+        for(int i=0;i<=21;++i){const float xx=lane.getX()+lane.getWidth()*i/21.f;g.setColour(Colour(0xffb7a58a).withAlpha(i%5==0?.48f:.24f));g.drawVerticalLine(int(xx),lane.getY()+1,lane.getBottom()-1);}
+        const auto slider=thumb.reduced(1.f,0.f);
         if(slider.isEmpty())return;
-        const auto metal=Colour(down?0xffd4bb90:over?0xffc6b69a:0xff9b9080);
+        const auto metal=Colour(down?0xffcebda2:over?0xffb6a88e:0xff918779);
         g.setColour(Colour(0xff050504));g.fillRoundedRectangle(slider.translated(0,1),3.f);
-        g.setGradientFill(juce::ColourGradient::vertical(metal.brighter(.38f),slider.getY(),metal.darker(.57f),slider.getBottom()));g.fillRoundedRectangle(slider,3.f);
-        g.setColour(Colour(0xffeee0c7).withAlpha(.55f));g.drawHorizontalLine(int(slider.getY()+1),slider.getX()+3,slider.getRight()-3);
-        g.setColour(Colour(0xff3c3329));g.drawRoundedRectangle(slider.reduced(.35f),3.f,.7f);
-        if(slider.getWidth()>34){for(int j=-2;j<=2;++j){const int xx=int(slider.getCentreX()+j*4);g.setColour(Colour(0xff362e26));g.drawVerticalLine(xx,slider.getY()+3,slider.getBottom()-3);g.setColour(Colour(0xffd6c4aa).withAlpha(.6f));g.drawVerticalLine(xx+1,slider.getY()+3,slider.getBottom()-3);}}
+        g.setGradientFill(juce::ColourGradient::vertical(metal.brighter(.48f),slider.getY(),metal.darker(.62f),slider.getBottom()));g.fillRoundedRectangle(slider,3.f);
+        {juce::Graphics::ScopedSaveState scoped(g);g.reduceClipRegion(slider.reduced(1.f).toNearestInt());g.setOpacity(.13f);g.drawImage(brushedImage(),slider);g.setOpacity(1.f);}
+        g.setColour(Colour(0xfff3ddbb).withAlpha(.6f));g.drawHorizontalLine(int(slider.getY()+1),slider.getX()+4,slider.getRight()-4);
+        g.setColour(Colour(0xff3d3428));g.drawRoundedRectangle(slider.reduced(.35f),3.f,.7f);
+        if(slider.getWidth()>38){auto grip=slider.withSizeKeepingCentre(27.f,slider.getHeight()-4.f);paintRecessedWindow(g,grip,1.5f);for(int j=-2;j<=2;++j){const int xx=int(grip.getCentreX()+j*4);g.setColour(Colour(0xffc6b495));g.drawVerticalLine(xx,grip.getY()+2,grip.getBottom()-2);}}
 
     }
 };

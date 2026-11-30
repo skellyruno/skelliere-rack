@@ -222,8 +222,11 @@ inline const std::vector<ModulePreset>& baseModulePresets(int type) {
     static const std::vector<ModulePreset> flang={{"Velvet Chorus",{0,.32f,.4f,.42f,.6f,.23f}}, {"Slow Flange",{1,.48f,.3f,.38f,.5f,.28f}}, {"Wide Dimension",{3,.3f,.3f,.5f,.75f,.25f}}};
     static const std::vector<ModulePreset> delay={{"Short Slap",{48,.12f,.65f,0,0,.13f}}, {"Quarter Ping",{192,.3f,.65f,0,2,.2f}}, {"Dotted Echo",{144,.32f,.7f,.12f,0,.18f}}};
     static const std::vector<ModulePreset> glitch={{"Soft Gate",{1,2,.5f,.35f,0,.5f}}, {"Reverse Accent",{2,2,.65f,.3f,0,.45f}}, {"Octave Fragments",{0,1,.6f,.4f,-12,.4f}}};
+    static const std::vector<ModulePreset> lookahead={{"Vocal Peak Catch",{3,-2.5f,65}}, {"Transparent Safety",{0,-1.5f,90}}, {"Dense Bus",{4,-2,120}}};
+    static const std::vector<ModulePreset> limiter={{"Peak Safety",{0,-1.5f,80}}, {"Vocal Catch",{3,-2.5f,35}}};
+    static const std::vector<ModulePreset> eq={{"Low Mid Cleanup",{90,-1,-3,1,1}}, {"Close Presence",{100,-1,-1.5f,2,2}}, {"Soft Air",{75,0,-1,0,3}}};
     static const std::vector<ModulePreset> empty;
-    switch(type){case EchoUnified:return echo;case RoomUnified:return room;case DriveUnified:return drive;case FastComp:return fast;case BusComp:return bus;case ProgramOpto:return opto;case SkellRubyQ:return ruby;case Resonance:return soothe;case AirUnified:return air;case SkellMixHead:return mixhead;case FlangNative:return flang;case DelayNative:return delay;case GlitchNative:return glitch;default:return empty;}
+    switch(type){case LookaheadLimit:return lookahead;case Limiter:return limiter;case Eq:return eq;case EchoUnified:return echo;case RoomUnified:return room;case DriveUnified:return drive;case FastComp:return fast;case BusComp:return bus;case ProgramOpto:return opto;case SkellRubyQ:return ruby;case Resonance:return soothe;case AirUnified:return air;case SkellMixHead:return mixhead;case FlangNative:return flang;case DelayNative:return delay;case GlitchNative:return glitch;default:return empty;}
 }
 // Derive the effect versions from the exact factory chains, not duplicated recipes.
 // Old effect presets remain in their original order; new entries append.

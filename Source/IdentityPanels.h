@@ -5,11 +5,11 @@ namespace skl::ui {
 // Distinct instrument windows; only the GR/readout values are measured. All
 // filter/transfer linework is labeled as a schematic, not a spectrum analyzer.
 inline bool identityMeter(int t) noexcept {
-    return t==DynamicEQ||t==Multiband||t==Resonance||t==NoiseGateUnified||t==SmartGate||t==Gate||t==DeEsserUnified||t==FastComp||t==BusComp||t==Limiter;
+    return t==DynamicEQ||t==Multiband||t==Resonance||t==NoiseGateUnified||t==SmartGate||t==Gate||t==DeEsserUnified||t==FastComp||t==BusComp||(t==Limiter||t==LookaheadLimit);
 }
 inline bool identityArt(int t) noexcept { return importedType(t)||t==Exciter||t==Doubler||t==ClipUnified||t==Trim||t==Tune||t==DualFilter; }
 inline Colour identityInk(int t) noexcept {
-    switch(t){case FlangNative:return Colour(0xffa4d8df);case DelayNative:return Colour(0xffe4c88e);case GlitchNative:return Colour(0xffd6a6e8);case DynamicEQ:return Colour(0xff83c6d5);case Multiband:return Colour(0xffdcbd79);case Resonance:return Colour(0xffd3a4df);case NoiseGateUnified:case Gate:case SmartGate:return Colour(0xffa6db9c);case DeEsserUnified:return Colour(0xffe5b276);case FastComp:return Colour(0xfff3aa74);case BusComp:return Colour(0xff91c6d6);case Limiter:return Colour(0xffe99d81);case ClipUnified:return Colour(0xff9deac0);case LevelUnified:return Colour(0xffcde2b7);case Exciter:return Colour(0xffe8cb80);case Doubler:return Colour(0xff8ec9df);case Trim:return Colour(0xffc6d2c6);case Tune:return Colour(0xffc5f694);case DualFilter:return Colour(0xffd3d79a);case VoxRider:return Colour(0xffa7d4a1);case StereoUnified:return Colour(0xff91c6d6);default:return Colour(0xffff9271);}
+    switch(t){case FlangNative:return Colour(0xffa4d8df);case DelayNative:return Colour(0xffe4c88e);case GlitchNative:return Colour(0xffd6a6e8);case DynamicEQ:return Colour(0xff83c6d5);case Multiband:return Colour(0xffdcbd79);case Resonance:return Colour(0xffd3a4df);case NoiseGateUnified:case Gate:case SmartGate:return Colour(0xffa6db9c);case DeEsserUnified:return Colour(0xffe5b276);case FastComp:return Colour(0xfff3aa74);case BusComp:return Colour(0xff91c6d6);case LookaheadLimit:case Limiter:return Colour(0xffe99d81);case ClipUnified:return Colour(0xff9deac0);case LevelUnified:return Colour(0xffcde2b7);case Exciter:return Colour(0xffe8cb80);case Doubler:return Colour(0xff8ec9df);case Trim:return Colour(0xffc6d2c6);case Tune:return Colour(0xffc5f694);case DualFilter:return Colour(0xffd3d79a);case VoxRider:return Colour(0xffa7d4a1);case StereoUnified:return Colour(0xff91c6d6);default:return Colour(0xffff9271);}
 }
 inline void identityLabel(Graphics& g,juce::Rectangle<float> r,const juce::String& text,Colour c,float size=10.f,bool bold=true){g.setColour(c);g.setFont(font(size,bold).withExtraKerningFactor(.04f));g.drawFittedText(text,r.toNearestInt(),juce::Justification::centred,1);}
 inline void identityFrame(Graphics& g,juce::Rectangle<float> r,Colour ink,int type=Empty){
@@ -21,8 +21,8 @@ inline void identityFrame(Graphics& g,juce::Rectangle<float> r,Colour ink,int ty
     if(type!=Empty){g.setColour(Colour(0xffd9c6a1).withAlpha(.40f));g.drawHorizontalLine(int(r.getY()+2),r.getX()+8,r.getRight()-8);}
     // Individual instrument construction: machined limiter rails, brass
     // fast-compressor trim, dark optical scope rings and lacquered gate bezel.
-    const bool rails=type==Limiter||type==FastComp||type==Multiband;
-    if(rails){const auto brass=type==Limiter?Colour(0xff92968d):Colour(0xffa38a59);for(float xx:{r.getX()+3,r.getRight()-5}){auto rail=juce::Rectangle<float>(xx,r.getY()+10,2,r.getHeight()-20);g.setGradientFill(juce::ColourGradient(brass.brighter(.24f),rail.getX(),rail.getY(),brass.darker(.65f),rail.getRight(),rail.getBottom(),false));g.fillRoundedRectangle(rail,.8f);}}
+    const bool rails=(type==Limiter||type==LookaheadLimit)||type==FastComp||type==Multiband;
+    if(rails){const auto brass=(type==Limiter||type==LookaheadLimit)?Colour(0xff92968d):Colour(0xffa38a59);for(float xx:{r.getX()+3,r.getRight()-5}){auto rail=juce::Rectangle<float>(xx,r.getY()+10,2,r.getHeight()-20);g.setGradientFill(juce::ColourGradient(brass.brighter(.24f),rail.getX(),rail.getY(),brass.darker(.65f),rail.getRight(),rail.getBottom(),false));g.fillRoundedRectangle(rail,.8f);}}
     if(type==Resonance||type==NoiseGateUnified||type==SmartGate||type==Gate||type==DeEsserUnified||type==DualFilter){for(float xx:{r.getX()+5,r.getRight()-5})for(float yy:{r.getY()+5,r.getBottom()-5}){g.setColour(Colour(0xff151410));g.fillEllipse(xx-2.1f,yy-2.1f,4.2f,4.2f);g.setGradientFill(juce::ColourGradient(Colour(0xffa19c89),xx-1.5f,yy-1.5f,Colour(0xff3f3c33),xx+1.5f,yy+1.5f,false));g.fillEllipse(xx-1.5f,yy-1.5f,3,3);g.setColour(Colour(0xff27241f));g.drawLine(xx-1,yy+.6f,xx+1,yy-.6f,.55f);}}
     if(!paper){g.setGradientFill(juce::ColourGradient::vertical(juce::Colours::white.withAlpha(.075f),glass.getY(),juce::Colours::transparentWhite,glass.getY()+glass.getHeight()*.26f));g.fillRoundedRectangle(glass.withHeight(glass.getHeight()*.27f),2.f);}
 
@@ -117,7 +117,7 @@ inline void paintIdentityMini(Graphics& g,juce::Rectangle<float> r,int t){
         auto face=a.expanded(1.f);g.setGradientFill(juce::ColourGradient::vertical(Colour(0xffedc891),face.getY(),Colour(0xffae804a),face.getBottom()));g.fillRoundedRectangle(face,2.f);
         g.setColour(Colour(0xff493422));for(int i=0;i<7;++i){float theta=-.95f+i*.32f;g.drawLine(face.getCentreX()+std::sin(theta)*w*.42f,face.getBottom()-2-std::cos(theta)*h*.85f,face.getCentreX()+std::sin(theta)*w*.31f,face.getBottom()-2-std::cos(theta)*h*.62f,.7f);}
         g.setColour(Colour(0xff8c2b13));g.drawLine(face.getCentreX(),face.getBottom()-2,face.getX()+w*.32f,face.getY()+3,1.2f);
-    }else if(t==Limiter){
+    }else if((t==Limiter||t==LookaheadLimit)){
         g.setColour(c.withAlpha(.8f));g.drawHorizontalLine(int(y+h*.25f),x,x+w);
         juce::Path p;p.startNewSubPath(x,y+h*.82f);p.lineTo(x+w*.27f,y+h*.61f);p.lineTo(x+w*.45f,y+h*.25f);p.lineTo(x+w*.75f,y+h*.25f);p.lineTo(x+w,y+h*.57f);g.strokePath(p,juce::PathStrokeType(1.5f));
     }else if(t==Multiband||t==BusComp||t==DeEsserUnified||t==Resonance){int n=t==Multiband?6:t==Resonance?9:t==DeEsserUnified?7:5;for(int i=0;i<n;++i){float height=h*(t==Resonance||t==DeEsserUnified?.24f+.68f*std::exp(-.5f*std::pow((i-(n-1)*.5f)/1.6f,2.f)):.75f);g.setColour(c.withAlpha(t==Resonance||t==DeEsserUnified?.75f:.8f));g.fillRoundedRectangle(x+i*w/n+1,y+(h-height)*.5f,w/n-2,height,1);}}

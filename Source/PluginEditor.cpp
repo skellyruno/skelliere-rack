@@ -362,6 +362,11 @@ void SlotComponent::rebuild() {
                 if(k.unit==Unit::Scalar)return juce::String(v,1);
                 return knobText(k,float(n));},capColour(mi.cat),pointerColour(mi.cat),double(detune?.5f:human?0.f:ext?sslDefault(extIndex):defaultNorm(type,j)),
                                                    k.steps > 1 ? 1.0 / (double) (k.steps - 1) : 0.0);
+            if(k.steps==0&&type!=SkellSSL){
+                cell->slider.textFromValueFunction=[k](double n){return juce::String(typedControlText(k,float(n)));};
+                cell->slider.typedParser=[k](const juce::String& text,float& value){return typedControlValue(k,text.toStdString(),value);};
+                cell->slider.setTooltip("Drag to adjust / right-click to enter an exact value");
+            }
             if(k.steps==2&&type!=Tune){
                 cell->slider.getProperties().set("colorSwitch",true);
                 cell->slider.getProperties().set("dopeSwitch",type==SkellDope);
@@ -485,6 +490,15 @@ bool SlotComponent::exerciseSpriteBindings() {
         p->setValueNotifyingHost(0);ok=ok&&std::abs(cells[i]->slider.getValue())<1e-5;
         cells[i]->slider.setValue(1,juce::sendNotificationSync);ok=ok&&std::abs(p->getValue()-1)<1e-5;
         auto& slider=cells[i]->slider;
+        if(slider.typedParser){
+            const float testValue=.5f;
+            // The parser and actual attached slider must agree on real units.
+            float parsed=0.f;
+            ok=slider.typedParser(slider.getTextFromValue(testValue),parsed)&&ok;
+            if(ok){slider.setValue(parsed,juce::sendNotificationSync);ok=std::abs(p->getValue()-parsed)<1e-5f&&std::abs(parsed-testValue)<1e-5f&&ok;}
+            const auto before=p->getValue();
+            ok=!slider.typedParser("invalid value",parsed)&&p->getValue()==before&&ok;
+        }
         if(slider.isSwitch()){
             const bool horizontal=bool(slider.getProperties().getWithDefault("tapeSelector",false))||bool(slider.getProperties().getWithDefault("sslSwitch",false));
             for(int value:{0,0,1,1,0}){
@@ -703,9 +717,9 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         if(type==FastComp){pg.setFont(font(8.f,true).withExtraKerningFactor(.075f));pg.setColour(ink.withAlpha(.78f));pg.drawFittedText("FET LIMITING AMPLIFIER",Rectangle<int>(12,80,w-24,13),juce::Justification::centred,1);}
         const auto layout=originalLayout(type,w,editing);
         if(type==FastComp){auto collar=layout.meter.toFloat().expanded(8.f,9.f);const auto metal=nativeChoice==3?Colour(0xff222324):Colour(0xff227ca8);pg.setGradientFill(juce::ColourGradient::vertical(metal.brighter(.25f),collar.getY(),metal.darker(.55f),collar.getBottom()));pg.fillRoundedRectangle(collar,4);paintAnalogWear(pg,collar,false,763,.65f);pg.setColour(Colour(0xffb8c0b6).withAlpha(.6f));pg.drawRoundedRectangle(collar,4,.8f);}
-        if(nativeChoice==1&&(type==BusComp||type==Limiter||type==Multiband||type==DynamicEQ||type==Resonance||type==Exciter||type==Doubler||type==Trim||type==DualFilter)){
+        if(nativeChoice==1&&(type==BusComp||(type==Limiter||type==LookaheadLimit)||type==Multiband||type==DynamicEQ||type==Resonance||type==Exciter||type==Doubler||type==Trim||type==DualFilter)){
             // Recessed control bays and mechanical trim, never covering labels/knobs.
-            const int top=(type==Limiter?layout.cells[1]:layout.cells[0]).getY()-5, bottom=editing?h-54:h-23;
+            const int top=((type==Limiter||type==LookaheadLimit)?layout.cells[1]:layout.cells[0]).getY()-5, bottom=editing?h-54:h-23;
             if(bottom>top+15){auto bay=Rectangle<float>(10.f,float(top),float(w-20),float(bottom-top));
                 pg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff080b0a).withAlpha(.22f),bay.getY(),Colour(0xff080909).withAlpha(.05f),bay.getBottom()));pg.fillRoundedRectangle(bay,3.f);
                 pg.setColour(Colour(0xff080909).withAlpha(.6f));pg.drawRoundedRectangle(bay,3.f,.9f);pg.setColour(ink.withAlpha(.24f));pg.drawRoundedRectangle(bay.reduced(1),2.f,.6f);
@@ -931,6 +945,11 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
         }
     }else{
         menu.addSectionHeader(displayName(type));
+        juce::PopupMenu mixMenu,gainMenu;
+        for(int i=0;i<=10;++i)mixMenu.addItem(400+i,juce::String(i*10)+"%",true,std::abs(proc.cryptMix(index)-i*.1f)<.005f);
+        for(int i=-24;i<=12;i+=2)gainMenu.addItem(500+i+24,juce::String(i)+" dB",true,std::abs(proc.cryptGain(index)-i)<.05f);
+        menu.addSubMenu("Crypt Mix / "+juce::String(proc.cryptMix(index)*100.f,0)+"%",mixMenu);
+        menu.addSubMenu("Crypt Gain / "+juce::String(proc.cryptGain(index),1)+" dB",gainMenu);
         menu.addItem(10,proc.monitoredCrypt()==index?"Stop signal monitoring":"Monitor signal levels");
         menu.addItem(1,proc.slotOn(index)?"Bypass effect":"Enable effect");
         menu.addItem(2,proc.soloSlot.load()==index?"Exit solo":"Solo effect");
@@ -963,6 +982,10 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
             if(!catalogVisible(choice-100))return;
             if(originalType==Empty?p.addModule(choice-100,slot):p.replaceModule(choice-100,slot)){if(safe->onSelected)safe->onSelected(slot);if(safe->onNotice)safe->onNotice(juce::String(displayName(choice-100))+" added to crypt "+slotLetter(slot));}
             else if(safe->onNotice)safe->onNotice("Unable to add effect");
+        }else if(choice>=400&&choice<=410){
+            p.setCryptBalance(slot,originalType,float(choice-400)*.1f,p.cryptGain(slot));
+        }else if(choice>=500&&choice<=536){
+            p.setCryptBalance(slot,originalType,p.cryptMix(slot),float(choice-524));
         }else if(choice==10){
             p.monitorCrypt(p.monitoredCrypt()==slot?-1:slot);
         }else if(choice==1){
@@ -1317,7 +1340,7 @@ void PathStrip::paint(Graphics& g) {
                 case RoomUnified:label="VERB";break;
                 case Doubler:label="DBL";break;
                 case StereoUnified:label="STEREO";break;
-                case Limiter:label="LIMIT";break;
+                case LookaheadLimit:case Limiter:label="LIMIT";break;
                 default:label=label.fromFirstOccurrenceOf("Skell ",false,false).toUpperCase().substring(0,6);break;
             }
             label=juce::String::charToString(juce::juce_wchar('A'+s))+"\n"+label;
@@ -1575,7 +1598,7 @@ void RackUI::timerCallback() {
             const bool valid=proc.readCryptLevels(levels);
             if(valid&&levels.sequence!=lastProbeSequence){lastProbeSequence=levels.sequence;lastProbeTime=artworkNow;}
             if(valid&&artworkNow-lastProbeTime<1000.){
-                lcd.setIdleText("CRYPT "+slotLetter(monitored)+"  RMS  "+juce::String(levels.inDb,1)+" > "+juce::String(levels.outDb,1)+" dB  |  PEAK "+juce::String(levels.peakDb,1));
+                lcd.setIdleText("CRYPT "+slotLetter(monitored)+"  RMS  "+juce::String(levels.inDb,1)+" > "+juce::String(levels.outDb,1)+" dB  |  PEAK "+juce::String(levels.peakDb,1)+"  |  CORR "+juce::String(levels.correlation,2));
             }else lcd.setIdleText("CRYPT "+slotLetter(monitored)+"  /  PLAY AUDIO TO MEASURE");
         }
     }else if(lastProbeSlot>=0){lastProbeSlot=-1;lcd.setIdleText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");}

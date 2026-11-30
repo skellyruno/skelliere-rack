@@ -6,6 +6,7 @@
 #include "OriginalPanel.h"
 #include "RackGeometry.h"
 #include "ArtworkMotion.h"
+#include "TypedControl.h"
 
 namespace skl::ui {
 
@@ -26,6 +27,18 @@ public:
         bool isSwitch() { return bool(getProperties().getWithDefault("colorSwitch",false)); }
         bool isChoice(){return getProperties().contains("modeChoices");}
         bool choicePopupGesture=false;
+        std::function<bool(const juce::String&,float&)> typedParser;
+        void showTypedEntry(){
+            auto* dialog=new juce::AlertWindow(getTitle(),"Enter an exact value with its unit",juce::MessageBoxIconType::NoIcon,this);
+            dialog->addTextEditor("value",getTextFromValue(getValue()));
+            dialog->addButton("Apply",1,juce::KeyPress(juce::KeyPress::returnKey));dialog->addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
+            juce::Component::SafePointer<ControlSlider> safe(this);juce::Component::SafePointer<juce::AlertWindow> box(dialog);
+            dialog->enterModalState(true,juce::ModalCallbackFunction::create([safe,box](int result){
+                if(result!=1||safe==nullptr||box==nullptr||!safe->typedParser)return;
+                float value=0.f;if(safe->typedParser(box->getTextEditorContents("value"),value))safe->setValue(value,juce::sendNotificationSync);
+                else juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Invalid value","Use a valid number and unit within the control's range.");
+            }),true);
+        }
         // Clicking a labeled position is idempotent, not a toggle. The
         // horizontal MixHead and compact SSL switches use left/right; other
         // binary keys use top/bottom. Keep the same Slider attachment/ID.
@@ -47,6 +60,7 @@ public:
                 if(auto* parent=findParentComponentOfClass<juce::AudioProcessorEditor>())options=options.withParentComponent(parent);
                 menu.showMenuAsync(options,[safe,count=labels.size()](int item){if(safe!=nullptr&&item>0&&item<=count&&count>1)safe->setValue(double(item-1)/(count-1),juce::sendNotificationSync);});
             }
+            else if(e.mods.isPopupMenu()&&typedParser){choicePopupGesture=true;showTypedEntry();}
             else if(isSwitch() && !e.mods.isPopupMenu()){grabKeyboardFocus();selectSwitchAt(e.position);}
             else juce::Slider::mouseDown(e);
         }
