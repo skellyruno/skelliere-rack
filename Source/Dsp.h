@@ -83,6 +83,15 @@ struct DelayLine {
         if(d<0||d>=valid)return 0.f;
         int p=w-1-d;if(p<0)p+=count;return (*storage)[offset+std::size_t(p)];
     }
+    // Contiguous four-point read for pitch-shift interpolation. Keep the
+    // original logical-clear semantics near the warm-up and wrap boundaries.
+    inline std::array<float,4> fourBehind(int d) const noexcept {
+        if(d>=0 && d<=valid-4){
+            int p=w-1-d;if(p<0)p+=count;
+            if(p>=3){const auto* end=storage->data()+offset+std::size_t(p);return {end[0],end[-1],end[-2],end[-3]};}
+        }
+        return {sampleBehind(d),sampleBehind(d+1),sampleBehind(d+2),sampleBehind(d+3)};
+    }
     inline float read(float d) const noexcept {
         d=std::clamp(d,1.f,float(count-2));const int i=int(d);const float fr=d-float(i);
         return sampleBehind(i)*(1-fr)+sampleBehind(i+1)*fr;

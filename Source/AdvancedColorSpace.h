@@ -49,7 +49,7 @@ class PitchDoublerCandidate {
 public:
     struct Voice { float delayMs=18,cents=8,pan=-1,gain=1; };
     void prepare(double sr){rate=std::clamp(std::isfinite(sr)?sr:48000.,8000.,384000.);for(auto& l:lines)l.prepare(int(rate*.14)+8);set(18,8,.8f,.25f);reset();}
-    void reset() noexcept {for(auto& l:lines)l.clear();phase={0.,.25};seeded=false;}
+    void reset() noexcept {for(auto& l:lines)l.clear();phase={0.,.25};seeded=false;settled=false;}
     void set(float delayMs,float cents,float width,float mix) noexcept {
         const float c=bounded(cents,0,20,8),w=bounded(width,0,1,.8f);
         setVoices({Voice{delayMs,c,-w,1},Voice{delayMs,-c,w,1}},mix);
@@ -58,16 +58,21 @@ public:
         targetWet=bounded(mix,0,1,.25f);
         const auto maxSpan=rate*.001*bounded(sweepMs,8,45,32);
         for(int j=0;j<2;++j){const auto& v=voices[j];auto& t=target[j];t.base=bounded(v.delayMs,8,65,18)*rate*.001;t.span=std::min(maxSpan,t.base*.85);t.slope=1-std::pow(2.,bounded(v.cents,-35,35,j? -8:8)/1200.);t.pan=bounded(v.pan,-1,1,j?.8f:-.8f);t.gain=bounded(v.gain,0,1,1);}
-        slew=onePole(rate,20);
+        slew=onePole(rate,20);settled=false;
     }
     std::array<float,2> process(float x,float y,int channels=2) noexcept {
         x=sane(x);y=sane(y);// Dual-mono remains identical; stereo side information no longer cancels before the wet voices.
         lines[0].write(x);lines[1].write(channels==1?x:y);
-        if(!seeded){current=target;wet=targetWet;seeded=true;}
-        wet=blend(wet,targetWet,slew);float l=0,r=0,lg=0,rg=0;
-        for(int j=0;j<2;++j){auto& c=current[j];const auto& t=target[j];c.base=blend(c.base,t.base,slew);c.span=blend(c.span,t.span,slew);c.slope=blend(c.slope,t.slope,slew);c.pan=blend(c.pan,t.pan,slew);c.gain=blend(c.gain,t.gain,slew);
+        if(!seeded){current=target;wet=targetWet;seeded=true;settled=false;}
+        if(!settled){wet=blend(wet,targetWet,slew);bool done=wet==targetWet;
+            for(int j=0;j<2;++j){auto& c=current[j];const auto& t=target[j];c.base=blend(c.base,t.base,slew);c.span=blend(c.span,t.span,slew);c.slope=blend(c.slope,t.slope,slew);c.pan=blend(c.pan,t.pan,slew);c.gain=blend(c.gain,t.gain,slew);
+                step[j]=c.slope/c.span;panL[j]=float((1-c.pan)*.5);panR[j]=float((1+c.pan)*.5);gainL[j]=float(c.gain*(1-c.pan)*.5);gainR[j]=float(c.gain*(1+c.pan)*.5);done=done&&c.base==t.base&&c.span==t.span&&c.slope==t.slope&&c.pan==t.pan&&c.gain==t.gain;}
+            settled=done;
+        }
+        float l=0,r=0,lg=0,rg=0;
+        for(int j=0;j<2;++j){const auto& c=current[j];
             const double p=phase[j],q=p<.5?p+.5:p-.5;const float a=float(.5-.5*std::cos(2*kPi*p));const float voice=(a*readCubic(lines[j],float(c.base+c.span*p))+(1-a)*readCubic(lines[j],float(c.base+c.span*q)))*float(c.gain);
-            phase[j]+=c.slope/c.span;phase[j]-=std::floor(phase[j]);l+=voice*float((1-c.pan)*.5);r+=voice*float((1+c.pan)*.5);lg+=float(c.gain*(1-c.pan)*.5);rg+=float(c.gain*(1+c.pan)*.5);}
+            phase[j]+=step[j];phase[j]-=std::floor(phase[j]);l+=voice*panL[j];r+=voice*panR[j];lg+=gainL[j];rg+=gainR[j];}
         const float normalizer=1/std::max(1.f,std::max(lg,rg));l*=normalizer;r*=normalizer;
         return {sane(x*(1-wet)+wet*(channels==1?.5f*(l+r):l)),channels==1?0.f:sane(y*(1-wet)+wet*r)};
     }
@@ -76,13 +81,13 @@ private:
     // sample extrema so a hot input cannot overshoot during interpolation.
     static float readCubic(const DelayLine& l,float d) noexcept {
         const int n=l.size();d=std::clamp(d,2.f,float(n-3));const int i=int(d);const float t=d-float(i);
-        const float a=l.sampleBehind(i-1),b=l.sampleBehind(i),c=l.sampleBehind(i+1),e=l.sampleBehind(i+2);
+        const auto points=l.fourBehind(i-1);const float a=points[0],b=points[1],c=points[2],e=points[3];
         const float v=b+.5f*t*(c-a+t*(2*a-5*b+4*c-e+t*(3*(b-c)+e-a)));
         return std::clamp(v,std::min({a,b,c,e}),std::max({a,b,c,e}));
     }
     struct State {double base=864,span=768,slope=0,pan=0,gain=1;};
     static float bounded(float v,float lo,float hi,float def) noexcept{return std::clamp(std::isfinite(v)?v:def,lo,hi);}
     template<class T>static T blend(T old,T want,float p) noexcept{return std::abs(old-want)<T(1e-4)?want:want+T(p)*(old-want);}
-    double rate=48000;float wet=.25f,targetWet=.25f,slew=0;bool seeded=false;std::array<double,2>phase{};std::array<State,2> target{},current{};std::array<DelayLine,2> lines;
+    double rate=48000;float wet=.25f,targetWet=.25f,slew=0;bool seeded=false,settled=false;std::array<double,2>phase{},step{};std::array<float,2>panL{},panR{},gainL{},gainR{};std::array<State,2> target{},current{};std::array<DelayLine,2> lines;
 };
 }

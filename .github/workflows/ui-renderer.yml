@@ -2,9 +2,9 @@ name: Skelliere Rack / Real JUCE editor screenshot
 on:
   push:
     branches: [main]
-    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackCaptureArgs.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', '.github/workflows/ui-renderer.yml']
+    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackRealtimeAudit.h', 'tools/analysis/rt_audit_summary.py', 'tools/analysis/test_rt_audit_summary.py', 'tools/RackCaptureArgs.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', '.github/workflows/ui-renderer.yml']
   pull_request:
-    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackCaptureArgs.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', '.github/workflows/ui-renderer.yml']
+    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackRealtimeAudit.h', 'tools/analysis/rt_audit_summary.py', 'tools/analysis/test_rt_audit_summary.py', 'tools/RackCaptureArgs.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', '.github/workflows/ui-renderer.yml']
   workflow_dispatch:
 
 concurrency:
@@ -36,6 +36,25 @@ jobs:
         with:
           name: Skelliere-Local-Windows-Editor-Renderer
           path: local-renderer/
+          if-no-files-found: error
+      - name: Validate diagnostic timing schema (not a hardware timing gate)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build -Recurse -File -Filter SkelliereRackUIRenderer.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Missing diagnostic executable' }
+          python -m unittest discover -s tools/analysis -p test_rt_audit_summary.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic analyzer tests failed' }
+          New-Item -ItemType Directory -Force realtime-audit | Out-Null
+          & $exe.FullName --rt-audit realtime-audit/rack.csv 192000 257 2 300 burst rack 1
+          if ($LASTEXITCODE -ne 0) { throw 'Native rack timing smoke failed' }
+          & $exe.FullName --rt-audit realtime-audit/control.csv 192000 257 2 300 paced control 0
+          if ($LASTEXITCODE -ne 0) { throw 'Fixed-work timing smoke failed' }
+          python tools/analysis/rt_audit_summary.py realtime-audit/rack.csv realtime-audit/control.csv --expected 300 --output realtime-audit/summary.json
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic trace validation failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Skelliere-Realtime-Diagnostic-Smoke
+          path: realtime-audit/*
           if-no-files-found: error
       - name: Capture Quick4 scenes and actual startup preset menu
         shell: pwsh

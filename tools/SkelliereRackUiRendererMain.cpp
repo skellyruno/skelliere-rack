@@ -21,6 +21,7 @@
 #undef max
 #endif
 #include "../tests/ProcessorRegression.h"
+#include "RackRealtimeAudit.h"
 
 static void visit(juce::Component& component, const std::function<void(juce::Component&)>& action) {
     action(component);
@@ -79,7 +80,9 @@ static int benchmarkCrypts() {
 // are diagnostic only and do not run in the plugin callback itself.
 static double threadCpuMs(){
 #if JUCE_WINDOWS
-    FILETIME a,b,k,u;if(!GetThreadTimes(GetCurrentThread(),&a,&b,&k,&u))return -1.;ULARGE_INTEGER kernel,user;kernel.LowPart=k.dwLowDateTime;kernel.HighPart=k.dwHighDateTime;user.LowPart=u.dwLowDateTime;user.HighPart=u.dwHighDateTime;return (kernel.QuadPart+user.QuadPart)*.0001;
+    // GetThreadTimes can advance in 15.625 ms increments. It cannot classify
+    // sub-millisecond CPU misses. Use --rt-audit for raw thread cycle telemetry.
+    return -1.;
 #elif defined(CLOCK_THREAD_CPUTIME_ID)
     timespec t{};if(clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t)!=0)return -1.;return t.tv_sec*1000.+t.tv_nsec*1e-6;
 #else
@@ -121,6 +124,7 @@ static int benchmarkSwitch(){
     }return 0;
 }
 int main(int argc, char** argv) {
+    if(argc>=2&&juce::String(argv[1])=="--rt-audit")return rackaudit::run(argc,argv);
     if(argc==2&&juce::String(argv[1])=="--bench-switch")return benchmarkSwitch();
     if(argc==2&&juce::String(argv[1])=="--bench-multi")return benchmarkMulti();
     if(argc==2&&juce::String(argv[1])=="--bench-crypts")return benchmarkCrypts();
