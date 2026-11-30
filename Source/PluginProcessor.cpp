@@ -52,7 +52,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout SkellierProcessor::createLay
     layout.add(std::make_unique<AudioParameterBool>(ParameterID{"bypass", 1}, "Bypass All", false));
     StringArray names;
     for (int t = 0; t < kNumTypes; ++t) names.add(info(t).name);
-    for (int s = 0; s < kNumSlots; ++s) {
+    auto appendSlots=[&](int begin,int end){
+    for (int s = begin; s < end; ++s) {
         const String slot = String::charToString((juce_wchar) ('A' + s));
         layout.add(std::make_unique<AudioParameterChoice>(ParameterID{typeId(s), 1}, "Slot " + slot + " Module", names, 0));
         layout.add(std::make_unique<AudioParameterBool>(ParameterID{onId(s), 1}, "Slot " + slot + " On", true));
@@ -62,16 +63,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout SkellierProcessor::createLay
     }
     // Append extension parameters after every legacy parameter. An integer range
     // keeps extension automation stable when more effects are assigned later.
-    for (int s = 0; s < kNumSlots; ++s)
+    for (int s = begin; s < end; ++s)
         layout.add(std::make_unique<AudioParameterInt>(ParameterID{extraId(s), 1},
             "Slot " + String(s + 1) + " Extra Effect", 0, 127, 0));
-    for(int slot=0;slot<kNumSlots;++slot)for(int i=0;i<kSslExtraCount;++i){
+    for(int slot=begin;slot<end;++slot)for(int i=0;i<kSslExtraCount;++i){
         const auto& c=sslControl(i);
         layout.add(std::make_unique<AudioParameterFloat>(ParameterID{sslId(slot,i),1},
             "Slot "+String(slot+1)+" SSL "+c.id,NormalisableRange<float>(0.f,1.f,0.f),sslDefault(i)));
     }
     // Append, never reorder the original 243 host parameters. Engine defaults to legacy.
-    for(int slot=0;slot<kNumSlots;++slot)for(int i=0;i<kAdvancedCount;++i){
+    for(int slot=begin;slot<end;++slot)for(int i=0;i<kAdvancedCount;++i){
         const auto k=advancedSpec(i);juce::String name="Slot "+juce::String(slot+1)+" Advanced ";
         if(i>=advCross&&i<advBand)name+="Crossover "+juce::String(i-advCross+1);
         else if(i>=advBand&&i<advFloating)name+="Band "+juce::String((i-advBand)/7+1)+" "+k.label;
@@ -81,16 +82,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout SkellierProcessor::createLay
         layout.add(std::make_unique<AudioParameterFloat>(ParameterID{advancedId(slot,i),1},name,NormalisableRange<float>(0.f,1.f,k.steps>1?1.f:0.f),advancedDefault(i)));
     }
     // Append after existing advanced parameters; preserve host IDs and order.
-    for(int s=0;s<kNumSlots;++s)layout.add(std::make_unique<AudioParameterFloat>(ParameterID{humanizeId(s),1},"Slot "+String(s+1)+" Tune Humanize",NormalisableRange<float>(0.f,1.f,0.f),0.f));
+    for(int s=begin;s<end;++s)layout.add(std::make_unique<AudioParameterFloat>(ParameterID{humanizeId(s),1},"Slot "+String(s+1)+" Tune Humanize",NormalisableRange<float>(0.f,1.f,0.f),0.f));
     // Dedicated, append-only native controls; never change old knob IDs.
-    for(int slot=0;slot<kNumSlots;++slot)for(int i=0;i<kNativeControlCount;++i){
+    for(int slot=begin;slot<end;++slot)for(int i=0;i<kNativeControlCount;++i){
         const auto spec=nativeSpec(i);auto name="Slot "+String(slot+1)+" Native "+spec.label;
         if(i>=nGlitchState)name+=" "+String((i>=nGlitchProbability?i-nGlitchProbability:i-nGlitchState)+1);
         layout.add(std::make_unique<AudioParameterFloat>(ParameterID{nativeId(slot,i),1},name,NormalisableRange<float>(0.f,1.f,spec.steps>1?1.f/float(spec.steps-1):0.f),nativeDefault(i)));
     }
+    };
+    appendSlots(0,kPreviousSlots);
     layout.add(std::make_unique<AudioParameterBool>(ParameterID{"output_guard",1}, "Output Peak Guard", false));
     // Append after every existing parameter, including the output guard.
     layout.add(std::make_unique<AudioParameterBool>(ParameterID{"recording_calibration",1}, "Recording Calibration", false));
+    // New banks follow the entire previous host parameter list.
+    appendSlots(kPreviousSlots,kNumSlots);
     return layout;
 }
 
@@ -99,6 +104,7 @@ SkellierProcessor::SkellierProcessor()
                                       .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "SKELLIERE", createLayout()) {
     for (int s = 0; s < kNumSlots; ++s) {
+        bandSolo[s].store(-1);artworkChoices[s].store(1);nativeModel[s].store(-1);
         typeRaw[s] = apvts.getRawParameterValue(typeId(s));
         extraRaw[s] = apvts.getRawParameterValue(extraId(s));
         onRaw[s] = apvts.getRawParameterValue(onId(s));
@@ -160,6 +166,7 @@ skl::ModuleBase* SkellierProcessor::moduleFor(int slot, int type, int tuneSlot) 
 }
 
 void SkellierProcessor::clearMeterTelemetry() noexcept {
+    cryptProbe.reset();
     for(auto& capture:identitySignals)capture.reset();
     for(int s=0;s<kNumSlots;++s){meterType[size_t(s)].store(Empty,std::memory_order_release);rackReduction[size_t(s)].store(0,std::memory_order_relaxed);for(auto& b:bandReduction[size_t(s)])b.store(0,std::memory_order_relaxed);jetPeak[size_t(s)].store(0,std::memory_order_relaxed);exciterPeak[size_t(s)].store(0,std::memory_order_relaxed);}
 }
@@ -302,6 +309,16 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     const bool calibrate=calibrationRaw->load(std::memory_order_relaxed)>.5f&&solo<0;
     float measuredJet[kNumSlots]{},measuredExciter[kNumSlots]{};
     const bool identityOpen=identityViewers.load(std::memory_order_relaxed)>0;
+    const auto probeToken=cryptProbe.request();
+    const int probeSlot=CryptLevelProbe::slot(probeToken);
+    const auto probeRevision=slotRevision(probeSlot);
+    CryptEnergy probeIn,probeOut;
+    // Scope covers every module path, including sample-accurate Glitch MIDI.
+    struct ProbeScope {
+        juce::AudioBuffer<float>& audio;CryptEnergy* output;
+        ProbeScope(juce::AudioBuffer<float>& b,CryptEnergy* in,CryptEnergy* out):audio(b),output(out){if(in)in->add(b.getReadPointer(0),b.getNumChannels()>1?b.getReadPointer(1):nullptr,b.getNumSamples());}
+        ~ProbeScope(){if(output)output->add(audio.getReadPointer(0),audio.getNumChannels()>1?audio.getReadPointer(1):nullptr,audio.getNumSamples());}
+    };
 
     for (int start = 0; start < total; start += maxBlock) {
         const int len = juce::jmin(maxBlock, total - start);
@@ -341,6 +358,8 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
             float k[kMaxKnobs];
             for (int i = 0; i < kMaxKnobs; ++i) k[i] = kRaw[s][i]->load();
             const bool active=onRaw[s]->load()>0.5f && (solo<0||solo==s);
+            const bool monitor=active&&s==probeSlot;
+            ProbeScope probe(chunk,monitor?&probeIn:nullptr,monitor?&probeOut:nullptr);
             if(type==SkellSSL){std::array<float,kSslExtraCount> ext{};for(int j=0;j<kSslExtraCount;++j)ext[j]=sslRaw[s][j]->load(std::memory_order_relaxed);static_cast<RecoveredSSL*>(m)->setExtended(ext);}
             if(hasAdvancedEngine(type)){AdvancedValues ext{};for(int j=0;j<kAdvancedCount;++j)ext[j]=advancedRaw[s][j]->load(std::memory_order_relaxed);static_cast<AdvancedRackModule*>(m)->setExtended(ext,bandSolo[size_t(s)].load(std::memory_order_relaxed));}
             if(type==Tune){auto* tune=static_cast<skl::SkellyTune*>(m);tune->setHumanize(humanizeRaw[s]->load(std::memory_order_relaxed));tune->setReferenceA(tuneReferenceHz(k[5]));}
@@ -382,6 +401,8 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
         for(int i=0;i<len;++i)if(calibrationOutput[size_t(i)]!=1.f)
             for(int c=0;c<ch;++c)chunk.getWritePointer(c)[i]*=calibrationOutput[size_t(i)];
     }
+    if(probeSlot>=0&&slotRevision(probeSlot)==probeRevision)cryptProbe.finish(probeToken,probeRevision,sampleRate_,probeIn,probeOut);
+    else cryptProbe.reset();
     inPeak.store(juce::jmax(inPeak.load(),calibratedInputPeak));
 
     for(int s=0;s<kNumSlots;++s) {
@@ -815,7 +836,7 @@ bool SkellierProcessor::saveRackPreset(const juce::File& file) const {
 }
 bool SkellierProcessor::loadRackPreset(const juce::File& file){
     auto xml=readPresetXml(file);if(!xml||!xml->hasTagName("RACK"))return false;
-    const int importedSlots=xml->getNumChildElements();if(importedSlots!=8&&importedSlots!=kNumSlots)return false;
+    const int importedSlots=xml->getNumChildElements();if(importedSlots!=8&&importedSlots!=kPreviousSlots&&importedSlots!=kNumSlots)return false;
     if(xml->hasAttribute("outputGuard")&&xml->getStringAttribute("outputGuard")!="0"&&xml->getStringAttribute("outputGuard")!="1")return false;
     if(xml->hasAttribute("recordingCalibration")&&xml->getStringAttribute("recordingCalibration")!="0"&&xml->getStringAttribute("recordingCalibration")!="1")return false;
     bool seen[kNumSlots]{};
@@ -869,6 +890,11 @@ void SkellierProcessor::setStateInformation(const void* data, int size) {
             // APVTS retains missing parameter values on replacement. Explicitly
             // insert zero for old sessions, even over a previously extended rack.
             for (int s = 0; s < kNumSlots; ++s) {
+                auto addMissing=[&](const juce::String& id,float value){if(!state.getChildWithProperty("id",id).isValid()){
+                    juce::ValueTree parameter("PARAM");parameter.setProperty("id",id,nullptr);parameter.setProperty("value",value,nullptr);state.appendChild(parameter,nullptr);
+                }};
+                addMissing(typeId(s),0.f);addMissing(onId(s),1.f);
+                for(int k=0;k<kMaxKnobs;++k)addMissing(knobId(s,k),.5f);
                 if (!state.getChildWithProperty("id", extraId(s)).isValid()) {
                     juce::ValueTree parameter("PARAM");
                     parameter.setProperty("id", extraId(s), nullptr);

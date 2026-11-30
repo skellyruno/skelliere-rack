@@ -1,8 +1,9 @@
 #pragma once
+#include "RackCapacity.h"
 #include <algorithm>
 #include <array>
 namespace skl::ui::rackgeo {
-constexpr int pad=4,gap=4,slotCount=12;
+constexpr int pad=4,gap=4,slotCount=skl::kNumSlots;
 constexpr int width(bool library){return library?242:236;}
 constexpr int count(bool library){return library?4:5;}
 constexpr int left(bool library){return library?238:18;}
@@ -74,8 +75,8 @@ constexpr PackedRack pack(bool library,const std::array<bool,slotCount>& narrow,
 }
 struct PathGeometry{int x,cell,port,arrow;};
 constexpr PathGeometry signalPath(int w,int n){
- const int left=207,right=18,port=57,arrow=27,available=w-left-right;
- const int cell=std::clamp((available-2*port-arrow*(n+1))/std::max(1,n),35,150);
+ const int left=207,right=18,port=n>12?42:57,arrow=n>12?12:27,available=w-left-right;
+ const int cell=std::clamp((available-2*port-arrow*(n+1))/std::max(1,n),n>12?12:35,150);
  const int total=2*port+arrow*(n+1)+cell*n;
  return {left+std::max(0,(available-total)/2),cell,port,arrow};
 }

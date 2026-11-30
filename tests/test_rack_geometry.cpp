@@ -1,6 +1,7 @@
 #include "../Source/RackGeometry.h"
 #include <cassert>
 #include <iostream>
+#include <cstdint>
 int main(){
     for(bool library:{false,true}){
         std::array<bool,skl::ui::rackgeo::slotCount> empty{};
@@ -42,9 +43,9 @@ int main(){
  }
  // Exhaust all mixed arrangements, at every possible integer scroll offset
  // sampled by anchors, and verify target visibility in both library modes.
- for(bool library:{false,true})for(int layout=0;layout<531441;++layout){ // 3^12: regular, SSL, fixed Demon
-  int state=layout;std::array<bool,slotCount> narrow{},fixed{};
-  for(int i=0;i<slotCount;++i){narrow[i]=state%3==1;fixed[i]=state%3==2;state/=3;}
+ for(bool library:{false,true})for(int layout=0;layout<8192;++layout){ // deterministic mixed 21-crypt fixtures
+  std::uint32_t state=std::uint32_t(layout)+1;std::array<bool,slotCount> narrow{},fixed{};
+  for(int i=0;i<slotCount;++i){state=1664525u*state+1013904223u;narrow[i]=state%3==1;fixed[i]=state%3==2;}
   const auto g=pack(library,narrow,fixed);
   for(int i=0;i<slotCount;++i){if(narrow[i])assert(g.w[i]==width(library)-16);else if(fixed[i])assert(g.w[i]==width(library));else assert(g.w[i]>=width(library)&&g.w[i]<=width(library)+16);}
   assert(g.x[0]==pad&&g.total==g.x.back()+g.w.back()+pad);
@@ -65,7 +66,7 @@ int main(){
  }
  for(int n=0;n<=slotCount;++n){
   auto g=signalPath(1210,n);
-  assert(g.x>=207 && g.cell>=35 && g.cell<=150);
+  assert(g.x>=207 && g.cell>=(n>12?12:35) && g.cell<=150);
   assert(g.x+2*g.port+(n+1)*g.arrow+n*g.cell<=1210-18);
   ++checked;
  }

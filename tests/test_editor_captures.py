@@ -20,7 +20,7 @@ class CaptureValidationTest(unittest.TestCase):
         if mode=="quick":
             expected.add("contact-sheet.png")
         else:
-            (root/"performance.csv").write_text("metric,value,unit\nsnapshot_p95,1,ms\nprocessblock_p95,1,ms\nprocessblock_budget_percent_p95,10,percent\nmodule_count,12,count\n")
+            (root/"performance.csv").write_text("metric,value,unit\nsnapshot_p95,1,ms\nprocessblock_p95,1,ms\nprocessblock_budget_percent_p95,10,percent\nmodule_count,21,count\n")
         for name in expected:
             (root/name).write_bytes(PNG)
         return expected
@@ -31,14 +31,14 @@ class CaptureValidationTest(unittest.TestCase):
                 root=Path(tmp)
                 expected=self.fixture(root,mode)
                 self.assertEqual(validate(root,mode),len(expected))
-                self.assertEqual(len(expected),36 if mode=="quick" else 76)
+                self.assertEqual(len(expected),37 if mode=="quick" else 77)
 
     def test_missing_last_bay_and_unexpected_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);self.fixture(root,"full")
-            (root/"rack_twelve_last.png").unlink()
+            (root/"rack_twentyone_last.png").unlink()
             (root/"unrelated.png").write_bytes(PNG)
-            with self.assertRaisesRegex(ValueError,"rack_twelve_last"):
+            with self.assertRaisesRegex(ValueError,"rack_twentyone_last"):
                 validate(root,"full")
 
     def test_truncated_image(self):
@@ -52,6 +52,6 @@ class CaptureValidationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);self.fixture(root,"full")
             p=root/"performance.csv"
-            p.write_text(p.read_text().replace("module_count,12","module_count,8"))
-            with self.assertRaisesRegex(ValueError,"twelve"):
+            p.write_text(p.read_text().replace("module_count,21","module_count,8"))
+            with self.assertRaisesRegex(ValueError,"21"):
                 validate(root,"full")

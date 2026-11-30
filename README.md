@@ -1,6 +1,6 @@
 # Skelliere Rack
 
-A virtual mix rack for vocals: twelve 500-series style slots (A to L), signal left to right, built on the SkellCore engine
+A virtual mix rack for vocals: 21 expandable 500-series style Crypts, signal left to right, built on the SkellCore engine
 from the Skell VST template. VST3 and Standalone on Windows, macOS and Linux, plus AU on macOS.
 
 ## What is in it

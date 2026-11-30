@@ -13,7 +13,7 @@ effect_preset_menu.png library_drag_preview.png library_drop_target.png
 library_drop_complete.png rack_drag_swap.png dream_strips_overflow.png
 dream_strip_replace.png main_preset_menu_80.png main_preset_menu_125.png
 effect_preset_menu_80.png effect_preset_menu_125.png
-rack_twelve_first.png rack_twelve_last.png
+rack_twentyone_first.png rack_twentyone_last.png crypt_signal_levels.png
 quad_flang_controls.png quad_flang_63.png theme_menu.png library_demon.png
 switches_70.png switches_100.png library_audit_1.png library_audit_2.png library_audit_3.png library_audit_4.png
 """.split())
@@ -62,8 +62,8 @@ def validate(folder, mode):
             value = float(metrics[key])
             if not math.isfinite(value) or value < 0:
                 raise ValueError(f"Invalid benchmark: {key}")
-        if float(metrics["module_count"]) != 12:
-            raise ValueError("Benchmark did not exercise all twelve modules")
+        if float(metrics["module_count"]) != 21:
+            raise ValueError("Benchmark did not exercise all 21 crypts")
     print(f"{mode}: verified {count} manifest scenes, {len(INTERACTIONS)} interaction captures and {len(expected)} total PNG files")
     return len(expected)
 

@@ -3,6 +3,7 @@
 #include "RecordingCalibration.h"
 #include "RecordingLevelLearn.h"
 #include "IdentitySignal.h"
+#include "CryptLevelProbe.h"
 #include <JuceHeader.h>
 #include "RackModuleFactory.h"
 #include <SkellCore/WorldTuning.h>
@@ -56,7 +57,7 @@ public:
     float quadGraphRate() const noexcept {return graphRate.load(std::memory_order_relaxed);}
     void setRackTheme(int choice);
     int rackTheme() const noexcept;
-    std::array<std::atomic<int>,skl::kNumSlots> bandSolo{{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}};
+    std::array<std::atomic<int>,skl::kNumSlots> bandSolo{};
     int slotType(int) const;
     // Non-persistent identity stamp for delayed UI actions. Ordinary knob
     // automation does not invalidate a menu; replacing a slot does.
@@ -64,6 +65,11 @@ public:
     bool slotOn(int) const;
     float gainReduction(int) const;
     float takeJetPeak(int slot) noexcept { return jetPeak[static_cast<size_t>(slot)].exchange(0.0f,std::memory_order_relaxed); }
+    int monitoredCrypt() const noexcept {return cryptProbe.selected();}
+    void monitorCrypt(int slot) noexcept {cryptProbe.select(slot);}
+    bool readCryptLevels(skl::CryptLevelProbe::Result& out) const noexcept {
+        const int slot=monitoredCrypt();return slot>=0&&cryptProbe.read(slotRevision(slot),out)&&out.slot==slot&&slotRevision(slot)==out.revision;
+    }
     void addIdentityViewer() noexcept {identityViewers.fetch_add(1,std::memory_order_relaxed);}
     void removeIdentityViewer() noexcept {identityViewers.fetch_sub(1,std::memory_order_relaxed);}
     bool readIdentitySignal(int slot,int type,uint32_t after,skl::ui::IdentitySignalFrame& out) const noexcept {return slot>=0&&slot<skl::kNumSlots&&identitySignals[size_t(slot)].read(out,type,slotRevision(slot),after);}
@@ -75,7 +81,7 @@ public:
     float takeInputPeak() { return inPeak.exchange(0); }
     float takeOutputPeak() { return outPeak.exchange(0); }
     std::atomic<int> soloSlot{-1};
-    std::array<std::atomic<int>,skl::kNumSlots> artworkChoices{{1,1,1,1,1,1,1,1,1,1,1,1}};
+    std::array<std::atomic<int>,skl::kNumSlots> artworkChoices{};
     bool addModule(int,int slot=-1);
     bool replaceModule(int type,int slot);
     void removeSlot(int);
@@ -130,7 +136,7 @@ private:
     void clearMeterTelemetry() noexcept;
     std::mutex nativeMutex; // prepare/release and non-RT producer only
     std::array<std::atomic<bool>,skl::kNumSlots> glitchTrigger{};
-    std::array<std::atomic<int>,skl::kNumSlots> nativeModel{{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}};
+    std::array<std::atomic<int>,skl::kNumSlots> nativeModel{};
     std::array<std::atomic<bool>,skl::kNumSlots> nativeBlocked{};
     std::atomic<float>* nativeRaw[skl::kNumSlots][skl::kNativeControlCount]={};
     void parameterChanged(const juce::String&,float) override;
@@ -166,6 +172,7 @@ private:
     std::atomic<float>* calibrationRaw=nullptr;
     skl::RecordingCalibration recordingCalibration;
     skl::RecordingLevelLearn inputLearn;
+    skl::CryptLevelProbe cryptProbe;
     std::vector<float> calibrationOutput;
     std::atomic<unsigned> calibrationEpoch{0};
     unsigned seenCalibrationEpoch=0;

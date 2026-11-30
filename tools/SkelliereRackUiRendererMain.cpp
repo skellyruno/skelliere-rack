@@ -42,7 +42,36 @@ static int renderHostVocal(const char* input,const char* output,int preset) {
     }
     processor.releaseResources();std::printf("Actual processor factory %d latency %zu frames %zu\n",preset,latency,frames);return !out;
 }
+// Opt-in actual processor capacity stress; no private audio or DAW claims.
+static int benchmarkCrypts() {
+    using Clock=std::chrono::steady_clock;
+    juce::ScopedJuceInitialiser_GUI gui;
+    const int types[]={skl::Eq,skl::FastComp,skl::ProgramOpto,skl::DeEsserUnified,skl::SkellRubyQ,skl::NoiseGateUnified,skl::SkellMixHead,skl::FlangNative,skl::EchoUnified,skl::RoomUnified,skl::StereoUnified,skl::Limiter};
+    for(int sr:{48000,96000,192000}){
+        SkellierProcessor p;auto start=Clock::now();p.prepareToPlay(sr,512);
+        const auto prepareMs=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+        for(int count:{skl::kPreviousSlots,skl::kNumSlots}){
+            p.clearRack();for(int i=0;i<count;++i)if(!p.addModule(types[i%12],i))return 2;
+            for(bool monitor:{false,true}){
+                p.monitorCrypt(monitor?count-1:-1);juce::AudioBuffer<float> b(2,512);juce::MidiBuffer midi;
+                std::vector<double> times;float peak=0.f;int misses=0;
+                for(int i=0;i<400;++i){
+                    for(int j=0;j<512;++j){const float x=.1f*std::sin(float((i*512+j)*.057595865));b.setSample(0,j,x);b.setSample(1,j,.77f*x);}
+                    start=Clock::now();p.processBlock(b,midi);
+                    const auto ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+                    if(i>=32){times.push_back(ms);misses+=ms>512000./sr;}
+                    for(int c=0;c<2;++c)for(int j=0;j<512;++j){const float x=b.getSample(c,j);if(!std::isfinite(x))return 3;peak=std::max(peak,std::abs(x));}
+                }
+                if(monitor){skl::CryptLevelProbe::Result result;if(!p.readCryptLevels(result)||result.slot!=count-1)return 4;}
+                std::sort(times.begin(),times.end());std::printf("rate=%d crypts=%d monitor=%d prepare_ms=%.2f p50_ms=%.4f p95_ms=%.4f worst_ms=%.4f deadline_misses=%d/%zu peak=%.5f\n",sr,count,int(monitor),prepareMs,times[times.size()/2],times[size_t(.95*(times.size()-1))],times.back(),misses,times.size(),peak);
+            }
+        }
+        p.releaseResources();
+    }
+    return 0;
+}
 int main(int argc, char** argv) {
+    if(argc==2&&juce::String(argv[1])=="--bench-crypts")return benchmarkCrypts();
     if(argc==5&&juce::String(argv[1])=="--render-vocal")return renderHostVocal(argv[2],argv[3],juce::String(argv[4]).getIntValue());
     const auto args=rackcapture::parse(std::vector<std::string>(argv+1,argv+argc));
     if(!args.error.empty()){std::fprintf(stderr,"%s\n",args.error.c_str());return 2;}
@@ -115,6 +144,9 @@ int main(int argc, char** argv) {
         auto* plus=dynamic_cast<juce::Button*>(rackUI->findChildWithID("rack.add.crypt"));
         if(!plus||!plus->isEnabled()||!plus->onClick||rack->geometry().used!=4)return 1;
         plus->onClick();if(rack->geometry().used!=5||!rackUI->slotIsFullyVisible(4)||processor.slotType(4)!=skl::Empty)return 1;
+        for(int n=6;n<=skl::kNumSlots;++n){if(!plus->isEnabled())return 1;plus->onClick();if(rack->geometry().used!=n||!rackUI->slotIsFullyVisible(n-1)||processor.slotType(n-1)!=skl::Empty)return 1;}
+        if(plus->isEnabled())return 1;
+        rack->displayedCount=5;rack->resized();rackUI->refreshLiveState();
         rackUI->revealSlot(0);
 
         juce::TextEditor* search=nullptr;juce::Component* emptyResults=nullptr;juce::TextButton* outputOptions=nullptr;
@@ -250,13 +282,20 @@ int main(int argc, char** argv) {
             juce::PopupMenu::dismissAllActiveMenus();
         }
         rackUI->onScale(1.f);std::puts("Main and compact effect popups fit at 80 and 125 percent");
-        processor.clearRack();const int twelve[]={skl::NoiseGateUnified,skl::Tune,skl::Eq,skl::FastComp,skl::ProgramOpto,skl::DeEsserUnified,skl::FlangNative,skl::EchoUnified,skl::RoomUnified,skl::Doubler,skl::StereoUnified,skl::Limiter};
-        static_assert(sizeof(twelve)/sizeof(twelve[0])==skl::kNumSlots);
-        for(int i=0;i<skl::kNumSlots;++i)if(!processor.addModule(twelve[i],i))return 1;
+        processor.clearRack();const int twentyOne[]={skl::NoiseGateUnified,skl::Tune,skl::Eq,skl::FastComp,skl::ProgramOpto,skl::DeEsserUnified,skl::FlangNative,skl::EchoUnified,skl::RoomUnified,skl::Doubler,skl::StereoUnified,skl::LevelUnified,skl::SkellRubyQ,skl::SkellMixHead,skl::SkellSSL,skl::Exciter,skl::Resonance,skl::AirUnified,skl::DriveUnified,skl::Trim,skl::Limiter};
+        static_assert(sizeof(twentyOne)/sizeof(twentyOne[0])==skl::kNumSlots);
+        for(int i=0;i<skl::kNumSlots;++i)if(!processor.addModule(twentyOne[i],i))return 1;
         processor.apvts.getParameter(SkellierProcessor::onId(1))->setValueNotifyingHost(0);
-        sync();rackUI->revealSlot(0);if(!save("rack_twelve_first.png"))return 1;
-        rackUI->revealSlot(skl::kNumSlots-1);if(!rackUI->slotIsFullyVisible(skl::kNumSlots-1)||!save("rack_twelve_last.png"))return 1;
-        std::puts("Full A-L rack captured with last bay visible");
+        sync();rackUI->revealSlot(0);if(!save("rack_twentyone_first.png"))return 1;
+        rackUI->revealSlot(skl::kNumSlots-1);if(!rackUI->slotIsFullyVisible(skl::kNumSlots-1)||!save("rack_twentyone_last.png"))return 1;
+        std::puts("Full 21-crypt rack captured with last crypt visible");
+        processor.monitorCrypt(skl::kNumSlots-1);
+        juce::AudioBuffer<float> monitoredAudio(2,512);juce::MidiBuffer monitoredMidi;
+        for(int i=0;i<25;++i){for(int j=0;j<512;++j){const float v=.07f*std::sin(float((i*512+j)*.057595865));monitoredAudio.setSample(0,j,v);monitoredAudio.setSample(1,j,-.8f*v);}processor.processBlock(monitoredAudio,monitoredMidi);}
+        skl::CryptLevelProbe::Result levels;if(!processor.readCryptLevels(levels)||levels.slot!=skl::kNumSlots-1)return 1;
+        rackUI->clearNotice();rackUI->refreshLiveState();rackUI->onScale(.7f);
+        if(!save("crypt_signal_levels.png"))return 1;
+        processor.monitorCrypt(-1);rackUI->refreshLiveState();rackUI->onScale(1.f);
 
 
     }
@@ -481,10 +520,10 @@ int main(int argc, char** argv) {
          t=Clock::now();probe.reset();std::printf("Lifecycle close %.3f ms, release %.3f ms, processor destruction %.3f ms\n",closeMs,releaseMs,ms(t));}
         processor.releaseResources();return 0;
     }
-    // Same exact production editor and processor, a warmed twelve-module rack.
+    // Same exact production editor and processor, a warmed 21-module rack.
     processor.clearRack();
     const int types[]={skl::Eq,skl::Gate,skl::Transient,skl::Bell,skl::SoftClip,skl::Phaser,skl::Flanger,skl::Slap,skl::DeEsserUnified,skl::FlangNative,skl::RoomUnified,skl::Limiter};
-    for(int i=0;i<skl::kNumSlots;++i)processor.addModule(types[i],i);
+    for(int i=0;i<skl::kNumSlots;++i)processor.addModule(types[i%(sizeof(types)/sizeof(types[0]))],i);
     const auto setupStart=Clock::now();
     visit(editor,[&](juce::Component& c){
         if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))if(ui->onScale)ui->onScale(1.0f);
@@ -508,14 +547,14 @@ int main(int argc, char** argv) {
     std::ofstream perf(output.getChildFile("performance.csv").getFullPathName().toStdString());
     perf<<"metric,value,unit\n";
     perf<<"editor_initial_construct,"<<editorMs<<",ms\n";
-    perf<<"warm_twelve_module_setup,"<<setupMs<<",ms\n";
+    perf<<"warm_21_module_setup,"<<setupMs<<",ms\n";
     perf<<"snapshot_p50,"<<percentile(paint,.5)<<",ms\n";
     perf<<"snapshot_p95,"<<percentile(paint,.95)<<",ms\n";
     perf<<"processblock_p50,"<<percentile(audio,.5)<<",ms\n";
     perf<<"processblock_p95,"<<percentile(audio,.95)<<",ms\n";
     perf<<"processblock_budget_percent_p95,"<<percentile(audio,.95)*48000/512/10<<",percent\n";
     perf<<"original_catalog,"<<skl::activeCatalogCount()<<",count\n";
-    perf<<"sample_rate,48000,Hz\nblock_size,512,samples\nmodule_count,12,count\n";
+    perf<<"sample_rate,48000,Hz\nblock_size,512,samples\nmodule_count,"<<skl::kNumSlots<<",count\n";
     perf<<"cpu_count,"<<juce::SystemStats::getNumCpus()<<",count\n";
     perf<<"cpu_model,\""<<juce::SystemStats::getCpuModel().toStdString()<<"\",text\n";
 #if JUCE_WINDOWS

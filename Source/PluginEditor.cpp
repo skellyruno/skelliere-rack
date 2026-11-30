@@ -684,10 +684,10 @@ void SlotComponent::paintNativeFace(Graphics& g) {
             pg.setColour(Colour(0xffa8aba4).withAlpha(.32f));pg.drawHorizontalLine(68,9.f,float(w-9));
             paintMonogram(pg,Rectangle<float>(16,40,14,20),Colour(0xffe0ded2));
             pg.setColour(Colour(0xffe0ded2));pg.setFont(font(16.f,true).withExtraKerningFactor(.045f));pg.drawText("SSL STRIP",36,37,w-48,19,juce::Justification::centredLeft);
-            pg.setColour(Colour(0xffaab1a9));pg.setFont(font(9.5f,true).withExtraKerningFactor(.14f));pg.drawText("SKELL / E-G CHANNEL",36,55,w-48,12,juce::Justification::centredLeft);
+            pg.setColour(Colour(0xffaab1a9));pg.setFont(font(9.5f,true).withExtraKerningFactor(.14f));pg.drawFittedText("SKELL / CRYPT "+slotLetter(index),Rectangle<int>(36,55,w-48,12),juce::Justification::centredLeft,1);
         }else{
         pg.setColour(ink);pg.setFont(font(11.5f,false).withExtraKerningFactor(.20f));
-        pg.drawText("SKELL",18,31,w-36,17,juce::Justification::centred,false);
+        pg.drawText("SKELL / CRYPT "+slotLetter(index),18,31,w-36,17,juce::Justification::centred,false);
         pg.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultSerifFontName(),21.f,juce::Font::bold|juce::Font::italic)).withExtraKerningFactor(.045f));
         const auto title=juce::String(displayName(type)).fromFirstOccurrenceOf(" ",false,false).toUpperCase();
         pg.setColour(p.light?Colour(0xfff8e5c5).withAlpha(.60f):juce::Colours::black.withAlpha(.65f));
@@ -931,6 +931,7 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
         }
     }else{
         menu.addSectionHeader(displayName(type));
+        menu.addItem(10,proc.monitoredCrypt()==index?"Stop signal monitoring":"Monitor signal levels");
         menu.addItem(1,proc.slotOn(index)?"Bypass effect":"Enable effect");
         menu.addItem(2,proc.soloSlot.load()==index?"Exit solo":"Solo effect");
         menu.addItem(3,"Move left",index>0);
@@ -962,6 +963,8 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
             if(!catalogVisible(choice-100))return;
             if(originalType==Empty?p.addModule(choice-100,slot):p.replaceModule(choice-100,slot)){if(safe->onSelected)safe->onSelected(slot);if(safe->onNotice)safe->onNotice(juce::String(displayName(choice-100))+" added to crypt "+slotLetter(slot));}
             else if(safe->onNotice)safe->onNotice("Unable to add effect");
+        }else if(choice==10){
+            p.monitorCrypt(p.monitoredCrypt()==slot?-1:slot);
         }else if(choice==1){
             p.toggleSlotPower(slot,originalType);
         }else if(choice==2)p.soloSlot.store(p.soloSlot.load()==slot?-1:slot);
@@ -1475,7 +1478,7 @@ RackUI::RackUI(SkellierProcessor& p)
     viewport.setScrollBarThickness(8);
     addAndMakeVisible(viewport);
     addAndMakeVisible(addCrypt);addCrypt.setComponentID("rack.add.crypt");addCrypt.setTooltip("Expose another empty crypt");
-    addCrypt.onClick=[this]{const int next=strip.geometry().used;if(next>=kNumSlots){say("All twelve host-automatable crypts exposed");return;}strip.expose(next);revealSlot(next);say("Crypt "+juce::String(next+1)+" ready");};
+    addCrypt.onClick=[this]{const int next=strip.geometry().used;if(next>=kNumSlots){say("All 21 crypts exposed");return;}strip.expose(next);revealSlot(next);say("Crypt "+juce::String(next+1)+" ready");};
     rackScroll.setComponentID("rack.horizontal.scroll");rackScroll.setAutoHide(false);
     rackScroll.setSingleStepSize(24.0);rackScroll.addListener(this);addAndMakeVisible(rackScroll);
     viewport.onViewChanged=[this]{refreshRackNavigation();};
@@ -1487,7 +1490,7 @@ RackUI::RackUI(SkellierProcessor& p)
 }
 
 RackUI::~RackUI() {
-    stopTimer();viewport.onViewChanged={};rackScroll.removeListener(this);proc.apvts.removeParameterListener("bypass",this);
+    stopTimer();proc.monitorCrypt(-1);viewport.onViewChanged={};rackScroll.removeListener(this);proc.apvts.removeParameterListener("bypass",this);
     cancelPendingUpdate();
     for (int s = 0; s < kNumSlots; ++s) { proc.apvts.removeParameterListener(SkellierProcessor::typeId(s), this); proc.apvts.removeParameterListener(SkellierProcessor::extraId(s), this); proc.apvts.removeParameterListener(SkellierProcessor::onId(s), this); }
 }
@@ -1563,6 +1566,19 @@ void RackUI::timerCallback() {
     const double artworkNow=juce::Time::getMillisecondCounterHiRes();
     const float artworkDt=lastArtworkTick>0.0?float((artworkNow-lastArtworkTick)*.001):0.f;
     lastArtworkTick=artworkNow;lcd.update(artworkNow);
+    const int monitored=proc.monitoredCrypt();
+    if(monitored>=0){
+        if(proc.slotType(monitored)==Empty){proc.monitorCrypt(-1);lcd.setIdleText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");lastProbeSlot=-1;}
+        else {
+            if(lastProbeSlot!=monitored){lastProbeSequence=0;lastProbeTime=0.;lastProbeSlot=monitored;}
+            CryptLevelProbe::Result levels;
+            const bool valid=proc.readCryptLevels(levels);
+            if(valid&&levels.sequence!=lastProbeSequence){lastProbeSequence=levels.sequence;lastProbeTime=artworkNow;}
+            if(valid&&artworkNow-lastProbeTime<1000.){
+                lcd.setIdleText("CRYPT "+slotLetter(monitored)+"  RMS  "+juce::String(levels.inDb,1)+" > "+juce::String(levels.outDb,1)+" dB  |  PEAK "+juce::String(levels.peakDb,1));
+            }else lcd.setIdleText("CRYPT "+slotLetter(monitored)+"  /  PLAY AUDIO TO MEASURE");
+        }
+    }else if(lastProbeSlot>=0){lastProbeSlot=-1;lcd.setIdleText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");}
     const int theme=proc.rackTheme();
     if(theme!=shownTheme){shownTheme=theme;chassisCaches={};repaint();}
     const int solo=proc.soloSlot.load();
@@ -1623,6 +1639,7 @@ bool RackUI::slotIsFullyVisible(int slot) const{
 void RackUI::refreshRackNavigation(){
     const auto geo=strip.geometry();
     addCrypt.setEnabled(geo.used<kNumSlots);
+    addCrypt.setTooltip("Add crypt ("+juce::String(geo.used)+" / "+juce::String(kNumSlots)+")");
     rackScroll.setRangeLimits(0.0,double(geo.total),juce::dontSendNotification);
     rackScroll.setCurrentRange(double(viewport.getViewPositionX()),double(geo.view),juce::dontSendNotification);
 }

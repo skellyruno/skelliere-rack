@@ -59,13 +59,17 @@ inline void processorRegression() {
         require(parameter && parameter->paramID==id,"Existing host parameter order changed");
     };
     ordered("in"); ordered("out"); ordered("bypass");
-    for(int s=0;s<skl::kNumSlots;++s) { ordered(p.typeId(s)); ordered(p.onId(s)); for(int k=0;k<skl::kMaxKnobs;++k) ordered(p.knobId(s,k)); }
-    for(int s=0;s<skl::kNumSlots;++s) ordered(p.extraId(s));
-    for(int s=0;s<skl::kNumSlots;++s)for(int i=0;i<skl::kSslExtraCount;++i)ordered(p.sslId(s,i));
-    for(int s=0;s<skl::kNumSlots;++s)for(int i=0;i<skl::kAdvancedCount;++i)ordered(p.advancedId(s,i));
-    for(int s=0;s<skl::kNumSlots;++s)ordered(p.humanizeId(s));
-    for(int s=0;s<skl::kNumSlots;++s)for(int i=0;i<skl::kNativeControlCount;++i)ordered(p.nativeId(s,i));
+    auto orderedSlots=[&](int begin,int end){
+    for(int s=begin;s<end;++s) { ordered(p.typeId(s)); ordered(p.onId(s)); for(int k=0;k<skl::kMaxKnobs;++k) ordered(p.knobId(s,k)); }
+    for(int s=begin;s<end;++s) ordered(p.extraId(s));
+    for(int s=begin;s<end;++s)for(int i=0;i<skl::kSslExtraCount;++i)ordered(p.sslId(s,i));
+    for(int s=begin;s<end;++s)for(int i=0;i<skl::kAdvancedCount;++i)ordered(p.advancedId(s,i));
+    for(int s=begin;s<end;++s)ordered(p.humanizeId(s));
+    for(int s=begin;s<end;++s)for(int i=0;i<skl::kNativeControlCount;++i)ordered(p.nativeId(s,i));
+    };
+    orderedSlots(0,skl::kPreviousSlots);
     ordered("output_guard");ordered("recording_calibration");
+    orderedSlots(skl::kPreviousSlots,skl::kNumSlots);
     auto set=[&](const juce::String& id,float real) { auto* parameter=p.apvts.getParameter(id); require(parameter!=nullptr,"Parameter missing"); parameter->setValueNotifyingHost(parameter->convertTo0to1(real)); };
     // Appended calibration is opt-in for explicit new main presets, never old state.
     require(p.apvts.getRawParameterValue("recording_calibration")->load()==0.f,"New empty rack calibration");
@@ -407,18 +411,31 @@ inline void processorRegression() {
     p.clearRack();for(int i=0;i<skl::kNumSlots;++i)require(p.addModule(skl::Trim,i),"Full rack setup failed");
     const int finalBay=skl::kNumSlots-1;const auto lastRevision=p.slotRevision(finalBay);const auto neighbourRevision=p.slotRevision(1);
     set(p.extraId(finalBay),skl::FastComp);require(p.slotRevision(finalBay)!=lastRevision&&p.slotRevision(1)==neighbourRevision,"Two-digit slot revision");set(p.extraId(finalBay),0);
-    // All twelve bays must actually process audio, not just exist in the editor.
+    // All 21 crypts must actually process audio, not just exist in the editor.
     set("in",0);set("out",0);set("bypass",0);set("output_guard",0);
-    for(int i=0;i<skl::kNumSlots;++i){require(p.slotType(i)==skl::Trim,"Twelve-stage trim fixture");set(p.knobId(i,0),skl::toNorm(skl::info(skl::Trim).knobs[0],.5f));}
+    for(int i=0;i<skl::kNumSlots;++i){require(p.slotType(i)==skl::Trim,"21-stage trim fixture");set(p.knobId(i,0),skl::toNorm(skl::info(skl::Trim).knobs[0],.5f));}
     {juce::AudioBuffer<float> a(2,257);juce::MidiBuffer midi;for(int b=0;b<32;++b){for(int c=0;c<2;++c)for(int n=0;n<257;++n)a.setSample(c,n,.1f);p.processBlock(a,midi);}
-     const float expected=.1f*std::pow(10.f,6.f/20.f);require(std::abs(a.getSample(0,256)-expected)<.0005f&&std::abs(a.getSample(1,256)-expected)<.0005f,"All twelve bays must contribute to signal");}
-    auto twelveFile=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("skelliere-twelve",".skellrack");
-    require(p.saveRackPreset(twelveFile),"Save twelve-bay rack");p.clearRack();require(p.loadRackPreset(twelveFile)&&p.slotType(finalBay)==skl::Trim,"Recall twelve-bay rack");
-    auto previousFormat=juce::XmlDocument::parse(twelveFile.loadFileAsString());require(previousFormat!=nullptr,"Parse rack");
+     const float expected=.1f*std::pow(10.f,(.5f*skl::kNumSlots)/20.f);require(std::abs(a.getSample(0,256)-expected)<.0005f&&std::abs(a.getSample(1,256)-expected)<.0005f,"All 21 crypts must contribute to signal");}
+    // Real processor, final Crypt, including blocks larger than prepareToPlay.
+    {juce::AudioBuffer<float> a(2,257);juce::MidiBuffer midi;const float expected=.1f*std::pow(10.f,(.5f*skl::kNumSlots)/20.f);
+     p.monitorCrypt(finalBay);
+     for(int b=0;b<48;++b){for(int c=0;c<2;++c)for(int n=0;n<257;++n)a.setSample(c,n,.1f);p.processBlock(a,midi);}
+     skl::CryptLevelProbe::Result levels;
+     require(p.readCryptLevels(levels)&&levels.slot==finalBay&&std::abs(levels.inDb+10.f)<.005f&&std::abs(levels.outDb-levels.inDb-.5f)<.005f,"Final crypt measured gain");
+     require(std::abs(a.getSample(0,256)-expected)<.0005f,"Level monitor modified audio");
+     p.monitorCrypt(0);require(!p.readCryptLevels(levels),"Previous crypt reading survived selection");
+     p.monitorCrypt(-1);require(!p.readCryptLevels(levels),"Disabled probe still published");}
+    auto expandedRackFile=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("skelliere-21",".skellrack");
+    require(p.saveRackPreset(expandedRackFile),"Save 21-crypt rack");p.clearRack();require(p.loadRackPreset(expandedRackFile)&&p.slotType(finalBay)==skl::Trim,"Recall 21-crypt rack");
+    auto previousFormat=juce::XmlDocument::parse(expandedRackFile.loadFileAsString());require(previousFormat!=nullptr,"Parse rack");
+    while(previousFormat->getNumChildElements()>skl::kPreviousSlots)previousFormat->removeChildElement(previousFormat->getChildElement(skl::kPreviousSlots),true);
+    require(expandedRackFile.replaceWithText(previousFormat->toString())&&p.loadRackPreset(expandedRackFile)&&p.slotType(11)==skl::Trim&&p.slotType(12)==skl::Empty&&p.slotType(finalBay)==skl::Empty,"Twelve-slot rack import clears new crypts");
     while(previousFormat->getNumChildElements()>8)previousFormat->removeChildElement(previousFormat->getChildElement(8),true);
-    require(twelveFile.replaceWithText(previousFormat->toString())&&p.loadRackPreset(twelveFile)&&p.slotType(7)==skl::Trim&&p.slotType(finalBay)==skl::Empty,"Eight-bay import leaves new bays empty");
-    twelveFile.deleteFile();for(int i=8;i<skl::kNumSlots;++i)require(p.addModule(skl::Trim,i),"Restore full rack");
-    std::puts("Twelve-bay serial signal path and rack preset recall passed");
+    require(expandedRackFile.replaceWithText(previousFormat->toString())&&p.loadRackPreset(expandedRackFile)&&p.slotType(7)==skl::Trim&&p.slotType(finalBay)==skl::Empty,"Eight-bay import leaves new bays empty");
+    expandedRackFile.deleteFile();for(int i=8;i<skl::kNumSlots;++i)require(p.addModule(skl::Trim,i),"Restore full rack");
+    std::puts("21-crypt serial signal path and rack preset recall passed");
+    require(!p.addModule(skl::Eq),"Full 21-crypt rack must reject append");
+    juce::MemoryBlock expandedState;p.getStateInformation(expandedState);p.clearRack();p.setStateInformation(expandedState.getData(),int(expandedState.getSize()));require(p.slotType(finalBay)==skl::Trim,"Crypt 21 state recall");
     p.removeSlot(finalBay);p.undo();require(p.canRedo(),"Missing redo before failed copy");
     p.moveSlot(0,1,true);require(p.canRedo(),"Failed copy discarded redo history");
     p.redo();require(p.slotType(finalBay)==skl::Empty,"Redo after failed copy failed");

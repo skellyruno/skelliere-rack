@@ -68,6 +68,7 @@ private:
 class LcdDisplay final : public juce::Component {
 public:
     void setText(const juce::String& t) { idle=t.toUpperCase();clearNotice(); }
+    void setIdleText(const juce::String& t) {idle=t.toUpperCase();if(expires==0.)setDisplay(idle);}
     void setNotice(const juce::String& t,double now) { expires=now+3500.;setDisplay(t.toUpperCase()); }
     void update(double now){if(expires>0.&&now>=expires)clearNotice();}
     void clearNotice(){expires=0.;setDisplay(idle);}
@@ -353,6 +354,7 @@ private:
     std::unique_ptr<juce::FileChooser> rackPresetChooser;
     std::unique_ptr<juce::ButtonParameterAttachment> bypassAtt;
     LcdDisplay lcd;
+    uint32_t lastProbeSequence=0;double lastProbeTime=0.;int lastProbeSlot=-1;
     LevelMeter meters;
     KnobCell inKnob, outKnob;
     juce::Label stripsLabel;
