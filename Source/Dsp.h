@@ -388,7 +388,7 @@ public:
         }
     }
 private:
-    double sr = 48000; skellcore::FDNReverb fdn; DelayLine pre[2];
+    double sr = 48000; skellcore::FDNReverbStorage<SlotHistoryVector> fdn; DelayLine pre[2];
 };
 
 #endif

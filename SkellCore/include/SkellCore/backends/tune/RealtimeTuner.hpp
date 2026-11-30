@@ -201,8 +201,10 @@ public:
         const double wanted = std::clamp((humShare - .13)/.07,0.0,1.0);
         humBlend_ += humBlendStep_ * (wanted-humBlend_);
         const float detectorSample = float((1.0-humBlend_)*analysis + humBlend_*clean);
-        samples_[write_] = detectorSample;
-        write_ = (write_ + 1) & (int(samples_.size()) - 1);
+        // Mirror the fixed analysis ring so every causal window is contiguous.
+        // The audio history and hop schedule are unchanged.
+        samples_[write_] = samples_[write_+historySize_] = detectorSample;
+        write_ = (write_ + 1) & (historySize_ - 1);
         ++decimated_;
         if (++sinceUpdate_ < hop_) return false;
         sinceUpdate_ = 0;
@@ -251,7 +253,7 @@ public:
 
 private:
     float past(int lag) const noexcept {
-        return samples_[(write_ - 1 - lag) & (int(samples_.size()) - 1)];
+        return samples_[historySize_ + write_ - 1 - lag];
     }
     PitchEstimate analyze() noexcept {
         if (decimated_ < uint64_t(window_ + highLag_ + 3)) return {};
@@ -278,21 +280,49 @@ private:
         // A full recomputation is also required on the first valid analysis.
         const bool full = !initializedDifference_ || ++differenceAge_ >= 256;
         difference_[0] = 0.0;
-        for (int lag = 1; lag <= highLag_; ++lag) {
-            double diff = full ? 0.0 : difference_[lag];
+        const float* newest = samples_.data() + historySize_ + write_ - 1;
+        // Four independent lag accumulators: compilers can vectorize across
+        // lags without changing the floating-point reduction order within
+        // any lag. In particular, the periodic full rebuild remains exact.
+        int lagIndex=1;
+        for (; lagIndex+3<=highLag_; lagIndex+=4) {
+            double d[4]{};
+            if (full) {
+                for (int j=0;j<window_;++j) {
+                    const double current=newest[-j];
+                    for (int lane=0;lane<4;++lane) {
+                        const double e=current-double(newest[-j-lagIndex-lane]);
+                        d[lane]+=e*e;
+                    }
+                }
+            } else {
+                for(int lane=0;lane<4;++lane)d[lane]=difference_[lagIndex+lane];
+                for(int j=0;j<hop_;++j) {
+                    const double current=newest[-j],old=newest[-window_-j];
+                    for(int lane=0;lane<4;++lane) {
+                        const double entered=current-double(newest[-j-lagIndex-lane]);
+                        const double departed=old-double(newest[-window_-j-lagIndex-lane]);
+                        d[lane]+=entered*entered-departed*departed;
+                    }
+                }
+            }
+            for(int lane=0;lane<4;++lane)difference_[lagIndex+lane]=std::max(0.0,d[lane]);
+        }
+        for (; lagIndex <= highLag_; ++lagIndex) {
+            double diff = full ? 0.0 : difference_[lagIndex];
             if (full) {
                 for (int j = 0; j < window_; ++j) {
-                    const double e = double(past(j)) - double(past(j + lag));
+                    const double e = double(newest[-j]) - double(newest[-j-lagIndex]);
                     diff += e*e;
                 }
             } else {
                 for (int j = 0; j < hop_; ++j) {
-                    const double entered = double(past(j)) - double(past(j+lag));
-                    const double departed = double(past(window_+j)) - double(past(window_+j+lag));
+                    const double entered = double(newest[-j]) - double(newest[-j-lagIndex]);
+                    const double departed = double(newest[-window_-j]) - double(newest[-window_-j-lagIndex]);
                     diff += entered*entered - departed*departed;
                 }
             }
-            difference_[lag] = std::max(0.0, diff);
+            difference_[lagIndex] = std::max(0.0, diff);
         }
         if (full) { initializedDifference_ = true; differenceAge_ = 0; }
         double running = 0.0;
@@ -367,7 +397,8 @@ private:
     double humBlend_=0.0, humBlendStep_=0.0;
     std::array<float,33> taps_{};
     std::array<float,33> fir_{};
-    std::array<float,4096> samples_{};
+    static constexpr int historySize_=4096;
+    std::array<float,2*historySize_> samples_{};
     std::array<double,512> difference_{};
     bool initializedDifference_ = false;
     int differenceAge_ = 0;

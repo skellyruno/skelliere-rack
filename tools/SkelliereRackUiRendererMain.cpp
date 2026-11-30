@@ -7,6 +7,10 @@
 #include <SkellCore/HeadlessUIRenderer.h>
 #include <cstdio>
 #include <chrono>
+#include <ctime>
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
 #include <fstream>
 #include "RackCaptureArgs.h"
 #if JUCE_WINDOWS
@@ -71,6 +75,17 @@ static int benchmarkCrypts() {
     }
     return 0;
 }
+// Thread CPU clock excludes preemption; wall time includes it. Measurements
+// are diagnostic only and do not run in the plugin callback itself.
+static double threadCpuMs(){
+#if JUCE_WINDOWS
+    FILETIME a,b,k,u;if(!GetThreadTimes(GetCurrentThread(),&a,&b,&k,&u))return -1.;ULARGE_INTEGER kernel,user;kernel.LowPart=k.dwLowDateTime;kernel.HighPart=k.dwHighDateTime;user.LowPart=u.dwLowDateTime;user.HighPart=u.dwHighDateTime;return (kernel.QuadPart+user.QuadPart)*.0001;
+#elif defined(CLOCK_THREAD_CPUTIME_ID)
+    timespec t{};if(clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t)!=0)return -1.;return t.tv_sec*1000.+t.tv_nsec*1e-6;
+#else
+    return -1.;
+#endif
+}
 // Serial actual-processor stress, not a DAW scheduler or hardware guarantee.
 static int benchmarkMulti(){
     using Clock=std::chrono::steady_clock;juce::ScopedJuceInitialiser_GUI gui;
@@ -81,16 +96,32 @@ static int benchmarkMulti(){
         for(int block:{128,257,512})for(int count:{1,2})for(int monitor:{0,1}){
             std::array<juce::AudioBuffer<float>,2> b{juce::AudioBuffer<float>(2,block),juce::AudioBuffer<float>(2,block)};juce::MidiBuffer midi;
             for(auto& p:ps){if(monitor)p->monitorSpectrum(20);else p->monitorCrypt(-1);}
-            std::vector<double> times;times.reserve(500);int misses=0;float peak=0;
+            std::vector<double> times,cpuTimes;times.reserve(500);cpuTimes.reserve(500);int misses=0,cpuMisses=0,wallOnly=0;float peak=0;
             for(int i=0;i<600;++i){for(int k=0;k<count;++k)for(int j=0;j<block;++j){float x=.12f*std::sin(float((i*block+j)*.057595865))+.04f*std::sin(float((i*block+j)*.211));b[k].setSample(0,j,x);b[k].setSample(1,j,.77f*x);}
-                auto start=Clock::now();for(int k=0;k<count;++k)ps[k]->processBlock(b[k],midi);double ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();if(i>=100){times.push_back(ms);misses+=ms>1000.*block/sr;}
+                const double cpuStart=threadCpuMs();auto start=Clock::now();for(int k=0;k<count;++k)ps[k]->processBlock(b[k],midi);double ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();const double cpuEnd=threadCpuMs(),cpu=cpuStart>=0&&cpuEnd>=cpuStart?cpuEnd-cpuStart:-1.;if(i>=100){times.push_back(ms);misses+=ms>1000.*block/sr;if(cpu>=0){cpuTimes.push_back(cpu);cpuMisses+=cpu>1000.*block/sr;wallOnly+=ms>1000.*block/sr&&cpu<=1000.*block/sr;}}
                 for(int k=0;k<count;++k){for(int c=0;c<2;++c)for(int j=0;j<block;++j){float x=b[k].getSample(c,j);if(!std::isfinite(x))return 3;peak=std::max(peak,std::abs(x));}if(monitor&&i%16==0){skl::CryptSpectrum::Result result;ps[k]->readCryptSpectrum(result);}}
             }
-            std::sort(times.begin(),times.end());printf("rate=%d block=%d instances=%d spectrum=%d p50_ms=%.4f p95_ms=%.4f p99_ms=%.4f worst_ms=%.4f misses=%d/%zu peak=%.5f\n",sr,block,count,monitor,times[249],times[474],times[494],times.back(),misses,times.size(),peak);fflush(stdout);
+            std::sort(times.begin(),times.end());printf("rate=%d block=%d instances=%d spectrum=%d p50_ms=%.4f p95_ms=%.4f p99_ms=%.4f worst_ms=%.4f misses=%d/%zu peak=%.5f\n",sr,block,count,monitor,times[249],times[474],times[494],times.back(),misses,times.size(),peak);if(!cpuTimes.empty()){std::sort(cpuTimes.begin(),cpuTimes.end());printf("CPU rate=%d block=%d instances=%d spectrum=%d p50_ms=%.4f p99_ms=%.4f worst_ms=%.4f cpu_misses=%d wall_only=%d/%zu\n",sr,block,count,monitor,cpuTimes[cpuTimes.size()/2],cpuTimes[cpuTimes.size()*99/100],cpuTimes.back(),cpuMisses,wallOnly,cpuTimes.size());}fflush(stdout);
         }for(auto& p:ps)p->releaseResources();
     }return 0;
 }
+// Rapid effect switching with two actual processors, excluding UI edit overhead.
+static int benchmarkSwitch(){
+    using Clock=std::chrono::steady_clock;juce::ScopedJuceInitialiser_GUI gui;
+    const int chain[]={skl::Tune,skl::Eq,skl::FastComp,skl::VocalComp,skl::Resonance,skl::Multiband,skl::Doubler,skl::Exciter,skl::FlangNative,skl::RoomUnified,skl::EchoUnified,skl::SkellRubyQ,skl::SkellMixHead,skl::ClipUnified,skl::DeEsserUnified,skl::NoiseGateUnified,skl::StereoUnified,skl::LevelUnified,skl::ProgramOpto,skl::Trim,skl::Limiter};
+    const int choices[]={skl::EchoUnified,skl::RoomUnified,skl::Doubler,skl::FlangNative,skl::UpwardComp,skl::PhraseRider};
+    for(int sr:{48000,96000,192000}){
+        std::array<std::unique_ptr<SkellierProcessor>,2> ps;for(auto& p:ps){p=std::make_unique<SkellierProcessor>();p->clearRack();for(int j=0;j<21;++j)if(!p->addModule(chain[j],j))return 2;p->prepareToPlay(sr,128);}
+        std::array<juce::AudioBuffer<float>,2> b{juce::AudioBuffer<float>(2,128),juce::AudioBuffer<float>(2,128)};juce::MidiBuffer midi;int misses=0,cpuMisses=0,switches=0,switchMisses=0;double worst=0;float peak=0;
+        for(int i=0;i<1100;++i){const bool change=i%16==0;if(change){for(auto& p:ps)if(!p->replaceModule(choices[(i/16)%6],10))return 4;if(i>=100)++switches;}
+            for(auto& a:b)for(int j=0;j<128;++j){float x=.1f*std::sin(float(i*128+j)*.057595865f);a.setSample(0,j,x);a.setSample(1,j,.7f*x);}
+            const double c0=threadCpuMs();auto t=Clock::now();for(int k=0;k<2;++k)ps[k]->processBlock(b[k],midi);double ms=std::chrono::duration<double,std::milli>(Clock::now()-t).count(),c1=threadCpuMs();if(i>=100){bool miss=ms>128000./sr;misses+=miss;switchMisses+=change&&miss;cpuMisses+=c0>=0&&c1-c0>128000./sr;worst=std::max(worst,ms);}
+            for(auto& a:b)for(int ch=0;ch<2;++ch)for(int j=0;j<128;++j){const float x=a.getSample(ch,j);if(!std::isfinite(x))return 3;peak=std::max(peak,std::abs(x));}}
+        printf("switch rate=%d instances=2 block=128 misses=%d/1000 cpu_misses=%d switch_misses=%d/%d worst_ms=%.4f peak=%.5f\n",sr,misses,cpuMisses,switchMisses,switches,worst,peak);fflush(stdout);for(auto& p:ps)p->releaseResources();
+    }return 0;
+}
 int main(int argc, char** argv) {
+    if(argc==2&&juce::String(argv[1])=="--bench-switch")return benchmarkSwitch();
     if(argc==2&&juce::String(argv[1])=="--bench-multi")return benchmarkMulti();
     if(argc==2&&juce::String(argv[1])=="--bench-crypts")return benchmarkCrypts();
     if(argc==5&&juce::String(argv[1])=="--render-vocal")return renderHostVocal(argv[2],argv[3],juce::String(argv[4]).getIntValue());
@@ -327,6 +358,10 @@ int main(int argc, char** argv) {
         if(changedRuby<20||idleRuby)return 1;
         std::printf("RubyQ graph changed %d pixels, stable at idle\n",changedRuby);
         rackUI->onScale(.7f);if(!save("vocal_comp_rubyq_70.png"))return 1;rackUI->onScale(1.f);
+        processor.clearRack();if(!processor.addModule(skl::UpwardComp,0)||!processor.addModule(skl::PhraseRider,1)||!processor.addModule(skl::DynamicEQ,2)||!processor.addModule(skl::Resonance,3))return 1;
+        if(!processor.setExternalKey(2,skl::DynamicEQ,true)||!processor.setExternalKey(3,skl::Resonance,true))return 1;
+        sync();rackUI->revealSlot(0);for(int i=0;i<4;++i)if(!rack->slots[i]->exerciseSpriteBindings()||!rack->slots[i]->artworkLayoutIsValid())return 1;
+        rackUI->onScale(.7f);if(!save("detail_dynamics_70.png"))return 1;rackUI->onScale(1.f);
         processor.clearRack();const int twentyOne[]={skl::NoiseGateUnified,skl::Tune,skl::Eq,skl::FastComp,skl::ProgramOpto,skl::DeEsserUnified,skl::FlangNative,skl::EchoUnified,skl::RoomUnified,skl::Doubler,skl::StereoUnified,skl::LevelUnified,skl::SkellRubyQ,skl::SkellMixHead,skl::SkellSSL,skl::Exciter,skl::Resonance,skl::AirUnified,skl::DriveUnified,skl::Trim,skl::Limiter};
         static_assert(sizeof(twentyOne)/sizeof(twentyOne[0])==skl::kNumSlots);
         for(int i=0;i<skl::kNumSlots;++i)if(!processor.addModule(twentyOne[i],i))return 1;

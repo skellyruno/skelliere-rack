@@ -246,7 +246,9 @@ void KnobCell::paint(Graphics& g) {
 // =================================================================== small displays
 void LcdDisplay::paint(Graphics& g) {
     g.setColour(pal::inkDim);g.setFont(font(getWidth()>350?14.5f:10.5f).withExtraKerningFactor(.18f));
-    g.drawFittedText(text,getLocalBounds().reduced(3,0),juce::Justification::centredLeft,1);
+    auto area=getLocalBounds().reduced(3,0);
+    if(showSpectrum&&expires==0.&&area.getWidth()>350){auto plot=area.removeFromRight(area.getWidth()/3).reduced(3,3);g.setColour(pal::inkDim.withAlpha(.23f));g.drawRect(plot,1);const float w=float(plot.getWidth())/float(spectrum.size());g.setColour(juce::Colour(0xff87b871));for(size_t i=0;i<spectrum.size();++i){const float h=std::clamp((spectrum[i]+90.f)/80.f,0.f,1.f)*float(plot.getHeight()-2);g.fillRect(float(plot.getX())+float(i)*w+1.f,float(plot.getBottom())-1.f-h,std::max(1.f,w-2.f),h);}}
+    g.drawFittedText(text,area,juce::Justification::centredLeft,1);
 }
 
 void LevelMeter::paint(Graphics& g) {
@@ -530,6 +532,8 @@ void SlotComponent::syncSolo() { soloBtn.setToggleState(proc.soloSlot.load() == 
 void SlotComponent::syncPowerVisual() {
     const bool on=proc.slotOn(index);
     if(on!=shownPower){shownPower=on;repaint();}
+    const auto* bus=proc.getBus(true,1);const int keyState=supportsExternalKey(type)&&proc.externalKey(index)?(bus&&bus->isEnabled()?1:2):0;
+    if(keyState!=shownKeyState){shownKeyState=keyState;repaint(12,80,getWidth()-24,16);}
     if(hasNativePanel(type)){const auto v=proc.nativeDisplayValues(index);const int model=proc.nativeDelayModel(index);const bool blocked=proc.nativeDelayBlocked(index);
         if(v!=shownNative||model!=shownNativeModel||blocked!=shownNativeBlocked){shownNative=v;shownNativeModel=model;shownNativeBlocked=blocked;repaint(originalLayout(type,getWidth(),editing).detail.expanded(2));}}
     if(hasAdvancedEngine(type)){const bool adv=proc.apvts.getRawParameterValue(SkellierProcessor::advancedId(index,advMode))->load()>.5f;const juce::String label=adv?"ADVANCED":"ENGINE";if(advancedButton.getButtonText()!=label)advancedButton.setButtonText(label);}
@@ -790,6 +794,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
             pg.drawText(p.series,14,h-49,w-28,8,juce::Justification::centred,false);}
     }
     g.setOpacity(1.f);g.drawImage(panelCache,getLocalBounds().toFloat());
+    if(supportsExternalKey(type)&&proc.externalKey(index)){const auto* bus=proc.getBus(true,1);const bool enabled=bus&&bus->isEnabled();auto badge=Rectangle<float>(float(w)/2.f-44.f,80.f,88.f,14.f);g.setColour(Colour(0xff171a18));g.fillRoundedRectangle(badge,2.f);g.setColour(Colour(enabled?0xffb4e0b0:0xffeac387));g.setFont(font(9.f,true));g.drawFittedText(enabled?"EXT KEY":"EXT KEY / NO BUS",badge.toNearestInt(),juce::Justification::centred,1);}
     if(type==SkellMixHead&&cells.size()>=4&&g.clipRegionIntersects(mixHeadBadgeBounds(w))){
         auto value=[&](int j){return toReal(info(type).knobs[j],float(cells[size_t(j)]->slider.getValue()));};
         paintMixHeadReadout(g,mixHeadBadgeBounds(w).toFloat(),value(0),value(1),value(3));
@@ -954,12 +959,12 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
         balance.addSubMenu("Gain  /  "+juce::String(proc.cryptGain(index),1)+" dB",gainMenu);
         monitor.addItem(10,"Levels",true,proc.monitoredCrypt()==index&&!proc.monitoringDynamics()&&!proc.monitoringSpectrum());
         monitor.addItem(11,"Dynamics",true,proc.monitoredCrypt()==index&&proc.monitoringDynamics());
-        monitor.addItem(15,"Spectrum / LUFS-M",true,proc.monitoredCrypt()==index&&proc.monitoringSpectrum());
+        monitor.addItem(15,"Spectrum / Loudness",true,proc.monitoredCrypt()==index&&proc.monitoringSpectrum());
         monitor.addItem(12,"Off",proc.monitoredCrypt()==index);
         menu.addItem(1,proc.slotOn(index)?"Bypass":"Enable");
         bool hasRoom=false;for(int i=0;i<kNumSlots;++i)hasRoom|=proc.slotType(i)==Empty;
-        if(type==VocalComp){juce::PopupMenu key;key.addItem(13,"Internal",true,!proc.externalKey(index));key.addItem(14,"External (host sidechain)",true,proc.externalKey(index));settings.addSubMenu("Detector source",key);
-            juce::PopupMenu character;const char* labels[]={"Balanced","Peak Control","Smooth Leveling"};for(int i=0;i<3;++i)character.addItem(16+i,labels[i],true,proc.compCharacter(index)==i);settings.addSubMenu("Character",character);}
+        if(supportsExternalKey(type)){juce::PopupMenu key;key.addItem(13,"Internal",true,!proc.externalKey(index));key.addItem(14,"External (host sidechain)",true,proc.externalKey(index));settings.addSubMenu("Detector source",key);}
+        if(type==VocalComp){juce::PopupMenu character;const char* labels[]={"Balanced","Peak Control","Smooth Leveling"};for(int i=0;i<3;++i)character.addItem(16+i,labels[i],true,proc.compCharacter(index)==i);settings.addSubMenu("Character",character);}
         if(type==Resonance){juce::PopupMenu engine;const bool adv=proc.apvts.getRawParameterValue(SkellierProcessor::advancedId(index,advMode))->load()>.5f;const int current=!adv?0:proc.resonancePrecision(index)?2:1;const char* labels[]={"Classic","Advanced","Precision"};for(int i=0;i<3;++i)engine.addItem(19+i,labels[i],true,current==i);settings.addSubMenu("Resonance engine",engine);}
         settings.addItem(2,proc.soloSlot.load()==index?"Exit solo":"Solo");
         settings.addItem(3,"Move left",index>0);
@@ -1610,9 +1615,9 @@ void RackUI::timerCallback() {
     lastArtworkTick=artworkNow;lcd.update(artworkNow);
     const int monitored=proc.monitoredCrypt();
     if(monitored>=0){
-        if(proc.slotType(monitored)==Empty){proc.monitorCrypt(-1);lcd.setIdleText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");lastProbeSlot=-1;}
+        if(proc.slotType(monitored)==Empty){proc.monitorCrypt(-1);lcd.clearSpectrum();lastSpectralTime=0.;lcd.setIdleText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");lastProbeSlot=-1;}
         else {
-            if(lastProbeSlot!=monitored){lastProbeSequence=0;lastProbeTime=0.;lastSpectralTime=0.;lastProbeSlot=monitored;}
+            if(lastProbeSlot!=monitored){lastProbeSequence=0;lastProbeTime=0.;lastSpectralTime=0.;lcd.clearSpectrum();lastProbeSlot=monitored;}
             CryptLevelProbe::Result levels;
             const bool valid=proc.readCryptLevels(levels);
             if(valid&&levels.sequence!=lastProbeSequence){lastProbeSequence=levels.sequence;lastProbeTime=artworkNow;}
@@ -1620,9 +1625,10 @@ void RackUI::timerCallback() {
                 CryptSpectrum::Result result;
                 if(proc.readCryptSpectrum(result)){
                     lastSpectralTime=artworkNow;
-                    lcd.setIdleText("C"+slotLetter(monitored)+" | LUFS-M "+juce::String(result.lufs,1)+" | dBFS L "+juce::String(juce::roundToInt(result.bands[0]))+" M "+juce::String(juce::roundToInt(result.bands[1]))+" H "+juce::String(juce::roundToInt(result.bands[2]))+" A "+juce::String(juce::roundToInt(result.bands[3])));
-                }else if(artworkNow-lastSpectralTime>1000.)lcd.setIdleText("CRYPT "+slotLetter(monitored)+" / PLAY AUDIO TO MEASURE");
+                    lcd.setSpectrum(result.graph);lcd.setIdleText("C"+slotLetter(monitored)+" | LUFS-M "+juce::String(result.lufs,1)+" | LUFS-I "+juce::String(result.integrated,1));
+                }else if(artworkNow-lastSpectralTime>1000.){lcd.clearSpectrum();lcd.setIdleText("CRYPT "+slotLetter(monitored)+" / PLAY AUDIO TO MEASURE");}
             }else if(valid&&artworkNow-lastProbeTime<1000.){
+                lcd.clearSpectrum();lastSpectralTime=0.;
                 const auto prefix="C"+slotLetter(monitored)+"  |  ";
                 if(proc.monitoringDynamics()){
                     const int t=proc.slotType(monitored);
@@ -1631,9 +1637,9 @@ void RackUI::timerCallback() {
                     if(hasGR)msg+="  |  GR "+juce::String(std::abs(proc.gainReduction(monitored)),1)+" dB";
                     lcd.setIdleText(msg);
                 }else lcd.setIdleText(prefix+"RMS "+juce::String(levels.inDb,1)+" > "+juce::String(levels.outDb,1)+"  |  PEAK "+juce::String(levels.inputPeakDb,1)+" > "+juce::String(levels.peakDb,1)+"  |  CORR "+juce::String(levels.correlation,2));
-            }else lcd.setIdleText("CRYPT "+slotLetter(monitored)+"  /  PLAY AUDIO TO MEASURE");
+            }else {lcd.clearSpectrum();lastSpectralTime=0.;lcd.setIdleText("CRYPT "+slotLetter(monitored)+"  /  PLAY AUDIO TO MEASURE");}
         }
-    }else if(lastProbeSlot>=0){lastProbeSlot=-1;lcd.setIdleText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");}
+    }else if(lastProbeSlot>=0){lastProbeSlot=-1;lcd.clearSpectrum();lcd.setIdleText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");}
     const int theme=proc.rackTheme();
     if(theme!=shownTheme){shownTheme=theme;chassisCaches={};repaint();}
     const int solo=proc.soloSlot.load();

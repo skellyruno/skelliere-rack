@@ -21,16 +21,19 @@ public:
     float takeResidualPeak() noexcept {return residualPeak.exchange(0.f,std::memory_order_relaxed);}
     float bandReduction(int band) const noexcept {return band>=0&&band<8?bandMeters[size_t(band)].load(std::memory_order_relaxed):0;}
     void process(juce::AudioBuffer<float>& b,const float* k,bool active) override {
+        processKeyed(b,k,active,nullptr,nullptr);
+    }
+    void processKeyed(juce::AudioBuffer<float>& b,const float* k,bool active,const float* keyL,const float* keyR) {
         const int ch=std::min(2,b.getNumChannels()),n=b.getNumSamples();if(ch==0||n==0)return;
         const bool enabled=extended[advMode]>.5f;
         if(!seeded){blend=enabled?1.f:0.f;seeded=true;}
         if(enabled&&blend==0&&!advancedSeeded)resetCandidate();
         if(!enabled&&blend==1.f&&!legacyWarm){legacy.reset();legacyWarm=true;}
-        if(!enabled&&blend==0){legacy.process(b,k,active);meterDb=legacy.meter();advancedSeeded=false;clearBands();return;}
-        if(enabled&&blend==1){render(b,k,active);legacyWarm=false;return;}
+        if(!enabled&&blend==0){legacy.processKeyed(b,k,active,keyL,keyR);meterDb=legacy.meter();advancedSeeded=false;clearBands();return;}
+        if(enabled&&blend==1){render(b,k,active,keyL,keyR);legacyWarm=false;return;}
         const float step=float(1/(.02*rate));
         for(int offset=0;offset<n;offset+=maxLen){const int len=std::min(maxLen,n-offset);float* pp[2]={scratch[0].data(),scratch[1].data()};for(int c=0;c<ch;++c)std::copy_n(b.getWritePointer(c)+offset,len,pp[c]);
-            juce::AudioBuffer<float> old(pp,ch,0,len),now(b.getArrayOfWritePointers(),ch,offset,len);legacy.process(old,k,active);render(now,k,active);
+            juce::AudioBuffer<float> old(pp,ch,0,len),now(b.getArrayOfWritePointers(),ch,offset,len);legacy.processKeyed(old,k,active,keyL?keyL+offset:nullptr,keyR?keyR+offset:nullptr);render(now,k,active,keyL?keyL+offset:nullptr,keyR?keyR+offset:nullptr);
             for(int i=0;i<len;++i){blend+=std::clamp((enabled?1.f:0.f)-blend,-step,step);for(int c=0;c<ch;++c){auto* out=now.getWritePointer(c);out[i]=pp[c][i]+blend*(out[i]-pp[c][i]);}}
         }
         if(blend==0){advancedSeeded=false;clearBands();meterDb=legacy.meter();}if(blend==1)legacyWarm=false;
@@ -47,7 +50,7 @@ private:
         else if(type==Doubler){std::array<PitchDoublerCandidate::Voice,2> v;for(int j=0;j<2;++j){auto& x=v[j];x.delayMs=val(voiceControl(j,0))+realOf(type,0,k)-18;x.cents=val(voiceControl(j,1))+(j?-1:1)*(realOf(type,1,k)-8);x.pan=val(voiceControl(j,2))*realOf(type,3,k)/.8f;x.gain=val(voiceControl(j,3));}doubler.setVoices(v,realOf(type,4,k),std::clamp(32.f*.45f/realOf(type,2,k),8.f,45.f));}
         else if(type==Exciter)exciter.set(realOf(type,0,k),realOf(type,1,k),realOf(type,2,k),realOf(type,3,k));
     }
-    void render(juce::AudioBuffer<float>& b,const float* k,bool active) noexcept {
+    void render(juce::AudioBuffer<float>& b,const float* k,bool active,const float* keyL,const float* keyR) noexcept {
         const int n=b.getNumSamples(),ch=std::min(2,b.getNumChannels());auto*l=b.getWritePointer(0);auto*r=ch==2?b.getWritePointer(1):nullptr;
         float targets[kMaxKnobs]{};for(int j=0;j<info(type).numKnobs;++j)targets[j]=std::isfinite(k[j])?std::clamp(k[j],0.f,1.f):defaultNorm(type,j);
         if(!advancedSeeded){std::copy_n(targets,kMaxKnobs,current);wet=active?1.f:0.f;configure(current);lastExtended=extended;lastAudition=audition;advancedSeeded=true;}
@@ -57,7 +60,7 @@ private:
         for(int i=0;i<n;++i){if(ramping){ramping=false;for(int j=0;j<knobCount;++j){const float next=current[j]+std::clamp(targets[j]-current[j],-step,step);controlDirty|=next!=current[j];current[j]=next;ramping|=next!=targets[j];}}
             if((tick++&31u)==0&&controlDirty){configure(current);controlDirty=false;lastExtended=extended;lastAudition=audition;}
             wet+=std::clamp((active?1.f:0.f)-wet,-fade,fade);const float x=sane(l[i]),y=r?sane(r[i]):0;std::array<float,2> z{x,y};
-            if(type==Multiband)z=multiband.process(x,y,ch);else if(type==Resonance)z=resonance.process(x,y,ch);else if(type==Doubler)z=doubler.process(x,y,ch);else if(type==Exciter){z[0]=exciter.process(0,x);if(r)z[1]=exciter.process(1,y);}
+            if(type==Multiband)z=multiband.process(x,y,ch);else if(type==Resonance)z=keyL?resonance.processKeyed(x,y,ch,keyL[i],keyR?keyR[i]:0.f,keyR?2:1):resonance.process(x,y,ch);else if(type==Doubler)z=doubler.process(x,y,ch);else if(type==Exciter){z[0]=exciter.process(0,x);if(r)z[1]=exciter.process(1,y);}
             l[i]=wet==0?x:sane(x+wet*(z[0]-x));if(r)r[i]=wet==0?y:sane(y+wet*(z[1]-y));
             if(type==Exciter)peakResidual=std::max(peakResidual,std::max(std::abs(l[i]-x),r?std::abs(r[i]-y):0.f));
         }

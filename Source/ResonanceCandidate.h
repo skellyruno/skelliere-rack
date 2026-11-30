@@ -17,9 +17,13 @@ public:
     void setPrecision(bool enabled) noexcept {precision=enabled;}
     float gainReduction() const noexcept {float total=0;for(float g:gain)total+=g;return std::min(total,range);}
     std::array<float,2> process(float x,float y,int channels=2) noexcept {
+        return processKeyed(x,y,channels,x,y,channels);
+    }
+    std::array<float,2> processKeyed(float x,float y,int channels,float keyL,float keyR,int keyChannels) noexcept {
         const int ch=channels==1?1:2;const float in[2]={sane(x),sane(y)};float out[2]={in[0],in[1]};
-        const float p=std::max(in[0]*in[0],ch==2?in[1]*in[1]:0.f);wide=smooth(wide,p,detectAttack,detectRelease);
-        for(int j=0;j<bands;++j){const float a=detectors[j].process(0,in[0]),b=ch==2?detectors[j].process(1,in[1]):0;energy[j]=smooth(energy[j],std::max(a*a,b*b),detectAttack,detectRelease);}
+        const float key[2]={sane(keyL),sane(keyR)};const bool stereoKey=keyChannels==2;
+        const float p=std::max(key[0]*key[0],stereoKey?key[1]*key[1]:0.f);wide=smooth(wide,p,detectAttack,detectRelease);
+        for(int j=0;j<bands;++j){const float a=detectors[j].process(0,key[0]),b=stereoKey?detectors[j].process(1,key[1]):0;energy[j]=smooth(energy[j],std::max(a*a,b*b),detectAttack,detectRelease);}
         if((tick&7u)==0)for(int j=0;j<bands;++j){const float e=energy[j];const bool local=(j==0||e>=energy[j-1])&&(j==bands-1||e>=energy[j+1]);
             if(!local||e<=1e-7f){desired[j]=0;continue;}
             float neighbours=0;int n=0;if(j>=2){neighbours+=energy[j-2];++n;}if(j+2<bands){neighbours+=energy[j+2];++n;}neighbours/=float(n);

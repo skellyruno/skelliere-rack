@@ -83,6 +83,8 @@ class LcdDisplay final : public juce::Component {
 public:
     void setText(const juce::String& t) { idle=t.toUpperCase();clearNotice(); }
     void setIdleText(const juce::String& t) {idle=t.toUpperCase();if(expires==0.)setDisplay(idle);}
+    void setSpectrum(const std::array<float,skl::CryptSpectrum::graphBins>& values){spectrum=values;showSpectrum=true;repaint();}
+    void clearSpectrum(){if(showSpectrum){showSpectrum=false;repaint();}}
     void setNotice(const juce::String& t,double now) { expires=now+3500.;setDisplay(t.toUpperCase()); }
     void update(double now){if(expires>0.&&now>=expires)clearNotice();}
     void clearNotice(){expires=0.;setDisplay(idle);}
@@ -91,6 +93,7 @@ public:
 private:
     void setDisplay(const juce::String& value){if(text!=value){text=value;repaint();}}
     juce::String text,idle;
+    std::array<float,skl::CryptSpectrum::graphBins> spectrum{};bool showSpectrum=false;
     double expires=0.;
 };
 
@@ -172,6 +175,7 @@ private:
     enum class DropAction { none, add, move, swap, copy, replace, insertBefore, insertAfter };
     DropAction libraryDropAction(juce::Point<int>) const;
     DropAction dropAction=DropAction::none;
+    int shownKeyState=0;
     bool dragOver = false, dragging = false, shownPower=true, editing=false;
     uint32_t observedRevision=0, calloutRevision=0;
     juce::Component::SafePointer<juce::CallOutBox> activeCallout;

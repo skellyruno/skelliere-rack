@@ -419,7 +419,10 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce:
             if(identityOpen&&active&&type==DeEsserUnified)identitySignals[s].feed(chunk.getReadPointer(0),ch==2?chunk.getReadPointer(1):nullptr,len,float(sampleRate_),type,slotRevision(s));
             if(type==VocalComp){auto* compressor=static_cast<VocalCompressor*>(m);compressor->setCharacter(compCharacter(s));
                 if(externalKey(s)&&keyL)compressor->processKeyed(chunk,k,active,keyL+start,keyR?keyR+start:nullptr);else compressor->process(chunk,k,active);
-            }else {if(type==Resonance)static_cast<AdvancedRackModule*>(m)->setResonancePrecision(resonancePrecision(s));m->process(chunk,k,active);}
+            }else if(type==Resonance){auto* soother=static_cast<AdvancedRackModule*>(m);soother->setResonancePrecision(resonancePrecision(s));soother->processKeyed(chunk,k,active,externalKey(s)&&keyL?keyL+start:nullptr,externalKey(s)&&keyL&&keyR?keyR+start:nullptr);
+            }else if((type==EchoUnified||type==RoomUnified||type==DynamicEQ)&&externalKey(s)&&keyL){static_cast<ConsolidatedModule*>(m)->processKeyed(chunk,k,active,keyL+start,keyR?keyR+start:nullptr);
+            }else if((type==SmartGate||type==NoiseGateUnified)&&externalKey(s)&&keyL){static_cast<SmartGateModule*>(m)->processKeyed(chunk,k,active,keyL+start,keyR?keyR+start:nullptr);
+            }else m->process(chunk,k,active);
             if(identityOpen&&active&&type==StereoUnified)identitySignals[s].feed(chunk.getReadPointer(0),ch==2?chunk.getReadPointer(1):nullptr,len,float(sampleRate_),type,slotRevision(s));
             else if(!identityOpen||!active||type!=DeEsserUnified)identitySignals[s].reset();
             if(identityOpen&&active&&type==LevelUnified)measuredJet[s]=std::max(measuredJet[s],chunk.getMagnitude(0,len));
@@ -511,7 +514,7 @@ bool SkellierProcessor::setCryptBalance(int s,int expectedType,float mix,float d
     }return true;
 }
 bool SkellierProcessor::setExternalKey(int s,int expectedType,bool enabled) {
-    if(s<0||s>=kNumSlots||expectedType!=VocalComp||slotType(s)!=expectedType)return false;
+    if(s<0||s>=kNumSlots||!supportsExternalKey(expectedType)||slotType(s)!=expectedType)return false;
     if(externalKey(s)==enabled)return true;
     pushUndo();auto* param=apvts.getParameter(cryptKeyId(s));param->beginChangeGesture();setParam(cryptKeyId(s),enabled?1.f:0.f);param->endChangeGesture();return true;
 }
