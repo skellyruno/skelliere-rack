@@ -1,5 +1,6 @@
 #pragma once
 #include "Dsp.h"
+#include "QuadResponse.h"
 #include "AlignedTape4x.h"
 #include "Recovered/core/Spectral4.h"
 namespace skl {
@@ -43,7 +44,7 @@ private:
         if(type==SkellDope){for(auto& m:spectral)m.setDepth(2.5*v[3]);out=db2g(v[4]);}
         else if(type==SkellRubyQ){
             // Smooth broad tube-EQ style curves; shape varies with cut vs boost.
-            filters[0].lowShelf(sr,v[1],v[0]);filters[1].peaking(sr,v[3],.62+.20*std::abs(v[2])/12.,v[2]);filters[2].highShelf(sr,v[5],v[4]);
+            configureRubyEq(filters,sr,current);
         }else{input=db2g(v[0]);out=db2g(v[3]);drive=1.f+5.f*v[1];bias=.12f*(1.f-current[5])*v[1];biasZero=std::tanh(bias);dcStep=1.f-onePole(sr,12);filters[0].highShelf(sr,3500.f+2500.f*current[4],v[2]-2.f*(1.f-current[4])*v[1]);}
     }
     const int type;double sr=48000;int countdown=0;bool seed=false,dirty=true;

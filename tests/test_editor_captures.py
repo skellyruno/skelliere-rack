@@ -31,7 +31,7 @@ class CaptureValidationTest(unittest.TestCase):
                 root=Path(tmp)
                 expected=self.fixture(root,mode)
                 self.assertEqual(validate(root,mode),len(expected))
-                self.assertEqual(len(expected),39 if mode=="quick" else 79)
+                self.assertEqual(len(expected),41 if mode=="quick" else 81)
 
     def test_missing_last_bay_and_unexpected_file(self):
         with tempfile.TemporaryDirectory() as tmp:

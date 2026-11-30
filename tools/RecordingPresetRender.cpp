@@ -4,6 +4,8 @@
 // Interleaved stereo float32, latency-aligned, 120 BPM, recording peak guard.
 // Optional SKELL_STAGE_TRACE_PREFIX writes raw interleaved stage output before
 // latency removal and output guard. Offline only; no plugin audio-thread I/O.
+// SKELL_TRY_VOCAL_COMP=1 substitutes Vocal Comp for Program Opto, with the
+// same real-unit controls. Research comparison only; factory states unchanged.
 #include "../Source/RackModuleFactory.h"
 #include "../Source/RackPresets.h"
 #include "../Source/OutputPeakGuard.h"
@@ -20,7 +22,9 @@ int main(int argc,char**argv){
     std::ifstream f(argv[1],std::ios::binary|std::ios::ate);if(!f||f.tellg()<=0||size_t(f.tellg())%8)return 3;
     std::vector<float> raw(size_t(f.tellg())/4);f.seekg(0);f.read((char*)raw.data(),raw.size()*4);if(!f)return 3;
     std::vector<std::unique_ptr<ModuleBase>> mods;std::vector<std::array<float,6>> settings;int lat=0;auto& p=factory().at(preset);
-    for(auto& s:p.slots){auto m=makeRackModule(s.type);m->prepare(sr,block,2);m->reset();lat+=m->latency();std::array<float,6> k{};for(int j=0;j<info(s.type).numKnobs;j++)k[j]=defaultNorm(s.type,j);for(auto [j,v]:s.set)k[j]=toNorm(info(s.type).knobs[j],v+(s.type==Limiter&&j==0?delta:0.f));if(s.type==Tune){k[5]=.5f;static_cast<SkellyTune*>(m.get())->setReferenceA(440.f);}m->setTempo(120.);mods.push_back(std::move(m));settings.push_back(k);}
+    const auto* experiment=std::getenv("SKELL_TRY_VOCAL_COMP");
+    const bool tryVocal=experiment&&std::string(experiment)=="1";
+    for(auto& s:p.slots){const int actual=tryVocal&&s.type==ProgramOpto?VocalComp:s.type;auto m=makeRackModule(actual);m->prepare(sr,block,2);m->reset();lat+=m->latency();std::array<float,6> k{};for(int j=0;j<info(s.type).numKnobs;j++)k[j]=defaultNorm(actual,j);for(auto [j,v]:s.set)k[j]=toNorm(info(actual).knobs[j],v+(s.type==Limiter&&j==0?delta:0.f));if(s.type==Tune){k[5]=.5f;static_cast<SkellyTune*>(m.get())->setReferenceA(440.f);}m->setTempo(120.);mods.push_back(std::move(m));settings.push_back(k);}
     std::vector<std::ofstream> traces;
     if(const char* prefix=std::getenv("SKELL_STAGE_TRACE_PREFIX")){
         for(size_t j=0;j<p.slots.size();++j){traces.emplace_back(std::string(prefix)+"-"+std::to_string(j)+"-"+std::to_string(p.slots[j].type)+".raw",std::ios::binary);if(!traces.back())return 5;}

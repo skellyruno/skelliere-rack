@@ -23,7 +23,7 @@ struct CryptEnergy {
 };
 class CryptLevelProbe {
 public:
-    struct Result {int slot=-1;std::uint32_t revision=0,sequence=0;float inDb=-120.f,outDb=-120.f,peakDb=-120.f,correlation=0.f;};
+    struct Result {int slot=-1;std::uint32_t revision=0,sequence=0;float inDb=-120.f,outDb=-120.f,peakDb=-120.f,correlation=0.f,inputPeakDb=-120.f;};
     static int slot(std::uint64_t request) noexcept {return int(std::uint32_t(request))-1;}
     std::uint64_t request() const noexcept {return selection.load(std::memory_order_acquire);}
     int selected() const noexcept {return slot(request());}
@@ -49,7 +49,7 @@ public:
         const auto token=request();if(slot(token)<0)return false;
         const auto a=sequence.load(std::memory_order_acquire);if(a&1u)return false;
         if(publishedToken.load(std::memory_order_relaxed)!=token||revision.load(std::memory_order_relaxed)!=expectedRevision)return false;
-        Result next{slot(token),expectedRevision,a,inDb.load(std::memory_order_relaxed),outDb.load(std::memory_order_relaxed),peakDb.load(std::memory_order_relaxed),correlation.load(std::memory_order_relaxed)};
+        Result next{slot(token),expectedRevision,a,inDb.load(std::memory_order_relaxed),outDb.load(std::memory_order_relaxed),peakDb.load(std::memory_order_relaxed),correlation.load(std::memory_order_relaxed),inputPeakDb.load(std::memory_order_relaxed)};
         std::atomic_thread_fence(std::memory_order_acquire);
         if(sequence.load(std::memory_order_acquire)!=a||request()!=token)return false;
         result=next;return true;
@@ -62,12 +62,13 @@ private:
         publishedToken.store(token,std::memory_order_relaxed);revision.store(rev,std::memory_order_relaxed);
         inDb.store(rmsDb(in),std::memory_order_relaxed);outDb.store(rmsDb(out),std::memory_order_relaxed);
         peakDb.store(20.f*std::log10(std::max(1.e-6f,out.peak)),std::memory_order_relaxed);
+        inputPeakDb.store(20.f*std::log10(std::max(1.e-6f,in.peak)),std::memory_order_relaxed);
         const double denom=std::sqrt(out.left*out.right);correlation.store(denom>1.e-18?float(std::clamp(out.cross/denom,-1.,1.)):0.f,std::memory_order_relaxed);
         sequence.fetch_add(1,std::memory_order_release);
     }
     std::atomic<std::uint64_t> selection{0},publishedToken{0};
     std::atomic<std::uint32_t> sequence{0},revision{0};
-    std::atomic<float> inDb{-120.f},outDb{-120.f},peakDb{-120.f},correlation{0.f};
+    std::atomic<float> inDb{-120.f},outDb{-120.f},peakDb{-120.f},correlation{0.f},inputPeakDb{-120.f};
     std::uint64_t audioToken=0;std::uint32_t audioRevision=0;
     CryptEnergy windowIn,windowOut;
 };

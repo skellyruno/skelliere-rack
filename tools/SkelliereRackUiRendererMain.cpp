@@ -215,7 +215,7 @@ int main(int argc, char** argv) {
         auto preview=tile->dragPreview();auto previewFile=output.getChildFile("library_drag_preview.png");previewFile.deleteFile();if(!skellcore::ui::headless::writePng(preview,previewFile))return 1;
         target.itemDragEnter(details);target.itemDropped(details);sync();if(processor.slotType(0)!=skl::Empty||processor.slotType(1)!=tile->type||processor.slotType(2)!=skl::Empty||!save("library_drop_complete.png"))return 1;
         rackUI->onScale(.7f);target.showSlotMenu();bool balanceMenu=false;
-        visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=12)balanceMenu=true;});
+        visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=7&&c.getNumChildComponents()<=10)balanceMenu=true;});
         if(!balanceMenu||!save("crypt_balance_menu.png"))return 1;
         juce::PopupMenu::dismissAllActiveMenus();rackUI->onScale(1.f);
         juce::DragAndDropTarget::SourceDetails replace("mod:"+juce::String(tile->type),tile,target.getLocalBounds().getCentre());
@@ -292,6 +292,20 @@ int main(int argc, char** argv) {
         for(int i=0;i<3;++i)if(!rack->slots[i]->exerciseSpriteBindings()||!rack->slots[i]->artworkLayoutIsValid())return 1;
         if(!save("lookahead_70.png"))return 1;
         rackUI->onScale(1.f);
+        processor.clearRack();if(!processor.addModule(skl::VocalComp,0)||!processor.addModule(skl::SkellRubyQ,1)||!processor.addModule(skl::ProgramOpto,2)||!processor.addModule(skl::FastComp,3))return 1;
+        sync();rackUI->revealSlot(0);
+        for(int i=0;i<4;++i)if(!rack->slots[i]->exerciseSpriteBindings()||!rack->slots[i]->artworkLayoutIsValid())return 1;
+        auto& ruby=*rack->slots[1];const auto area=skl::ui::originalLayout(skl::SkellRubyQ,ruby.getWidth(),false).detail;
+        const auto beforeRuby=ruby.createComponentSnapshot(area,true,2.f);
+        processor.apvts.getParameter(processor.knobId(1,0))->setValueNotifyingHost(.25f);
+        processor.apvts.getParameter(processor.knobId(1,2))->setValueNotifyingHost(.3f);
+        processor.apvts.getParameter(processor.knobId(1,4))->setValueNotifyingHost(.75f);
+        auto afterRuby=ruby.createComponentSnapshot(area,true,2.f);ruby.advanceArtworkMotion(.1f,true,true,.75f);
+        auto stillRuby=ruby.createComponentSnapshot(area,true,2.f);int changedRuby=0,idleRuby=0;
+        for(int y=0;y<beforeRuby.getHeight();++y)for(int x=0;x<beforeRuby.getWidth();++x){changedRuby+=beforeRuby.getPixelAt(x,y)!=afterRuby.getPixelAt(x,y);idleRuby+=afterRuby.getPixelAt(x,y)!=stillRuby.getPixelAt(x,y);}
+        if(changedRuby<20||idleRuby)return 1;
+        std::printf("RubyQ graph changed %d pixels, stable at idle\n",changedRuby);
+        rackUI->onScale(.7f);if(!save("vocal_comp_rubyq_70.png"))return 1;rackUI->onScale(1.f);
         processor.clearRack();const int twentyOne[]={skl::NoiseGateUnified,skl::Tune,skl::Eq,skl::FastComp,skl::ProgramOpto,skl::DeEsserUnified,skl::FlangNative,skl::EchoUnified,skl::RoomUnified,skl::Doubler,skl::StereoUnified,skl::LevelUnified,skl::SkellRubyQ,skl::SkellMixHead,skl::SkellSSL,skl::Exciter,skl::Resonance,skl::AirUnified,skl::DriveUnified,skl::Trim,skl::Limiter};
         static_assert(sizeof(twentyOne)/sizeof(twentyOne[0])==skl::kNumSlots);
         for(int i=0;i<skl::kNumSlots;++i)if(!processor.addModule(twentyOne[i],i))return 1;
@@ -305,6 +319,10 @@ int main(int argc, char** argv) {
         skl::CryptLevelProbe::Result levels;if(!processor.readCryptLevels(levels)||levels.slot!=skl::kNumSlots-1)return 1;
         rackUI->clearNotice();rackUI->refreshLiveState();rackUI->onScale(.7f);
         if(!save("crypt_signal_levels.png"))return 1;
+        processor.monitorCrypt(skl::kNumSlots-1,true);
+        for(int i=0;i<25;++i){for(int j=0;j<512;++j){const float v=.07f*std::sin(float((i*512+j)*.057595865));monitoredAudio.setSample(0,j,v);monitoredAudio.setSample(1,j,-.8f*v);}processor.processBlock(monitoredAudio,monitoredMidi);}
+        if(!processor.readCryptLevels(levels)||!processor.monitoringDynamics())return 1;
+        rackUI->clearNotice();rackUI->refreshLiveState();if(!save("crypt_signal_dynamics.png"))return 1;
         processor.monitorCrypt(-1);rackUI->refreshLiveState();rackUI->onScale(1.f);
 
 

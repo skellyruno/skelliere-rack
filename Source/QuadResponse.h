@@ -12,6 +12,18 @@ inline float configureQuadEq(Biquad (&filters)[5],double sr,const float* knobs) 
     filters[4].highShelf(sr,10000,realOf(Eq,4,knobs));
     return std::clamp((hp-20)*.5f,0.f,1.f);
 }
+inline void configureRubyEq(Biquad (&filters)[3],double sr,const float* knobs) {
+    const float mid=realOf(SkellRubyQ,2,knobs);
+    filters[0].lowShelf(sr,realOf(SkellRubyQ,1,knobs),realOf(SkellRubyQ,0,knobs));
+    filters[1].peaking(sr,realOf(SkellRubyQ,3,knobs),.62+.20*std::abs(mid)/12.,mid);
+    filters[2].highShelf(sr,realOf(SkellRubyQ,5,knobs),realOf(SkellRubyQ,4,knobs));
+}
+inline double rubyResponseDb(const Biquad (&filters)[3],double sr,double frequency) {
+    const auto z=std::polar(1.,-2.*kPi*frequency/sr),z2=z*z;
+    std::complex<double> h(1.,0.);
+    for(const auto& b:filters)h*=(b.b0+b.b1*z+b.b2*z2)/(1.+b.a1*z+b.a2*z2);
+    return 20.*std::log10(std::max(1.e-12,std::abs(h)));
+}
 inline double quadResponseDb(const Biquad (&filters)[5],float hpMix,double sr,double frequency) {
     const auto z=std::polar(1.,-2.*kPi*frequency/sr),z2=z*z;
     auto response=[&](const Biquad& b){return (b.b0+b.b1*z+b.b2*z2)/(1.+b.a1*z+b.a2*z2);};

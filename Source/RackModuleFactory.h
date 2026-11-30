@@ -5,6 +5,7 @@
 #include "ExtraRackModules.h"
 #include "RackCompressor.h"
 #include "RackProgramOpto.h"
+#include "VocalCompressor.h"
 #include "AnalogRackModules.h"
 #include "NewColorModules.h"
 #include "RecoveredRackModules.h"
@@ -137,6 +138,7 @@ public:
 private: LookaheadLimiter core;std::atomic<float> meterValue{0};
 };
 inline std::unique_ptr<ModuleBase> makeRackModule(int type) {
+    if(type==VocalComp)return std::make_unique<VocalCompressor>();
     if(type==LookaheadLimit)return std::make_unique<LookaheadBrick>();
 #if SKELLIERE_NATIVE_IMPORTS || SKELLIERE_SHARED_FLANG
     if(type==FlangNative)return std::make_unique<NativeFlangRack>();

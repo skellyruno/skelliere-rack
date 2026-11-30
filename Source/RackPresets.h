@@ -225,8 +225,9 @@ inline const std::vector<ModulePreset>& baseModulePresets(int type) {
     static const std::vector<ModulePreset> lookahead={{"Vocal Peak Catch",{3,-2.5f,65}}, {"Transparent Safety",{0,-1.5f,90}}, {"Dense Bus",{4,-2,120}}};
     static const std::vector<ModulePreset> limiter={{"Peak Safety",{0,-1.5f,80}}, {"Vocal Catch",{3,-2.5f,35}}};
     static const std::vector<ModulePreset> eq={{"Low Mid Cleanup",{90,-1,-3,1,1}}, {"Close Presence",{100,-1,-1.5f,2,2}}, {"Soft Air",{75,0,-1,0,3}}};
+    static const std::vector<ModulePreset> vocal={{"Open Lead",{-24,2.5f,15,160,100,3}}, {"Gentle Level",{-21,1.8f,25,220,120,2}}, {"Tight Rap",{-26,3.2f,6,105,120,4}}};
     static const std::vector<ModulePreset> empty;
-    switch(type){case LookaheadLimit:return lookahead;case Limiter:return limiter;case Eq:return eq;case EchoUnified:return echo;case RoomUnified:return room;case DriveUnified:return drive;case FastComp:return fast;case BusComp:return bus;case ProgramOpto:return opto;case SkellRubyQ:return ruby;case Resonance:return soothe;case AirUnified:return air;case SkellMixHead:return mixhead;case FlangNative:return flang;case DelayNative:return delay;case GlitchNative:return glitch;default:return empty;}
+    switch(type){case VocalComp:return vocal;case LookaheadLimit:return lookahead;case Limiter:return limiter;case Eq:return eq;case EchoUnified:return echo;case RoomUnified:return room;case DriveUnified:return drive;case FastComp:return fast;case BusComp:return bus;case ProgramOpto:return opto;case SkellRubyQ:return ruby;case Resonance:return soothe;case AirUnified:return air;case SkellMixHead:return mixhead;case FlangNative:return flang;case DelayNative:return delay;case GlitchNative:return glitch;default:return empty;}
 }
 // Derive the effect versions from the exact factory chains, not duplicated recipes.
 // Old effect presets remain in their original order; new entries append.

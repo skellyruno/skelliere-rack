@@ -72,7 +72,8 @@ public:
     float gainReduction(int) const;
     float takeJetPeak(int slot) noexcept { return jetPeak[static_cast<size_t>(slot)].exchange(0.0f,std::memory_order_relaxed); }
     int monitoredCrypt() const noexcept {return cryptProbe.selected();}
-    void monitorCrypt(int slot) noexcept {cryptProbe.select(slot);}
+    bool monitoringDynamics() const noexcept {return monitorDynamics.load(std::memory_order_relaxed);}
+    void monitorCrypt(int slot,bool dynamics=false) noexcept {monitorDynamics.store(dynamics,std::memory_order_relaxed);cryptProbe.select(slot);}
     bool readCryptLevels(skl::CryptLevelProbe::Result& out) const noexcept {
         const int slot=monitoredCrypt();return slot>=0&&cryptProbe.read(slotRevision(slot),out)&&out.slot==slot&&slotRevision(slot)==out.revision;
     }
@@ -181,6 +182,7 @@ private:
     skl::RecordingCalibration recordingCalibration;
     skl::RecordingLevelLearn inputLearn;
     skl::CryptLevelProbe cryptProbe;
+    std::atomic<bool> monitorDynamics{false};
     std::array<skl::CryptBlend,skl::kNumSlots> cryptBlends;
     std::atomic<float>* mixRaw[skl::kNumSlots]{}, *gainRaw[skl::kNumSlots]{};
     std::vector<float> calibrationOutput;
