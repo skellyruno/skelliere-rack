@@ -5,6 +5,7 @@
 #include "IdentityPanels.h"
 #include "CoffinBay.h"
 #include "SignatureEffects.h"
+#include "KeyFileAnalysis.h"
 
 using namespace skl;
 using namespace skl::ui;
@@ -868,6 +869,61 @@ void SlotComponent::paintOverChildren(Graphics& g){
     }
 }
 
+SlotComponent::~SlotComponent(){
+    if(keyAnalysis)keyAnalysis->cancelled.store(true,std::memory_order_relaxed);
+    keyChooser.reset();keyWorker.reset();
+}
+void SlotComponent::chooseKeyAnalysisFile(){
+    if(type!=Tune||keyChooser||keyAnalysis)return;
+    const auto revision=proc.slotRevision(index);
+    keyChooser=std::make_unique<juce::FileChooser>("Analyze instrumental WAV",juce::File::getSpecialLocation(juce::File::userMusicDirectory),"*.wav");
+    juce::Component::SafePointer<SlotComponent> safe(this);
+    keyChooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe,revision](const juce::FileChooser& chooser){
+        if(safe==nullptr)return;
+        const auto file=chooser.getResult();
+        if(safe->actionStillValid(Tune,revision))safe->beginKeyAnalysis(file);
+        juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->keyChooser.reset();});
+    });
+}
+bool SlotComponent::beginKeyAnalysis(const juce::File& file){
+    if(type!=Tune||proc.slotType(index)!=Tune||keyAnalysis||!file.existsAsFile()||!file.hasFileExtension("wav"))return false;
+    auto state=std::make_shared<KeyAnalysisState>();state->revision=proc.slotRevision(index);
+    state->root=proc.apvts.getParameter(SkellierProcessor::knobId(index,3))->getValue();
+    state->scale=proc.apvts.getParameter(SkellierProcessor::knobId(index,4))->getValue();
+    if(!keyWorker)keyWorker=std::make_unique<juce::ThreadPool>(1,0,juce::Thread::Priority::low);
+    keyAnalysis=state;
+    keyWorker->addJob(std::function<void()>([state,file]{
+        try{state->result=skl::suggestKeyFromFile(file,state->cancelled);}catch(...){state->result={};}
+        state->complete.store(true,std::memory_order_release);
+    }));
+    if(onNotice)onNotice("Analyzing instrumental key...");return true;
+}
+void SlotComponent::pollKeyAnalysis(){
+    if(!keyAnalysis)return;
+    if(!actionStillValid(Tune,keyAnalysis->revision))keyAnalysis->cancelled.store(true,std::memory_order_relaxed);
+    if(!keyAnalysis->complete.load(std::memory_order_acquire))return;
+    auto state=std::move(keyAnalysis);
+    if(state->cancelled.load(std::memory_order_relaxed))return;
+    auto unchanged=[this,state]{return actionStillValid(Tune,state->revision)&&proc.apvts.getParameter(SkellierProcessor::knobId(index,3))->getValue()==state->root&&proc.apvts.getParameter(SkellierProcessor::knobId(index,4))->getValue()==state->scale;};
+    if(!unchanged()){if(onNotice)onNotice("Key changed during analysis; result discarded");return;}
+    const auto result=state->result;
+    if(result.status==KeySuggestion::Status::insufficientAudio||result.status==KeySuggestion::Status::insufficientVariety){if(onNotice)onNotice("No reliable musical key found");return;}
+    juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
+    menu.addSectionHeader(result.status==KeySuggestion::Status::suggestion?"Suggested key - choose to apply":"Ambiguous key - check by ear");
+    for(int i=0;i<3;++i){const auto c=result.candidates[i];if(c.root>=0)menu.addItem(i+1,tuneNoteName(c.root,proc.tuneFlats.load())+(c.mode?" minor":" major"));}
+    menu.addSeparator();menu.addItem(4,"Keep current key");
+    juce::Component::SafePointer<SlotComponent> safe(this);
+    const auto detail=originalLayout(type,getWidth(),editing).detail.toFloat();
+    auto options=juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(tuneRootBounds(detail).toNearestInt())).withMinimumWidth(230).withStandardItemHeight(28);
+    if(onNotice)onNotice("Choose a suggested key or keep current key");
+    if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
+    menu.showMenuAsync(options,[safe,state,result](int choice){
+        if(safe==nullptr||choice<1||choice>3||!safe->actionStillValid(Tune,state->revision))return;
+        if(safe->proc.apvts.getParameter(SkellierProcessor::knobId(safe->index,3))->getValue()!=state->root||safe->proc.apvts.getParameter(SkellierProcessor::knobId(safe->index,4))->getValue()!=state->scale)return;
+        const auto c=result.candidates[size_t(choice-1)];
+        if(safe->proc.applySuggestedKey(safe->index,c.root,c.mode)){safe->repaint();if(safe->onNotice)safe->onNotice("Key applied - Undo restores previous key");}
+    });
+}
 bool SlotComponent::selectTuneKey(juce::Point<float> point,bool commit){
     if(type!=Tune)return false;const auto detail=originalLayout(type,getWidth(),editing).detail.toFloat();
     const int note=tuneKeyAt(detail,point);if(note!=tuneHover){tuneHover=note;repaint(detail.toNearestInt());}
@@ -966,6 +1022,7 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
         if(supportsExternalKey(type)){juce::PopupMenu key;key.addItem(13,"Internal",true,!proc.externalKey(index));key.addItem(14,"External (host sidechain)",true,proc.externalKey(index));settings.addSubMenu("Detector source",key);}
         if(type==VocalComp){juce::PopupMenu character;const char* labels[]={"Balanced","Peak Control","Smooth Leveling"};for(int i=0;i<3;++i)character.addItem(16+i,labels[i],true,proc.compCharacter(index)==i);settings.addSubMenu("Character",character);}
         if(type==Resonance){juce::PopupMenu engine;const bool adv=proc.apvts.getRawParameterValue(SkellierProcessor::advancedId(index,advMode))->load()>.5f;const int current=!adv?0:proc.resonancePrecision(index)?2:1;const char* labels[]={"Classic","Advanced","Precision"};for(int i=0;i<3;++i)engine.addItem(19+i,labels[i],true,current==i);settings.addSubMenu("Resonance engine",engine);}
+        if(type==Tune)settings.addItem(22,"Suggest key from WAV...",!keyAnalysis&&!keyChooser);
         settings.addItem(2,proc.soloSlot.load()==index?"Exit solo":"Solo");
         settings.addItem(3,"Move left",index>0);
         settings.addItem(4,"Move right",index<kNumSlots-1);
@@ -1008,6 +1065,8 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
             p.setCompCharacter(slot,originalType,choice-16);
         }else if(choice>=19&&choice<=21){
             p.setResonanceEngine(slot,originalType,choice-19);
+        }else if(choice==22&&originalType==Tune){
+            safe->chooseKeyAnalysisFile();
         }else if(choice==15){
             p.monitorSpectrum(slot);
         }else if(choice==13||choice==14){
@@ -1040,6 +1099,7 @@ void SlotComponent::mouseDrag(const juce::MouseEvent& e) {
 juce::String SlotComponent::rackDragDescription() const {return "slot:"+juce::String(index)+":"+juce::String(proc.slotRevision(index));}
 void SlotComponent::clearDragFeedback(){const bool dirty=dragOver||draggedModule!=0;dragOver=false;draggedModule=0;dragging=false;dropAction=DropAction::none;if(dirty)repaint();}
 void SlotComponent::syncTransientState(){
+    pollKeyAnalysis();
     const auto revision=proc.slotRevision(index);
     if(observedRevision!=revision){observedRevision=revision;clearDragFeedback();lastIdentitySequence=0;if(identityDisplay.frame.type!=0){identityDisplay.clear();lastIdentityFrame=0.;repaint(vuRect);}if(type==LevelUnified){outputDb=-60.f;repaint(vuRect);}if(emptyLid.amount()>0.f){emptyLid.reset();repaint();}}
     if(activeCallout!=nullptr&&calloutRevision!=revision){activeCallout->dismiss();activeCallout=nullptr;}

@@ -24,6 +24,9 @@ public:
         for(auto& f:shape)f.reset();
         for(auto& f:detector)f.reset();
         for(auto& f:eq)f.reset();
+        for(auto& f:keySplit)f.reset();
+        for(auto& f:keyDetector)f.reset();
+        externalChannels=0;
         energy.fill(0); reduction.fill(0); applied.fill(0); shapeGain.fill(std::numeric_limits<float>::infinity()); eqGain.fill(std::numeric_limits<float>::infinity()); hz.fill(0); floatHz.fill(0); floatQ.fill(0); tick=0; seeded=false; soloWeights.fill(0); soloWeights[0]=1;
     }
     void set(const Settings& s) noexcept {
@@ -42,19 +45,29 @@ public:
     std::array<float,8> gainReduction() const noexcept {return reduction;}
     std::array<float,5> crossovers() const noexcept {return target.crossover;}
     std::array<float,2> process(float left,float right,int channels=2) noexcept {
+        return processKeyed(left,right,channels,0,0,0);
+    }
+    std::array<float,2> processKeyed(float left,float right,int channels,float keyL,float keyR,int keyChannels) noexcept {
+        keyChannels=std::clamp(keyChannels,0,2);const bool keyChanged=keyChannels!=externalChannels;
+        if(keyChanged){for(auto& f:keySplit)f.reset();for(auto& f:keyDetector)f.reset();externalChannels=keyChannels;}
         const int ch=channels==1?1:2; const float input[2]={sane(left),sane(right)};
         if(!seeded){hz=target.crossover;for(int j=0;j<2;++j){floatHz[j]=target.floating[j].frequency;floatQ[j]=target.floating[j].q;} mix=target.mix;soloWeights.fill(0);soloWeights[target.solo+1]=1;seeded=true;}
         if((tick++&31u)==0){
             for(int j=0;j<5;++j){const float next=smooth(hz[j],target.crossover[j],coefficientSlew);const float gain=applied[j]-applied[j+1];if(tick==1||next!=hz[j])split[j].lowPass(rate,next);if(next!=hz[j]||gain!=shapeGain[j]){if(gain==0.f)shape[j].reset();else shape[j].lowShelf(rate,next,gain);shapeGain[j]=gain;}hz[j]=next;}
             for(int j=0;j<2;++j){const float f=smooth(floatHz[j],target.floating[j].frequency,coefficientSlew),q=smooth(floatQ[j],target.floating[j].q,coefficientSlew);const bool changed=tick==1||f!=floatHz[j]||q!=floatQ[j];if(changed){const double w=2*kPi*f/rate,alpha=std::sin(w)/(2*q);detector[j].set(alpha,0,-alpha,1+alpha,-2*std::cos(w),1-alpha);}if(changed||eqGain[j]!=applied[6+j]){if(applied[6+j]==0.f)eq[j].reset();else eq[j].peaking(rate,f,q,applied[6+j]);eqGain[j]=applied[6+j];}floatHz[j]=f;floatQ[j]=q;}
         }
+        // Preserve program-filter histories. External filters get the exact
+        // same coefficients but independent state; never audition the key bus.
+        if(keyChannels&&(keyChanged||((tick-1u)&31u)==0)){for(int j=0;j<5;++j)copyCoefficients(keySplit[j],split[j]);for(int j=0;j<2;++j)copyCoefficients(keyDetector[j],detector[j]);}
         mix=smooth(mix,target.mix,slew);float bands[2][6]{};
         for(int c=0;c<ch;++c){float prev=0;for(int j=0;j<5;++j){const float next=split[j].process(c,input[c]);bands[c][j]=next-prev;prev=next;}bands[c][5]=input[c]-prev;}
-        for(int j=0;j<6;++j){const float peak=std::max(std::abs(bands[0][j]),std::abs(bands[1][j]));advance(j,peak,target.bands[j],target.bands[j].enabled);}
+        float keyBands[2][6]{};const float keys[]={sane(keyL),sane(keyR)};
+        for(int c=0;c<keyChannels;++c){float prev=0;for(int j=0;j<5;++j){const float next=keySplit[j].process(c,keys[c]);keyBands[c][j]=next-prev;prev=next;}keyBands[c][5]=keys[c]-prev;}
+        for(int j=0;j<6;++j){const float peak=keyChannels?std::max(std::abs(keyBands[0][j]),std::abs(keyBands[1][j])):std::max(std::abs(bands[0][j]),std::abs(bands[1][j]));advance(j,peak,target.bands[j],target.bands[j].enabled);}
         float output[2]={input[0],input[1]};
         const float highGain=db2g(applied[5]);for(int c=0;c<ch;++c){output[c]*=highGain;for(int j=0;j<5;++j)if(shapeGain[j]!=0.f)output[c]=shape[j].process(c,output[c]);}
         float floatingSignal[2][2]{};
-        for(int j=0;j<2;++j){const auto& f=target.floating[j];for(int c=0;c<ch;++c)floatingSignal[c][j]=detector[j].process(c,input[c]);advance(6+j,std::max(std::abs(floatingSignal[0][j]),std::abs(floatingSignal[1][j])),f.dynamics,f.enabled&&f.dynamics.enabled);if(eqGain[j]!=0.f)for(int c=0;c<ch;++c)output[c]=eq[j].process(c,output[c]);}
+        for(int j=0;j<2;++j){const auto& f=target.floating[j];for(int c=0;c<ch;++c)floatingSignal[c][j]=detector[j].process(c,input[c]);float peak=std::max(std::abs(floatingSignal[0][j]),std::abs(floatingSignal[1][j]));if(keyChannels){const float a=keyDetector[j].process(0,keys[0]),b=keyChannels==2?keyDetector[j].process(1,keys[1]):0;peak=std::max(std::abs(a),std::abs(b));}advance(6+j,peak,f.dynamics,f.enabled&&f.dynamics.enabled);if(eqGain[j]!=0.f)for(int c=0;c<ch;++c)output[c]=eq[j].process(c,output[c]);}
         // Crossfade audition taps; each tap is the actual detector signal, not a
         // second unrelated EQ. Preserve the normal mix when no band is soloed.
         if(target.solo>=0||soloWeights[0]<.99999f){
@@ -66,6 +79,7 @@ public:
         return {sane(input[0]+mix*(output[0]-input[0])),ch==2?sane(input[1]+mix*(output[1]-input[1])):0.f};
     }
 private:
+    static void copyCoefficients(Biquad& dest,const Biquad& src) noexcept {dest.b0=src.b0;dest.b1=src.b1;dest.b2=src.b2;dest.a1=src.a1;dest.a2=src.a2;}
     static float bounded(float v,float lo,float hi,float fallback) noexcept {return std::clamp(std::isfinite(v)?v:fallback,lo,hi);}
     static float smooth(float old,float want,float p) noexcept {return want+p*(old-want);}
     void advance(int j,float peak,const Band& b,bool enabled) noexcept {
@@ -74,7 +88,7 @@ private:
         reduction[j]=smooth(reduction[j],desired,desired>reduction[j]?attack[j]:release[j]);
         applied[j]=smooth(applied[j],enabled?b.makeup-reduction[j]:0,slew);
     }
-    double rate=48000;Settings target;Biquad split[5],shape[5],detector[2],eq[2];
+    double rate=48000;Settings target;Biquad split[5],shape[5],detector[2],eq[2],keySplit[5],keyDetector[2];int externalChannels=0;
     std::array<float,8> energy{},reduction{},applied{},attack{},release{},thresholdPower{},ratioFactor{};
     std::array<float,5> hz{},shapeGain{};std::array<float,2> floatHz{},floatQ{},eqGain{};
     std::array<float,9> soloWeights{};

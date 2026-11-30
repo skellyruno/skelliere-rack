@@ -7,6 +7,7 @@
 #include "RackGeometry.h"
 #include "ArtworkMotion.h"
 #include "TypedControl.h"
+#include "KeySuggestion.h"
 
 namespace skl::ui {
 
@@ -120,6 +121,7 @@ public:
     static constexpr int kWidth = rackgeo::width(true), kHeight = 654, kHeaderHeight = 20;
     int preferredWidth() const { return getWidth()>0?getWidth():kWidth; }
     SlotComponent(SkellierProcessor&, int index);
+    ~SlotComponent() override;
     int currentType() const { return type; }
     void rebuild();
     void setEditMode(bool enabled);
@@ -150,6 +152,7 @@ public:
     void showSlotMenu(juce::Point<int> anchor={-1,-1});
     void showModulePresetMenu();
     void chooseEffectPresetFile(bool save);
+    bool beginKeyAnalysis(const juce::File& file); // shared file-picker and native QA entrypoint
     std::unique_ptr<juce::FileChooser> effectPresetChooser;
     void mouseMove(const juce::MouseEvent&) override;
     void mouseEnter(const juce::MouseEvent& e) override { mouseMove(e);if(type==skl::Empty)repaint(); }
@@ -172,6 +175,15 @@ private:
     int index, type = 0, tuneHover=-1, draggedModule=0;
     bool selectTuneKey(juce::Point<float>,bool commit);
     bool showTuneMenu(juce::Point<float>);
+    void chooseKeyAnalysisFile();
+    void pollKeyAnalysis();
+    struct KeyAnalysisState {
+        std::atomic<bool> cancelled{false}, complete{false};
+        KeySuggestion result; uint32_t revision=0; float root=0,scale=0;
+    };
+    std::shared_ptr<KeyAnalysisState> keyAnalysis;
+    std::unique_ptr<juce::ThreadPool> keyWorker;
+    std::unique_ptr<juce::FileChooser> keyChooser;
     enum class DropAction { none, add, move, swap, copy, replace, insertBefore, insertAfter };
     DropAction libraryDropAction(juce::Point<int>) const;
     DropAction dropAction=DropAction::none;

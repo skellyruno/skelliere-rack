@@ -60,7 +60,7 @@ private:
         for(int i=0;i<n;++i){if(ramping){ramping=false;for(int j=0;j<knobCount;++j){const float next=current[j]+std::clamp(targets[j]-current[j],-step,step);controlDirty|=next!=current[j];current[j]=next;ramping|=next!=targets[j];}}
             if((tick++&31u)==0&&controlDirty){configure(current);controlDirty=false;lastExtended=extended;lastAudition=audition;}
             wet+=std::clamp((active?1.f:0.f)-wet,-fade,fade);const float x=sane(l[i]),y=r?sane(r[i]):0;std::array<float,2> z{x,y};
-            if(type==Multiband)z=multiband.process(x,y,ch);else if(type==Resonance)z=keyL?resonance.processKeyed(x,y,ch,keyL[i],keyR?keyR[i]:0.f,keyR?2:1):resonance.process(x,y,ch);else if(type==Doubler)z=doubler.process(x,y,ch);else if(type==Exciter){z[0]=exciter.process(0,x);if(r)z[1]=exciter.process(1,y);}
+            if(type==Multiband)z=keyL?multiband.processKeyed(x,y,ch,keyL[i],keyR?keyR[i]:0.f,keyR?2:1):multiband.process(x,y,ch);else if(type==Resonance)z=keyL?resonance.processKeyed(x,y,ch,keyL[i],keyR?keyR[i]:0.f,keyR?2:1):resonance.process(x,y,ch);else if(type==Doubler)z=doubler.process(x,y,ch);else if(type==Exciter){z[0]=exciter.process(0,x);if(r)z[1]=exciter.process(1,y);}
             l[i]=wet==0?x:sane(x+wet*(z[0]-x));if(r)r[i]=wet==0?y:sane(y+wet*(z[1]-y));
             if(type==Exciter)peakResidual=std::max(peakResidual,std::max(std::abs(l[i]-x),r?std::abs(r[i]-y):0.f));
         }

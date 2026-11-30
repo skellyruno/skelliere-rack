@@ -22,6 +22,7 @@
 #endif
 #include "../tests/ProcessorRegression.h"
 #include "RackRealtimeAudit.h"
+#include "../Source/KeyFileAnalysis.h"
 
 static void visit(juce::Component& component, const std::function<void(juce::Component&)>& action) {
     action(component);
@@ -123,7 +124,35 @@ static int benchmarkSwitch(){
         printf("switch rate=%d instances=2 block=128 misses=%d/1000 cpu_misses=%d switch_misses=%d/%d worst_ms=%.4f peak=%.5f\n",sr,misses,cpuMisses,switchMisses,switches,worst,peak);fflush(stdout);for(auto& p:ps)p->releaseResources();
     }return 0;
 }
+// Exercise the real asynchronous file-analysis path and capture its actual menu.
+static int keyUiTest(const char* input,const char* output){
+    juce::ScopedJuceInitialiser_GUI gui;
+    auto storage=std::make_unique<SkellierProcessor>();auto& p=*storage;
+    if(!p.addModule(skl::Tune,0))return 1;
+    SkellierEditor editor(p);skl::ui::RackStrip* rack=nullptr;skl::ui::RackUI* ui=nullptr;
+    visit(editor,[&](juce::Component& c){if(auto* r=dynamic_cast<skl::ui::RackStrip*>(&c))rack=r;if(auto* u=dynamic_cast<skl::ui::RackUI*>(&c))ui=u;});if(!rack||!ui)return 1;
+    auto& slot=*rack->slots[0];slot.rebuild();ui->refreshLiveState();ui->revealSlot(0);
+    auto* root=p.apvts.getParameter(p.knobId(0,3));auto* scale=p.apvts.getParameter(p.knobId(0,4));root->setValueNotifyingHost(5.f/11.f);scale->setValueNotifyingHost(1.f);
+    const auto file=juce::File(juce::String::fromUTF8(input));if(!slot.beginKeyAnalysis(file)||slot.beginKeyAnalysis(file))return 1;
+    // No automatic tuning; wait for the actual suggestion menu in the editor.
+    bool found=false;for(int i=0;i<300&&!found;++i){juce::Thread::sleep(10);slot.syncTransientState();visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=4)found=true;});}
+    if(!found||std::abs(root->getValue()-5.f/11.f)>1.e-6f||scale->getValue()!=1.f)return 1;
+    auto image=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);auto dest=juce::File(juce::String::fromUTF8(output));dest.deleteFile();if(!skellcore::ui::headless::writePng(image,dest))return 1;
+    juce::PopupMenu::dismissAllActiveMenus();
+    if(!slot.beginKeyAnalysis(file))return 1;root->setValueNotifyingHost(9.f/11.f);
+    for(int i=0;i<300;++i){juce::Thread::sleep(5);slot.syncTransientState();}
+    bool stale=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible())stale=true;});
+    if(stale||std::abs(root->getValue()-9.f/11.f)>1.e-6f)return 1;
+    // A replacement invalidates in-flight analysis; destruction must be safe.
+    if(!slot.beginKeyAnalysis(file))return 1;p.removeSlot(0);slot.rebuild();slot.syncTransientState();
+    std::puts("Real key analysis popup, no automatic tuning, duplicate rejection and stale result protection passed");return 0;
+}
 int main(int argc, char** argv) {
+    if(argc==4&&juce::String(argv[1])=="--key-ui-test")return keyUiTest(argv[2],argv[3]);
+    if(argc==3&&juce::String(argv[1])=="--suggest-key"){
+        const std::atomic<bool> cancelled{false};const auto r=skl::suggestKeyFromFile(juce::File(juce::String::fromUTF8(argv[2])),cancelled);
+        std::printf("status=%d frames=%d margin=%.6f\n",int(r.status),r.frames,r.margin);for(auto c:r.candidates)std::printf("root=%d mode=%d score=%.6f\n",c.root,c.mode,c.score);return r.frames<4?2:0;
+    }
     if(argc>=2&&juce::String(argv[1])=="--rt-audit")return rackaudit::run(argc,argv);
     if(argc==2&&juce::String(argv[1])=="--bench-switch")return benchmarkSwitch();
     if(argc==2&&juce::String(argv[1])=="--bench-multi")return benchmarkMulti();

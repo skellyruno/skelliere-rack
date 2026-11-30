@@ -23,7 +23,7 @@ public:
         for(auto& f:filters)f.reset();
         for(auto& f:detect)f.reset();
         for(auto& d:delay)d.clear();
-        energy.fill(0);gain.fill(0);lp.fill(0);phase=0;tick=0;wet=1;seed=false;curDelay=-1;meterDb.store(0);
+        energy.fill(0);gain.fill(0);lp.fill(0);phase=0;tick=0;wet=1;seed=false;curDelay=-1;externalChannels=0;meterDb.store(0);
         if(type==RoomUnified){for(auto& f:rooms)f.reset();}
         if(type==ClipUnified)clip.reset();
         if(type==AirUnified)air.reset();
@@ -37,6 +37,8 @@ public:
         const int ch=std::min(2,b.getNumChannels());if(!ch||!b.getNumSamples())return;
         const int count=info(type).numKnobs;float targets[6]{};for(int j=0;j<count;++j)targets[j]=std::isfinite(k[j])?std::clamp(k[j],0.f,1.f):defaultNorm(type,j);
         if(!seed){std::copy(targets,targets+6,p);wet=active?1.f:0.f;update();seed=true;}
+        const int keyChannels=keyL?(keyR?2:1):0;
+        if(type==Multiband&&keyChannels!=externalChannels){for(auto& f:detect)f.reset();externalChannels=keyChannels;}
         float lastMeter=0;
         const float step=float(1/(.025*rate)),fade=float(1/(.005*rate));auto* l=b.getWritePointer(0);auto* r=ch==2?b.getWritePointer(1):nullptr;
         bool ramping=!std::equal(targets,targets+count,p);
@@ -68,7 +70,9 @@ public:
                 const float want=v[3]*amount;gain[0]=smooth(gain[0],want,std::abs(want)>std::abs(gain[0])?a:bp,std::abs(want)>std::abs(gain[0])?a:bp);for(int c=0;c<ch;++c)out[c]=filters[0].process(c,in[c]);gr=std::abs(gain[0]);break;}
             case Multiband:{
                 float bands[2][6]{};for(int c=0;c<ch;++c){float prev=0;for(int j=0;j<5;++j){const float next=filters[j].process(c,in[c]);bands[c][j]=next-prev;prev=next;}bands[c][5]=in[c]-prev;}
-                float correction[2]{};for(int j=0;j<6;++j){const float d=std::max(std::abs(bands[0][j]),ch>1?std::abs(bands[1][j]):0.f);energy[j]=smooth(energy[j],d*d,a,bp);const float want=-std::min(v[2],std::max(0.f,g2db(std::sqrt(energy[j]))-v[0])*(1-1/v[1]));gain[j]=smooth(gain[j],want,dp,cp);gr=std::max(gr,-gain[j]);const float g=db2g(gain[j])-1;for(int c=0;c<ch;++c)correction[c]+=bands[c][j]*g;}for(int c=0;c<ch;++c)out[c]=in[c]+correction[c]*v[5];break;}
+                float keyBands[2][6]{};
+                if(keyChannels){const float source[]={sane(keyL[i]),keyR?sane(keyR[i]):0.f};for(int c=0;c<keyChannels;++c){float prev=0;for(int j=0;j<5;++j){const float next=detect[j].process(c,source[c]);keyBands[c][j]=next-prev;prev=next;}keyBands[c][5]=source[c]-prev;}}
+                float correction[2]{};for(int j=0;j<6;++j){const float d=keyChannels?std::max(std::abs(keyBands[0][j]),std::abs(keyBands[1][j])):std::max(std::abs(bands[0][j]),ch>1?std::abs(bands[1][j]):0.f);energy[j]=smooth(energy[j],d*d,a,bp);const float want=-std::min(v[2],std::max(0.f,g2db(std::sqrt(energy[j]))-v[0])*(1-1/v[1]));gain[j]=smooth(gain[j],want,dp,cp);gr=std::max(gr,-gain[j]);const float g=db2g(gain[j])-1;for(int c=0;c<ch;++c)correction[c]+=bands[c][j]*g;}for(int c=0;c<ch;++c)out[c]=in[c]+correction[c]*v[5];break;}
             case Resonance:{
                 const float key[2]={keyL?sane(keyL[i]):x,keyR?sane(keyR[i]):(keyL?sane(keyL[i]):y)};
                 for(int j=0;j<8;++j){const float d=bandLevel(j,key,keyL?(keyR?2:1):ch);energy[j]=smooth(energy[j],d*d,a,bp);}
@@ -131,7 +135,7 @@ private:
         case LevelUnified:{const float angle=(v[1]+1.f)*float(kPi*.25);panCos=std::cos(angle);panSin=std::sin(angle);cp=onePole(rate,v[4]);a=onePole(rate,30);bp=onePole(rate,160);break;}
         case VoxRider:cp=onePole(rate,v[2]);a=onePole(rate,30);bp=onePole(rate,160);break;
         case DynamicEQ:bandpass(detect[0],v[0],v[1]);a=onePole(rate,v[4]);bp=onePole(rate,v[5]);cp=a;dp=a;break;
-        case Multiband:{constexpr float hz[]={120,350,1000,3000,7500};for(int j=0;j<5;++j)filters[j].lowPass(rate,hz[j]);a=onePole(rate,v[3]);bp=onePole(rate,v[4]);cp=bp;dp=a;break;}
+        case Multiband:{constexpr float hz[]={120,350,1000,3000,7500};for(int j=0;j<5;++j){filters[j].lowPass(rate,hz[j]);detect[j].lowPass(rate,hz[j]);}a=onePole(rate,v[3]);bp=onePole(rate,v[4]);cp=bp;dp=a;break;}
         case Resonance:for(int j=0;j<8;++j){freq[j]=float(std::clamp(v[2]*std::pow(2.f,(j-3.f)*.5f),100.f,float(rate*.42)));bandpass(detect[j],freq[j],v[3]);}cp=onePole(rate,v[4]);break;
         case Doubler:doublerDepth=std::min(v[0]*.45f,1000.f*(std::pow(2.f,v[1]/1200.f)-1.f)/(float(2*kPi)*v[2]));break;
         case Exciter:gainCache[1]=db2g(v[1]);detect[0].highPass(rate,v[0]);filters[0].lowPass(rate,v[3]);break;
@@ -155,7 +159,7 @@ private:
     skellcore::FDNReverbStorage<SlotHistoryVector> rooms[3];
 #endif
     AlignedTape4x clip;
-    int type;double rate=48000,tempo=120;float p[6]{},v[6]{},freq[8]{},a=0,bp=0,cp=0,dp=0,phase=0,wet=1,curDelay=-1;unsigned tick=0;bool seed=false,dirty=true;
+    int type,externalChannels=0;double rate=48000,tempo=120;float p[6]{},v[6]{},freq[8]{},a=0,bp=0,cp=0,dp=0,phase=0,wet=1,curDelay=-1;unsigned tick=0;bool seed=false,dirty=true;
     float gainCache[4]{1,1,1,1},panCos=1,panSin=0,doublerDepth=0;
     std::array<float,8>energy{},gain{};std::array<float,2>lp{};Biquad filters[8],detect[8];DelayLine delay[2];
     skell::research::SkellAir air;skell::research::ClassicDeEsser deess;skellcore::deesser::PhraseAwareDetector phrase;std::atomic<float> meterDb{0};

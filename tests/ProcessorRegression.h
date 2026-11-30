@@ -85,9 +85,32 @@ inline void externalKeyHostRegression(){
             for(int start=0;start<48000;start+=513){for(int j=0;j<513;++j){b.setSample(0,j,.02f*std::sin(2*kPi*3000*(start+j)/48000));b.setSample(1,j,0);b.setSample(2,j,.7f*std::sin(2*kPi*keyHz*(start+j)/48000));}auto original=b;p.processBlock(b,midi);for(int j=0;j<513;++j){require(b.getSample(1,j)==original.getSample(1,j)&&b.getSample(2,j)==original.getSample(2,j),"Spectral key overwritten");if(start>24000)power+=double(b.getSample(0,j))*b.getSample(0,j);}}p.releaseResources();return power;};
         const double delta=10*std::log10(render(3000)/render(150));require(delta<-1,"Spectral key ineffective");std::printf("Native spectral key mode %d delta %.4f dB\n",mode,delta);
     }
+    for(int adv:{0,1}){
+        p.clearRack();require(p.addModule(Multiband,0)&&p.setExternalKey(0,Multiband,true),"Multiband external key fixture");
+        set(p.advancedId(0,advMode),float(adv));set(p.knobId(0,0),toNorm(info(Multiband).knobs[0],-32));set(p.knobId(0,1),toNorm(info(Multiband).knobs[1],4));set(p.knobId(0,2),toNorm(info(Multiband).knobs[2],18));set(p.knobId(0,3),toNorm(info(Multiband).knobs[3],5));set(p.knobId(0,4),toNorm(info(Multiband).knobs[4],70));set(p.knobId(0,5),1);
+        juce::MemoryBlock state;p.getStateInformation(state);p.setExternalKey(0,Multiband,false);p.setStateInformation(state.getData(),int(state.getSize()));require(p.externalKey(0),"Multiband external key recall");
+        auto layout=p.getBusesLayout();layout.getChannelSet(true,0)=layout.getChannelSet(false,0)=juce::AudioChannelSet::mono();layout.getChannelSet(true,1)=juce::AudioChannelSet::stereo();require(p.setBusesLayout(layout),"Multiband bus layout");
+        auto render=[&](float freq,bool silent){p.prepareToPlay(48000,257);require(p.getLatencySamples()==0,"Multiband external key latency");double power=0;juce::MidiBuffer midi;juce::AudioBuffer<float>b(3,513);
+            for(int i=0;i<48000;i+=513){for(int j=0;j<513;++j){b.setSample(0,j,silent?0.f:.015f*std::sin(2*kPi*1200*(i+j)/48000));b.setSample(1,j,0);b.setSample(2,j,.65f*std::sin(2*kPi*freq*(i+j)/48000));}auto original=b;p.processBlock(b,midi);for(int j=0;j<513;++j){require(b.getSample(1,j)==original.getSample(1,j)&&b.getSample(2,j)==original.getSample(2,j),"Multiband key overwritten");if(silent)require(b.getSample(0,j)==0,"Multiband key bleed");if(i>24000)power+=double(b.getSample(0,j))*b.getSample(0,j);}}
+            p.releaseResources();return power;};
+        const double delta=10*std::log10(render(1200,false)/render(80,false));require(delta<-1,"Multiband host key frequency selection");render(1200,true);std::printf("Native Multiband key mode %d delta %.4f dB\n",adv,delta);
+    }
     std::puts("Actual processor sidechain: four compressor layouts plus eight gate/space layouts, odd oversized blocks, no bleed, zero latency, host state and undo passed");
 }
+inline void suggestedKeyRegression(){
+    auto storage=std::make_unique<SkellierProcessor>();auto& p=*storage;
+    auto require=[](bool ok,const char* m){if(!ok)throw std::runtime_error(m);};
+    require(!p.applySuggestedKey(0,2,1),"Reject key suggestion without Tune");require(p.addModule(skl::Tune,0),"Tune key fixture");
+    auto* root=p.apvts.getParameter(p.knobId(0,3));auto* scale=p.apvts.getParameter(p.knobId(0,4));auto* reference=p.apvts.getParameter(p.knobId(0,5));
+    reference->setValueNotifyingHost(.4f);const auto savedRef=reference->getValue(),oldRoot=root->getValue(),oldScale=scale->getValue();
+    require(!p.applySuggestedKey(0,12,0)&&!p.applySuggestedKey(0,0,2),"Reject invalid key");
+    require(p.applySuggestedKey(0,9,1)&&std::abs(root->getValue()-9.f/11.f)<1.e-5f&&scale->getValue()==1.f&&reference->getValue()==savedRef,"Apply key without changing A4");
+    juce::MemoryBlock state;p.getStateInformation(state);p.undo();require(root->getValue()==oldRoot&&scale->getValue()==oldScale&&reference->getValue()==savedRef,"Key undo");
+    p.redo();require(std::abs(root->getValue()-9.f/11.f)<1.e-5f&&scale->getValue()==1.f,"Key redo");p.applySuggestedKey(0,0,0);p.setStateInformation(state.getData(),int(state.getSize()));require(std::abs(root->getValue()-9.f/11.f)<1.e-5f&&scale->getValue()==1.f&&reference->getValue()==savedRef,"Key state recall");
+    std::puts("Explicit file key application, invalid input, A4 preservation, undo, redo and recall passed");
+}
 inline void processorRegression() {
+    suggestedKeyRegression();
     externalKeyHostRegression();
     recordingHostParity();
     auto require=[](bool ok,const char* message) { if(!ok) throw std::runtime_error(message); };

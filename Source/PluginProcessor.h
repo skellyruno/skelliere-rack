@@ -115,6 +115,7 @@ public:
     void applyFactory(int);
     bool applyReceivedTuning(int slot,const skellcore::world::MusicalTuning& tuning);
     bool receiveSkellKey(int slot);
+    bool applySuggestedKey(int slot,int root,int mode);
     // Called only by the message-thread timer; identical heartbeat packets are ignored.
     bool acceptSkellKeyPacket(const skellcore::world::MusicalTuning* tuning);
     bool saveRackPreset(const juce::File&) const;

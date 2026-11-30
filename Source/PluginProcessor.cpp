@@ -420,6 +420,7 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce:
             if(type==VocalComp){auto* compressor=static_cast<VocalCompressor*>(m);compressor->setCharacter(compCharacter(s));
                 if(externalKey(s)&&keyL)compressor->processKeyed(chunk,k,active,keyL+start,keyR?keyR+start:nullptr);else compressor->process(chunk,k,active);
             }else if(type==Resonance){auto* soother=static_cast<AdvancedRackModule*>(m);soother->setResonancePrecision(resonancePrecision(s));soother->processKeyed(chunk,k,active,externalKey(s)&&keyL?keyL+start:nullptr,externalKey(s)&&keyL&&keyR?keyR+start:nullptr);
+            }else if(type==Multiband&&externalKey(s)&&keyL){static_cast<AdvancedRackModule*>(m)->processKeyed(chunk,k,active,keyL+start,keyR?keyR+start:nullptr);
             }else if((type==EchoUnified||type==RoomUnified||type==DynamicEQ)&&externalKey(s)&&keyL){static_cast<ConsolidatedModule*>(m)->processKeyed(chunk,k,active,keyL+start,keyR?keyR+start:nullptr);
             }else if((type==SmartGate||type==NoiseGateUnified)&&externalKey(s)&&keyL){static_cast<SmartGateModule*>(m)->processKeyed(chunk,k,active,keyL+start,keyR?keyR+start:nullptr);
             }else m->process(chunk,k,active);
@@ -722,6 +723,14 @@ bool SkellierProcessor::applyReceivedTuning(int slot,const skellcore::world::Mus
     for(int j=0;j<3;++j)if(auto* param=apvts.getParameter(knobId(slot,3+j))){
         param->beginChangeGesture();setParam(knobId(slot,3+j),values[j]);param->endChangeGesture();
     }
+    return true;
+}
+bool SkellierProcessor::applySuggestedKey(int slot,int root,int mode){
+    if(slot<0||slot>=kNumSlots||slotType(slot)!=Tune||root<0||root>11||mode<0||mode>1)return false;
+    const float values[]={float(root)/11.f,float(mode+1)/2.f};
+    if(std::abs(kRaw[slot][3]->load()-values[0])<1.e-6f&&std::abs(kRaw[slot][4]->load()-values[1])<1.e-6f)return true;
+    pushUndo();for(int j=0;j<2;++j)if(auto* param=apvts.getParameter(knobId(slot,3+j))){
+        param->beginChangeGesture();setParam(knobId(slot,3+j),values[j]);param->endChangeGesture();}
     return true;
 }
 bool SkellierProcessor::receiveSkellKey(int slot) {

@@ -17,7 +17,7 @@ enum ModuleType : int {
     kNumTypes, // compatibility boundary: do not extend the legacy choice parameter
     Tilt = kNumTypes, Stereo, FastComp, BusComp, ProgramOpto, Gate, Transient, Bell, DualFilter, SoftClip, Tremolo, Phaser, Flanger, Slap, SkellAirFX, SkellDeEsserFX, SkellDope, SkellMixHead, SkellRubyQ, SkellDemon, SkellSSL, SkellNoise, SmartGate, VoxRider, DynamicEQ, Multiband, Resonance, Doubler, Exciter, AirUnified, DeEsserUnified, NoiseGateUnified, EchoUnified, RoomUnified, DriveUnified, ClipUnified, StereoUnified, LevelUnified, FlangNative, DelayNative, GlitchNative, LookaheadLimit, VocalComp, UpwardComp, PhraseRider, kNumRackTypes
 };
-inline bool supportsExternalKey(int type) noexcept {return type==VocalComp||type==EchoUnified||type==RoomUnified||type==SmartGate||type==NoiseGateUnified||type==DynamicEQ||type==Resonance;}
+inline bool supportsExternalKey(int type) noexcept {return type==VocalComp||type==EchoUnified||type==RoomUnified||type==SmartGate||type==NoiseGateUnified||type==DynamicEQ||type==Resonance||type==Multiband;}
 // Pure selection policy shared by production and host-free regression tests.
 inline int resolveRackType(float legacy, float extension) noexcept {
     const int type = std::isfinite(legacy) ? (int) std::lround(std::clamp(legacy, 0.0f, (float) kNumTypes - 1)) : Empty;
