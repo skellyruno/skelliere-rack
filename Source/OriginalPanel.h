@@ -60,6 +60,7 @@ inline OriginalLayout originalLayoutBase(int type,int width,bool editing=false) 
     if(mi.hasVU||hasOutputPeak(type))l.meter={15,106,width-30,120};
     if(importedType(type)||type==EchoUnified||type==RoomUnified||type==DriveUnified||type==ClipUnified||type==AirUnified||type==Doubler||type==Exciter||type==Delay||type==Slap||type==Air||type==SkellAirFX||type==Reverb||type==Chorus||type==Sat||type==SoftClip||type==Eq||type==SkellRubyQ||type==Tremolo||type==Phaser||type==Stereo||type==Transient)l.detail={16,106,width-32,120};
     if(type==Eq||type==SkellRubyQ)l.detail.setHeight(82);
+    if(type==SkellRubyQ)l.detail.setY(113);
     if(type==FlangNative){
         const int top=245,row=(548-top)/3;
         for(int j=1;j<=5;++j)l.cells[j]={j==5?mid-half/2:12+((j-1)%2)*half,top+((j-1)/2)*row,half,row-4};
@@ -598,7 +599,7 @@ inline void paintIdentityFinish(Graphics& g,juce::Rectangle<float> r,int type,bo
     }
     if(ruby){
         // Deep lacquer with a single sculpted ruby cartouche; leave the legends clear.
-        const float cx=r.getCentreX(),cy=r.getY()+107.f;const float rw=25.f,rh=14.f;
+        const float cx=r.getCentreX(),cy=r.getY()+90.f;const float rw=29.f,rh=12.f;
         juce::Path jewel;jewel.startNewSubPath(cx-rw,cy);jewel.lineTo(cx-rw*.57f,cy-rh);jewel.lineTo(cx+rw*.57f,cy-rh);jewel.lineTo(cx+rw,cy);jewel.lineTo(cx+rw*.57f,cy+rh);jewel.lineTo(cx-rw*.57f,cy+rh);jewel.closeSubPath();
         g.setColour(juce::Colours::black.withAlpha(.7f));g.fillPath(jewel,juce::AffineTransform::translation(0,2.f));
         g.setGradientFill(juce::ColourGradient(Colour(0xfff48b97),cx-rw,cy-rh,Colour(0xff2c0015),cx+rw,cy+rh,false));g.fillPath(jewel);

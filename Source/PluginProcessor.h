@@ -5,6 +5,7 @@
 #include "IdentitySignal.h"
 #include "CryptLevelProbe.h"
 #include "CryptBlend.h"
+#include "CryptSpectrum.h"
 #include <JuceHeader.h>
 #include "RackModuleFactory.h"
 #include <SkellCore/WorldTuning.h>
@@ -48,6 +49,15 @@ public:
     static juce::String nativeId(int s,int k) { return "s"+juce::String(s)+"_native_"+juce::String(k); }
     static juce::String cryptMixId(int s) {return "s"+juce::String(s)+"_mix";}
     static juce::String cryptGainId(int s) {return "s"+juce::String(s)+"_gain";}
+    static juce::String cryptKeyId(int s) {return "s"+juce::String(s)+"_ext_key";}
+    bool externalKey(int s) const noexcept {return keyRaw[s]->load(std::memory_order_relaxed)>.5f;}
+    bool setExternalKey(int slot,int expectedType,bool enabled);
+    static juce::String compCharacterId(int s) {return "s"+juce::String(s)+"_comp_character";}
+    static juce::String resonancePrecisionId(int s) {return "s"+juce::String(s)+"_res_precision";}
+    int compCharacter(int s) const noexcept {const float v=characterRaw[s]->load(std::memory_order_relaxed);return std::isfinite(v)?int(std::clamp(v,0.f,2.f)):0;}
+    bool resonancePrecision(int s) const noexcept {return precisionRaw[s]->load(std::memory_order_relaxed)>.5f;}
+    bool setCompCharacter(int s,int expectedType,int choice);
+    bool setResonanceEngine(int s,int expectedType,int choice);
     float cryptMix(int s) const noexcept {return mixRaw[s]->load(std::memory_order_relaxed);}
     float cryptGain(int s) const noexcept {return gainRaw[s]->load(std::memory_order_relaxed);}
     bool setCryptBalance(int slot,int expectedType,float mix,float db);
@@ -72,8 +82,11 @@ public:
     float gainReduction(int) const;
     float takeJetPeak(int slot) noexcept { return jetPeak[static_cast<size_t>(slot)].exchange(0.0f,std::memory_order_relaxed); }
     int monitoredCrypt() const noexcept {return cryptProbe.selected();}
-    bool monitoringDynamics() const noexcept {return monitorDynamics.load(std::memory_order_relaxed);}
-    void monitorCrypt(int slot,bool dynamics=false) noexcept {monitorDynamics.store(dynamics,std::memory_order_relaxed);cryptProbe.select(slot);}
+    bool monitoringDynamics() const noexcept {return monitorMode.load(std::memory_order_relaxed)==1;}
+    void monitorCrypt(int slot,bool dynamics=false) noexcept {monitorMode.store(dynamics?1:0,std::memory_order_relaxed);cryptProbe.select(slot);}
+    bool monitoringSpectrum() const noexcept {return monitorMode.load(std::memory_order_relaxed)==2;}
+    void monitorSpectrum(int slot) noexcept {monitorMode.store(2,std::memory_order_relaxed);cryptProbe.select(slot);}
+    bool readCryptSpectrum(skl::CryptSpectrum::Result& out) {const auto token=cryptProbe.request();const int slot=skl::CryptLevelProbe::slot(token);const auto rev=slotRevision(slot);return spectrum.read(token,rev,out)&&cryptProbe.request()==token&&slotRevision(slot)==rev;}
     bool readCryptLevels(skl::CryptLevelProbe::Result& out) const noexcept {
         const int slot=monitoredCrypt();return slot>=0&&cryptProbe.read(slotRevision(slot),out)&&out.slot==slot&&slotRevision(slot)==out.revision;
     }
@@ -131,7 +144,7 @@ public:
     int rackLatency() const;
 private:
     static std::unique_ptr<skl::ModuleBase> makeModule(int t) { return skl::makeRackModule(t); }
-    struct SlotValues { int type=0; int artwork=-1; bool on=true; float k[skl::kMaxKnobs]={.5f,.5f,.5f,.5f,.5f,.5f}; std::array<float,skl::kSslExtraCount> ssl=skl::sslDefaults(); skl::AdvancedValues advanced=skl::advancedDefaults(); float humanize=0.f; float mix=1.f,gain=0.f; skl::NativeValues native=skl::nativeDefaults(); };
+    struct SlotValues { int type=0; int artwork=-1; bool on=true; bool externalKey=false; int compCharacter=0; bool resonancePrecision=false; float k[skl::kMaxKnobs]={.5f,.5f,.5f,.5f,.5f,.5f}; std::array<float,skl::kSslExtraCount> ssl=skl::sslDefaults(); skl::AdvancedValues advanced=skl::advancedDefaults(); float humanize=0.f; float mix=1.f,gain=0.f; skl::NativeValues native=skl::nativeDefaults(); };
     void timerCallback() override {serviceNative();pollSkellKey();}
     void pollSkellKey();
     std::unique_ptr<skellcore::world::LocalTuningBus> keyBus;
@@ -182,8 +195,10 @@ private:
     skl::RecordingCalibration recordingCalibration;
     skl::RecordingLevelLearn inputLearn;
     skl::CryptLevelProbe cryptProbe;
-    std::atomic<bool> monitorDynamics{false};
+    std::atomic<int> monitorMode{0};
+    skl::CryptSpectrum spectrum;
     std::array<skl::CryptBlend,skl::kNumSlots> cryptBlends;
+    std::atomic<float>* keyRaw[skl::kNumSlots]{},*characterRaw[skl::kNumSlots]{},*precisionRaw[skl::kNumSlots]{};
     std::atomic<float>* mixRaw[skl::kNumSlots]{}, *gainRaw[skl::kNumSlots]{};
     std::vector<float> calibrationOutput;
     std::atomic<unsigned> calibrationEpoch{0};

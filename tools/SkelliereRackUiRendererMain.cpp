@@ -52,8 +52,8 @@ static int benchmarkCrypts() {
         const auto prepareMs=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
         for(int count:{skl::kPreviousSlots,skl::kNumSlots}){
             p.clearRack();for(int i=0;i<count;++i)if(!p.addModule(types[i%12],i))return 2;
-            for(bool monitor:{false,true}){
-                p.monitorCrypt(monitor?count-1:-1);juce::AudioBuffer<float> b(2,512);juce::MidiBuffer midi;
+            for(int monitor:{0,1,2}){
+                if(monitor==2)p.monitorSpectrum(count-1);else p.monitorCrypt(monitor?count-1:-1);juce::AudioBuffer<float> b(2,512);juce::MidiBuffer midi;
                 std::vector<double> times;float peak=0.f;int misses=0;
                 for(int i=0;i<400;++i){
                     for(int j=0;j<512;++j){const float x=.1f*std::sin(float((i*512+j)*.057595865));b.setSample(0,j,x);b.setSample(1,j,.77f*x);}
@@ -62,6 +62,7 @@ static int benchmarkCrypts() {
                     if(i>=32){times.push_back(ms);misses+=ms>512000./sr;}
                     for(int c=0;c<2;++c)for(int j=0;j<512;++j){const float x=b.getSample(c,j);if(!std::isfinite(x))return 3;peak=std::max(peak,std::abs(x));}
                 }
+                if(monitor==2){skl::CryptSpectrum::Result spectrum;p.readCryptSpectrum(spectrum);}
                 if(monitor){skl::CryptLevelProbe::Result result;if(!p.readCryptLevels(result)||result.slot!=count-1)return 4;}
                 std::sort(times.begin(),times.end());std::printf("rate=%d crypts=%d monitor=%d prepare_ms=%.2f p50_ms=%.4f p95_ms=%.4f worst_ms=%.4f deadline_misses=%d/%zu peak=%.5f\n",sr,count,int(monitor),prepareMs,times[times.size()/2],times[size_t(.95*(times.size()-1))],times.back(),misses,times.size(),peak);
             }
@@ -70,7 +71,27 @@ static int benchmarkCrypts() {
     }
     return 0;
 }
+// Serial actual-processor stress, not a DAW scheduler or hardware guarantee.
+static int benchmarkMulti(){
+    using Clock=std::chrono::steady_clock;juce::ScopedJuceInitialiser_GUI gui;
+    const int types[]={skl::Tune,skl::Eq,skl::FastComp,skl::VocalComp,skl::Resonance,skl::Multiband,skl::Doubler,skl::Exciter,skl::FlangNative,skl::RoomUnified,skl::EchoUnified,skl::SkellRubyQ,skl::SkellMixHead,skl::ClipUnified,skl::DeEsserUnified,skl::NoiseGateUnified,skl::StereoUnified,skl::LevelUnified,skl::ProgramOpto,skl::Trim,skl::Limiter};
+    for(int sr:{48000,96000,192000}){
+        std::array<std::unique_ptr<SkellierProcessor>,2> ps;
+        for(auto& p:ps){p=std::make_unique<SkellierProcessor>();p->clearRack();for(int i=0;i<21;++i){if(!p->addModule(types[i],i))return 2;if(skl::hasAdvancedEngine(types[i]))p->apvts.getParameter(p->advancedId(i,skl::advMode))->setValueNotifyingHost(1.f);}p->setCompCharacter(3,skl::VocalComp,1);p->setResonanceEngine(4,skl::Resonance,2);p->prepareToPlay(sr,512);}
+        for(int block:{128,257,512})for(int count:{1,2})for(int monitor:{0,1}){
+            std::array<juce::AudioBuffer<float>,2> b{juce::AudioBuffer<float>(2,block),juce::AudioBuffer<float>(2,block)};juce::MidiBuffer midi;
+            for(auto& p:ps){if(monitor)p->monitorSpectrum(20);else p->monitorCrypt(-1);}
+            std::vector<double> times;times.reserve(500);int misses=0;float peak=0;
+            for(int i=0;i<600;++i){for(int k=0;k<count;++k)for(int j=0;j<block;++j){float x=.12f*std::sin(float((i*block+j)*.057595865))+.04f*std::sin(float((i*block+j)*.211));b[k].setSample(0,j,x);b[k].setSample(1,j,.77f*x);}
+                auto start=Clock::now();for(int k=0;k<count;++k)ps[k]->processBlock(b[k],midi);double ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();if(i>=100){times.push_back(ms);misses+=ms>1000.*block/sr;}
+                for(int k=0;k<count;++k){for(int c=0;c<2;++c)for(int j=0;j<block;++j){float x=b[k].getSample(c,j);if(!std::isfinite(x))return 3;peak=std::max(peak,std::abs(x));}if(monitor&&i%16==0){skl::CryptSpectrum::Result result;ps[k]->readCryptSpectrum(result);}}
+            }
+            std::sort(times.begin(),times.end());printf("rate=%d block=%d instances=%d spectrum=%d p50_ms=%.4f p95_ms=%.4f p99_ms=%.4f worst_ms=%.4f misses=%d/%zu peak=%.5f\n",sr,block,count,monitor,times[249],times[474],times[494],times.back(),misses,times.size(),peak);fflush(stdout);
+        }for(auto& p:ps)p->releaseResources();
+    }return 0;
+}
 int main(int argc, char** argv) {
+    if(argc==2&&juce::String(argv[1])=="--bench-multi")return benchmarkMulti();
     if(argc==2&&juce::String(argv[1])=="--bench-crypts")return benchmarkCrypts();
     if(argc==5&&juce::String(argv[1])=="--render-vocal")return renderHostVocal(argv[2],argv[3],juce::String(argv[4]).getIntValue());
     const auto args=rackcapture::parse(std::vector<std::string>(argv+1,argv+argc));
@@ -323,6 +344,9 @@ int main(int argc, char** argv) {
         for(int i=0;i<25;++i){for(int j=0;j<512;++j){const float v=.07f*std::sin(float((i*512+j)*.057595865));monitoredAudio.setSample(0,j,v);monitoredAudio.setSample(1,j,-.8f*v);}processor.processBlock(monitoredAudio,monitoredMidi);}
         if(!processor.readCryptLevels(levels)||!processor.monitoringDynamics())return 1;
         rackUI->clearNotice();rackUI->refreshLiveState();if(!save("crypt_signal_dynamics.png"))return 1;
+        processor.monitorSpectrum(skl::kNumSlots-1);
+        for(int i=0;i<42;++i){for(int j=0;j<512;++j){const float v=.07f*std::sin(float((i*512+j)*.057595865));monitoredAudio.setSample(0,j,v);monitoredAudio.setSample(1,j,-.8f*v);}processor.processBlock(monitoredAudio,monitoredMidi);}
+        rackUI->clearNotice();rackUI->refreshLiveState();if(!save("crypt_spectrum_loudness.png"))return 1;
         processor.monitorCrypt(-1);rackUI->refreshLiveState();rackUI->onScale(1.f);
 
 

@@ -30,7 +30,7 @@ int SkellierProcessor::matchingFactoryPreset() const {
             float want[kMaxKnobs]{};for(int j=0;j<kMaxKnobs;++j)want[j]=j<info(t).numKnobs?defaultNorm(t,j):.5f;
             for(const auto& kv:fs.set)want[kv.first]=toNorm(info(t).knobs[kv.first],kv.second);
             for(int j=0;j<info(t).numKnobs;++j)match&=close(kRaw[slot][j]->load(std::memory_order_relaxed),want[j]);
-            match&=close(cryptMix(slot),1.f)&&close(cryptGain(slot),0.f);
+            match&=close(cryptMix(slot),1.f)&&close(cryptGain(slot),0.f)&&!externalKey(slot)&&compCharacter(slot)==0&&!resonancePrecision(slot);
             if(t==Tune)match&=close(humanizeRaw[slot]->load(std::memory_order_relaxed),0);
             if(t==SkellSSL)for(int j=0;j<kSslExtraCount;++j)match&=close(sslRaw[slot][j]->load(std::memory_order_relaxed),sslDefault(j));
             if(hasAdvancedEngine(t))for(int j=0;j<kAdvancedCount;++j)match&=close(advancedRaw[slot][j]->load(std::memory_order_relaxed),advancedDefault(j));
@@ -101,14 +101,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout SkellierProcessor::createLay
         layout.add(std::make_unique<AudioParameterFloat>(ParameterID{cryptMixId(s),1},"Crypt "+String(s+1)+" Mix",NormalisableRange<float>(0.f,1.f,.01f),1.f));
         layout.add(std::make_unique<AudioParameterFloat>(ParameterID{cryptGainId(s),1},"Crypt "+String(s+1)+" Gain",NormalisableRange<float>(-24.f,12.f,.1f),0.f));
     }
+    for(int s=0;s<kNumSlots;++s)layout.add(std::make_unique<AudioParameterBool>(ParameterID{cryptKeyId(s),1},"Crypt "+String(s+1)+" External Key",false));
+    for(int s=0;s<kNumSlots;++s){
+        layout.add(std::make_unique<AudioParameterChoice>(ParameterID{compCharacterId(s),1},"Crypt "+String(s+1)+" Compressor Character",StringArray{"Balanced","Peak Control","Smooth Leveling"},0));
+        layout.add(std::make_unique<AudioParameterBool>(ParameterID{resonancePrecisionId(s),1},"Crypt "+String(s+1)+" Resonance Precision",false));
+    }
     return layout;
 }
 
 SkellierProcessor::SkellierProcessor()
     : AudioProcessor(BusesProperties().withInput("Input", juce::AudioChannelSet::stereo(), true)
+                                      .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)
                                       .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "SKELLIERE", createLayout()) {
     for (int s = 0; s < kNumSlots; ++s) {
+        keyRaw[s]=apvts.getRawParameterValue(cryptKeyId(s));characterRaw[s]=apvts.getRawParameterValue(compCharacterId(s));precisionRaw[s]=apvts.getRawParameterValue(resonancePrecisionId(s));
         mixRaw[s]=apvts.getRawParameterValue(cryptMixId(s));gainRaw[s]=apvts.getRawParameterValue(cryptGainId(s));
         bandSolo[s].store(-1);artworkChoices[s].store(1);nativeModel[s].store(-1);
         typeRaw[s] = apvts.getRawParameterValue(typeId(s));
@@ -161,6 +168,8 @@ void SkellierProcessor::parameterChanged(const juce::String& id, float) {
 
 bool SkellierProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
     const auto in = l.getMainInputChannelSet();
+    const auto key=l.getChannelSet(true,1);
+    if(!key.isDisabled()&&key!=juce::AudioChannelSet::mono()&&key!=juce::AudioChannelSet::stereo())return false;
     return (in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo()) && in == l.getMainOutputChannelSet();
 }
 
@@ -172,7 +181,7 @@ skl::ModuleBase* SkellierProcessor::moduleFor(int slot, int type, int tuneSlot) 
 }
 
 void SkellierProcessor::clearMeterTelemetry() noexcept {
-    cryptProbe.reset();
+    cryptProbe.reset();spectrum.reset();
     for(int s=0;s<kNumSlots;++s)identitySignals[s].reset();
     for(int s=0;s<kNumSlots;++s){meterType[size_t(s)].store(Empty,std::memory_order_release);rackReduction[size_t(s)].store(0,std::memory_order_relaxed);for(auto& b:bandReduction[size_t(s)])b.store(0,std::memory_order_relaxed);jetPeak[size_t(s)].store(0,std::memory_order_relaxed);exciterPeak[size_t(s)].store(0,std::memory_order_relaxed);}
 }
@@ -272,13 +281,18 @@ int SkellierProcessor::rackLatency() const {
     return latency;
 }
 
-void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+void SkellierProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce::MidiBuffer& midi) {
 #if !SKELLIERE_NATIVE_IMPORTS
     juce::ignoreUnused(midi);
 #endif
     juce::ScopedNoDenormals noDenormals;
+    // The host buffer may include the auxiliary input after the main channels.
+    // Never trim, bypass-delay or process that auxiliary input as rack audio.
+    auto buffer=getBusBuffer(hostBuffer,false,0);
     const int total = buffer.getNumSamples(), ch = buffer.getNumChannels();
-    for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c) buffer.clear(c, 0, total);
+    const int offset=getChannelIndexInProcessBlockBuffer(true,1,0),keyChannels=getChannelCountOfBus(true,1);
+    const float* keyL=keyChannels>0&&hostBuffer.getNumChannels()>offset?hostBuffer.getReadPointer(offset):nullptr;
+    const float* keyR=keyChannels>1&&hostBuffer.getNumChannels()>offset+1?hostBuffer.getReadPointer(offset+1):nullptr;
     if (!prepared || total <= 0 || ch < 1) return;
 
     const float inG = juce::Decibels::decibelsToGain(juce::jlimit(-24.0f, 12.0f, inRaw->load()));
@@ -323,11 +337,13 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     const int probeSlot=CryptLevelProbe::slot(probeToken);
     const auto probeRevision=slotRevision(probeSlot);
     CryptEnergy probeIn,probeOut;
+    const bool spectral=probeSlot>=0&&monitoringSpectrum();
+    if(spectral&&slotOn(probeSlot)&&(solo<0||solo==probeSlot)&&types[probeSlot]!=Empty)spectrum.begin(probeToken,probeRevision,sampleRate_);else spectrum.reset();
     // Scope covers every module path, including sample-accurate Glitch MIDI.
     struct ProbeScope {
-        juce::AudioBuffer<float>& audio;CryptEnergy* output;
-        ProbeScope(juce::AudioBuffer<float>& b,CryptEnergy* in,CryptEnergy* out):audio(b),output(out){if(in)in->add(b.getReadPointer(0),b.getNumChannels()>1?b.getReadPointer(1):nullptr,b.getNumSamples());}
-        ~ProbeScope(){if(output)output->add(audio.getReadPointer(0),audio.getNumChannels()>1?audio.getReadPointer(1):nullptr,audio.getNumSamples());}
+        juce::AudioBuffer<float>& audio;CryptEnergy* output;CryptSpectrum* spectral;
+        ProbeScope(juce::AudioBuffer<float>& b,CryptEnergy* in,CryptEnergy* out,CryptSpectrum* sp):audio(b),output(out),spectral(sp){if(in)in->add(b.getReadPointer(0),b.getNumChannels()>1?b.getReadPointer(1):nullptr,b.getNumSamples());}
+        ~ProbeScope(){if(output)output->add(audio.getReadPointer(0),audio.getNumChannels()>1?audio.getReadPointer(1):nullptr,audio.getNumSamples());if(spectral)spectral->feed(audio.getReadPointer(0),audio.getNumChannels()>1?audio.getReadPointer(1):nullptr,audio.getNumSamples());}
     };
 
     for (int start = 0; start < total; start += maxBlock) {
@@ -369,7 +385,7 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
             for (int i = 0; i < kMaxKnobs; ++i) k[i] = kRaw[s][i]->load();
             const bool active=onRaw[s]->load()>0.5f && (solo<0||solo==s);
             const bool monitor=active&&s==probeSlot;
-            ProbeScope probe(chunk,monitor?&probeIn:nullptr,monitor?&probeOut:nullptr);
+            ProbeScope probe(chunk,monitor?&probeIn:nullptr,monitor?&probeOut:nullptr,monitor&&spectral?&spectrum:nullptr);
             auto& blend=cryptBlends[s];blend.begin(chunk.getReadPointer(0),ch>1?chunk.getReadPointer(1):nullptr,len,m->latency(),cryptMix(s),cryptGain(s),active);
             // Finish even on the MIDI-triggered Glitch early continue.
             struct BlendScope {CryptBlend& blend;juce::AudioBuffer<float>& b;
@@ -401,7 +417,9 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
             }
 #endif
             if(identityOpen&&active&&type==DeEsserUnified)identitySignals[s].feed(chunk.getReadPointer(0),ch==2?chunk.getReadPointer(1):nullptr,len,float(sampleRate_),type,slotRevision(s));
-            m->process(chunk,k,active);
+            if(type==VocalComp){auto* compressor=static_cast<VocalCompressor*>(m);compressor->setCharacter(compCharacter(s));
+                if(externalKey(s)&&keyL)compressor->processKeyed(chunk,k,active,keyL+start,keyR?keyR+start:nullptr);else compressor->process(chunk,k,active);
+            }else {if(type==Resonance)static_cast<AdvancedRackModule*>(m)->setResonancePrecision(resonancePrecision(s));m->process(chunk,k,active);}
             if(identityOpen&&active&&type==StereoUnified)identitySignals[s].feed(chunk.getReadPointer(0),ch==2?chunk.getReadPointer(1):nullptr,len,float(sampleRate_),type,slotRevision(s));
             else if(!identityOpen||!active||type!=DeEsserUnified)identitySignals[s].reset();
             if(identityOpen&&active&&type==LevelUnified)measuredJet[s]=std::max(measuredJet[s],chunk.getMagnitude(0,len));
@@ -417,7 +435,7 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
             for(int c=0;c<ch;++c)chunk.getWritePointer(c)[i]*=calibrationOutput[size_t(i)];
     }
     if(probeSlot>=0&&slotRevision(probeSlot)==probeRevision)cryptProbe.finish(probeToken,probeRevision,sampleRate_,probeIn,probeOut);
-    else cryptProbe.reset();
+    else {cryptProbe.reset();spectrum.reset();}
     inPeak.store(juce::jmax(inPeak.load(),calibratedInputPeak));
 
     for(int s=0;s<kNumSlots;++s) {
@@ -492,12 +510,27 @@ bool SkellierProcessor::setCryptBalance(int s,int expectedType,float mix,float d
         auto* p=apvts.getParameter(pair.first);p->beginChangeGesture();setParam(pair.first,pair.second);p->endChangeGesture();
     }return true;
 }
+bool SkellierProcessor::setExternalKey(int s,int expectedType,bool enabled) {
+    if(s<0||s>=kNumSlots||expectedType!=VocalComp||slotType(s)!=expectedType)return false;
+    if(externalKey(s)==enabled)return true;
+    pushUndo();auto* param=apvts.getParameter(cryptKeyId(s));param->beginChangeGesture();setParam(cryptKeyId(s),enabled?1.f:0.f);param->endChangeGesture();return true;
+}
+bool SkellierProcessor::setCompCharacter(int s,int expectedType,int choice){
+    if(s<0||s>=kNumSlots||expectedType!=VocalComp||slotType(s)!=expectedType||choice<0||choice>2)return false;
+    if(compCharacter(s)==choice)return true;
+    pushUndo();auto* param=apvts.getParameter(compCharacterId(s));param->beginChangeGesture();setParam(compCharacterId(s),float(choice));param->endChangeGesture();return true;
+}
+bool SkellierProcessor::setResonanceEngine(int s,int expectedType,int choice){
+    if(s<0||s>=kNumSlots||expectedType!=Resonance||slotType(s)!=expectedType||choice<0||choice>2)return false;
+    if((advancedRaw[s][advMode]->load()>=.5f)==(choice!=0)&&resonancePrecision(s)==(choice==2))return true;
+    pushUndo();for(auto pair:{std::make_pair(advancedId(s,advMode),choice?1.f:0.f),std::make_pair(resonancePrecisionId(s),choice==2?1.f:0.f)}){auto* param=apvts.getParameter(pair.first);param->beginChangeGesture();setParam(pair.first,pair.second);param->endChangeGesture();}return true;
+}
 void SkellierProcessor::setParam(const juce::String& id, float realValue) {
     if (auto* p = apvts.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(realValue));
 }
 
 SkellierProcessor::SlotValues SkellierProcessor::readSlot(int s) const {
-    SlotValues v; v.type = slotType(s); v.on = slotOn(s);v.mix=cryptMix(s);v.gain=cryptGain(s);
+    SlotValues v; v.type = slotType(s); v.on = slotOn(s);v.mix=cryptMix(s);v.gain=cryptGain(s);v.externalKey=externalKey(s);v.compCharacter=compCharacter(s);v.resonancePrecision=resonancePrecision(s);
     v.artwork=artworkChoices[static_cast<size_t>(s)].load();
     for (int k = 0; k < kMaxKnobs; ++k) v.k[k] = kRaw[s][k]->load();
     for(int i=0;i<kSslExtraCount;++i)v.ssl[i]=sslRaw[s][i]->load();
@@ -511,7 +544,7 @@ void SkellierProcessor::writeSlot(int s, const SlotValues& v) {
     slotRevisions[size_t(s)].fetch_add(1,std::memory_order_release);
     // Switch the slot off while it is rewritten so the audio thread never runs a module with half-updated knobs.
     setParam(onId(s), 0.0f);
-    setParam(cryptMixId(s),v.mix);setParam(cryptGainId(s),v.gain);
+    setParam(cryptMixId(s),v.mix);setParam(cryptGainId(s),v.gain);setParam(cryptKeyId(s),v.externalKey?1.f:0.f);setParam(compCharacterId(s),float(v.compCharacter));setParam(resonancePrecisionId(s),v.resonancePrecision?1.f:0.f);
     for (int k = 0; k < kMaxKnobs; ++k) setParam(knobId(s, k), v.k[k]);
     for(int i=0;i<kSslExtraCount;++i)setParam(sslId(s,i),v.ssl[i]);
     for(int i=0;i<kAdvancedCount;++i)if(advancedRaw[s][i]->load()!=v.advanced[i])setParam(advancedId(s,i),v.advanced[i]);
@@ -736,7 +769,7 @@ juce::String SkellierProcessor::captureRack(bool includeInput) const {
         auto* e = root.createNewChildElement("SLOT");
         e->setAttribute("i", s); e->setAttribute("type", v.type); e->setAttribute("on", v.on ? 1 : 0);
         e->setAttribute("art",v.artwork);
-        e->setAttribute("mix",double(v.mix));e->setAttribute("gainDb",double(v.gain));
+        e->setAttribute("mix",double(v.mix));e->setAttribute("gainDb",double(v.gain));e->setAttribute("externalKey",v.externalKey?1:0);e->setAttribute("compCharacter",v.compCharacter);e->setAttribute("resPrecision",v.resonancePrecision?1:0);
         for (int k = 0; k < kMaxKnobs; ++k) e->setAttribute("k" + juce::String(k), (double) v.k[k]);
         if(v.type==SkellSSL)for(int i=0;i<kSslExtraCount;++i)e->setAttribute("ssl_"+juce::String(sslControl(i).id),double(v.ssl[i]));
         if(v.type==Tune)e->setAttribute("humanize",double(v.humanize));
@@ -756,6 +789,7 @@ void SkellierProcessor::restoreRack(const juce::String& text,bool restoreInput) 
         if (i < 0 || i >= kNumSlots) continue;
         vals[i].type = juce::jlimit(0, (int) kNumRackTypes - 1, e->getIntAttribute("type", 0));
         vals[i].on = e->getIntAttribute("on", 1) != 0;
+        vals[i].externalKey=e->getIntAttribute("externalKey",0)==1;vals[i].compCharacter=std::clamp(e->getIntAttribute("compCharacter",0),0,2);vals[i].resonancePrecision=e->getIntAttribute("resPrecision",0)==1;
         const float mix=float(e->getDoubleAttribute("mix",1.)),gain=float(e->getDoubleAttribute("gainDb",0.));
         vals[i].mix=std::isfinite(mix)?std::clamp(mix,0.f,1.f):1.f;
         vals[i].gain=std::isfinite(gain)?std::clamp(gain,-24.f,12.f):0.f;
@@ -855,7 +889,7 @@ bool validNumber(const juce::XmlElement& xml,const juce::String& key,double lo,d
     return end!=begin&&*end=='\0'&&std::isfinite(d)&&d>=lo&&d<=hi;
 }
 bool validUnit(const juce::XmlElement& xml,const juce::String& key){return validNumber(xml,key,0.,1.);}
-bool validBalance(const juce::XmlElement& e){return (!e.hasAttribute("mix")||validUnit(e,"mix"))&&(!e.hasAttribute("gainDb")||validNumber(e,"gainDb",-24.,12.));}
+bool validBalance(const juce::XmlElement& e){return (!e.hasAttribute("compCharacter")||e.getStringAttribute("compCharacter")=="0"||e.getStringAttribute("compCharacter")=="1"||e.getStringAttribute("compCharacter")=="2")&&(!e.hasAttribute("resPrecision")||e.getStringAttribute("resPrecision")=="0"||e.getStringAttribute("resPrecision")=="1")&&(!e.hasAttribute("externalKey")||e.getStringAttribute("externalKey")=="0"||e.getStringAttribute("externalKey")=="1")&&(!e.hasAttribute("mix")||validUnit(e,"mix"))&&(!e.hasAttribute("gainDb")||validNumber(e,"gainDb",-24.,12.));}
 std::unique_ptr<juce::XmlElement> readPresetXml(const juce::File& file){
     if(!file.existsAsFile()||file.getSize()<=0||file.getSize()>262144)return {};
     return juce::XmlDocument::parse(file.loadFileAsString());
@@ -883,7 +917,7 @@ bool SkellierProcessor::saveEffectPreset(int slot,int expectedType,const juce::F
     if(slot<0||slot>=kNumSlots||expectedType<=Empty||slotType(slot)!=expectedType)return false;
     const auto v=readSlot(slot);juce::XmlElement e("SKELL_EFFECT");e.setAttribute("version",1);e.setAttribute("type",v.type);
     for(int k=0;k<kMaxKnobs;++k)e.setAttribute("k"+juce::String(k),double(v.k[k]));
-    e.setAttribute("humanize",double(v.humanize));e.setAttribute("mix",double(v.mix));e.setAttribute("gainDb",double(v.gain));
+    e.setAttribute("humanize",double(v.humanize));e.setAttribute("mix",double(v.mix));e.setAttribute("gainDb",double(v.gain));e.setAttribute("externalKey",v.externalKey?1:0);e.setAttribute("compCharacter",v.compCharacter);e.setAttribute("resPrecision",v.resonancePrecision?1:0);
     for(int k=0;k<kSslExtraCount;++k)e.setAttribute("ssl"+juce::String(k),double(v.ssl[k]));
     for(int k=0;k<kAdvancedCount;++k)e.setAttribute("adv"+juce::String(k),double(v.advanced[k]));
     for(int k=0;k<kNativeControlCount;++k)e.setAttribute("native"+juce::String(k),double(v.native[k]));
@@ -893,7 +927,7 @@ bool SkellierProcessor::loadEffectPreset(int slot,int expectedType,const juce::F
     if(slot<0||slot>=kNumSlots||expectedType<=Empty||slotType(slot)!=expectedType||!importedAvailable(expectedType))return false;
     auto e=readPresetXml(file);if(!e||!e->hasTagName("SKELL_EFFECT")||e->getIntAttribute("version")!=1||e->getIntAttribute("type",-1)!=expectedType)return false;
     if(!validBalance(*e))return false;
-    auto v=readSlot(slot);v.mix=float(e->getDoubleAttribute("mix",1.));v.gain=float(e->getDoubleAttribute("gainDb",0.));
+    auto v=readSlot(slot);v.mix=float(e->getDoubleAttribute("mix",1.));v.gain=float(e->getDoubleAttribute("gainDb",0.));v.externalKey=e->getIntAttribute("externalKey",0)==1;v.compCharacter=std::clamp(e->getIntAttribute("compCharacter",0),0,2);v.resonancePrecision=e->getIntAttribute("resPrecision",0)==1;
     auto read=[&](const juce::String& key,float& target){if(!validUnit(*e,key))return false;target=float(e->getDoubleAttribute(key));return true;};
     for(int k=0;k<kMaxKnobs;++k)if(!read("k"+juce::String(k),v.k[k]))return false;
     if(!read("humanize",v.humanize))return false;
@@ -925,7 +959,7 @@ void SkellierProcessor::setStateInformation(const void* data, int size) {
                 auto addMissing=[&](const juce::String& id,float value){if(!state.getChildWithProperty("id",id).isValid()){
                     juce::ValueTree parameter("PARAM");parameter.setProperty("id",id,nullptr);parameter.setProperty("value",value,nullptr);state.appendChild(parameter,nullptr);
                 }};
-                addMissing(cryptMixId(s),1.f);addMissing(cryptGainId(s),0.f);
+                addMissing(cryptMixId(s),1.f);addMissing(cryptGainId(s),0.f);addMissing(cryptKeyId(s),0.f);addMissing(compCharacterId(s),0.f);addMissing(resonancePrecisionId(s),0.f);
                 addMissing(typeId(s),0.f);addMissing(onId(s),1.f);
                 for(int k=0;k<kMaxKnobs;++k)addMissing(knobId(s,k),.5f);
                 if (!state.getChildWithProperty("id", extraId(s)).isValid()) {

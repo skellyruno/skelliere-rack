@@ -16,6 +16,7 @@ public:
     }
     void reset() override {legacy.reset();resetCandidate();seeded=false;advancedSeeded=false;legacyWarm=true;controlDirty=false;blend=0;meterDb=0;residualPeak.store(0,std::memory_order_relaxed);for(auto& a:bandMeters)a.store(0,std::memory_order_relaxed);}
     void setExtended(const AdvancedValues& x,int solo=-1) noexcept {extended=x;audition=std::clamp(solo,-1,7);}
+    void setResonancePrecision(bool enabled) noexcept {if(type==Resonance)resonance.setPrecision(enabled);}
     float meter() const override {return meterDb.load(std::memory_order_relaxed);}
     float takeResidualPeak() noexcept {return residualPeak.exchange(0.f,std::memory_order_relaxed);}
     float bandReduction(int band) const noexcept {return band>=0&&band<8?bandMeters[size_t(band)].load(std::memory_order_relaxed):0;}
@@ -52,7 +53,8 @@ private:
         if(!advancedSeeded){std::copy_n(targets,kMaxKnobs,current);wet=active?1.f:0.f;configure(current);lastExtended=extended;lastAudition=audition;advancedSeeded=true;}
         const float step=float(1/(.02*rate)),fade=float(1/(.005*rate));controlDirty|=lastExtended!=extended||lastAudition!=audition;
         float peakResidual=0;
-        for(int i=0;i<n;++i){for(int j=0;j<info(type).numKnobs;++j){const float next=current[j]+std::clamp(targets[j]-current[j],-step,step);controlDirty|=next!=current[j];current[j]=next;}
+        const int knobCount=info(type).numKnobs;bool ramping=!std::equal(targets,targets+knobCount,current);
+        for(int i=0;i<n;++i){if(ramping){ramping=false;for(int j=0;j<knobCount;++j){const float next=current[j]+std::clamp(targets[j]-current[j],-step,step);controlDirty|=next!=current[j];current[j]=next;ramping|=next!=targets[j];}}
             if((tick++&31u)==0&&controlDirty){configure(current);controlDirty=false;lastExtended=extended;lastAudition=audition;}
             wet+=std::clamp((active?1.f:0.f)-wet,-fade,fade);const float x=sane(l[i]),y=r?sane(r[i]):0;std::array<float,2> z{x,y};
             if(type==Multiband)z=multiband.process(x,y,ch);else if(type==Resonance)z=resonance.process(x,y,ch);else if(type==Doubler)z=doubler.process(x,y,ch);else if(type==Exciter){z[0]=exciter.process(0,x);if(r)z[1]=exciter.process(1,y);}

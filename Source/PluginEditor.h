@@ -368,7 +368,7 @@ private:
     std::unique_ptr<juce::FileChooser> rackPresetChooser;
     std::unique_ptr<juce::ButtonParameterAttachment> bypassAtt;
     LcdDisplay lcd;
-    uint32_t lastProbeSequence=0;double lastProbeTime=0.;int lastProbeSlot=-1;
+    uint32_t lastProbeSequence=0;double lastProbeTime=0.,lastSpectralTime=0.;int lastProbeSlot=-1;
     LevelMeter meters;
     KnobCell inKnob, outKnob;
     juce::Label stripsLabel;

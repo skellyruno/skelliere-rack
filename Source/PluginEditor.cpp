@@ -952,11 +952,15 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
         juce::PopupMenu balance,monitor,settings;
         balance.addSubMenu("Mix  /  "+juce::String(proc.cryptMix(index)*100.f,0)+"%",mixMenu);
         balance.addSubMenu("Gain  /  "+juce::String(proc.cryptGain(index),1)+" dB",gainMenu);
-        monitor.addItem(10,"Levels",true,proc.monitoredCrypt()==index&&!proc.monitoringDynamics());
+        monitor.addItem(10,"Levels",true,proc.monitoredCrypt()==index&&!proc.monitoringDynamics()&&!proc.monitoringSpectrum());
         monitor.addItem(11,"Dynamics",true,proc.monitoredCrypt()==index&&proc.monitoringDynamics());
+        monitor.addItem(15,"Spectrum / LUFS-M",true,proc.monitoredCrypt()==index&&proc.monitoringSpectrum());
         monitor.addItem(12,"Off",proc.monitoredCrypt()==index);
         menu.addItem(1,proc.slotOn(index)?"Bypass":"Enable");
         bool hasRoom=false;for(int i=0;i<kNumSlots;++i)hasRoom|=proc.slotType(i)==Empty;
+        if(type==VocalComp){juce::PopupMenu key;key.addItem(13,"Internal",true,!proc.externalKey(index));key.addItem(14,"External (host sidechain)",true,proc.externalKey(index));settings.addSubMenu("Detector source",key);
+            juce::PopupMenu character;const char* labels[]={"Balanced","Peak Control","Smooth Leveling"};for(int i=0;i<3;++i)character.addItem(16+i,labels[i],true,proc.compCharacter(index)==i);settings.addSubMenu("Character",character);}
+        if(type==Resonance){juce::PopupMenu engine;const bool adv=proc.apvts.getRawParameterValue(SkellierProcessor::advancedId(index,advMode))->load()>.5f;const int current=!adv?0:proc.resonancePrecision(index)?2:1;const char* labels[]={"Classic","Advanced","Precision"};for(int i=0;i<3;++i)engine.addItem(19+i,labels[i],true,current==i);settings.addSubMenu("Resonance engine",engine);}
         settings.addItem(2,proc.soloSlot.load()==index?"Exit solo":"Solo");
         settings.addItem(3,"Move left",index>0);
         settings.addItem(4,"Move right",index<kNumSlots-1);
@@ -995,6 +999,14 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
             p.setCryptBalance(slot,originalType,p.cryptMix(slot),float(choice-524));
         }else if(choice>=10&&choice<=12){
             p.monitorCrypt(choice==12?-1:slot,choice==11);
+        }else if(choice>=16&&choice<=18){
+            p.setCompCharacter(slot,originalType,choice-16);
+        }else if(choice>=19&&choice<=21){
+            p.setResonanceEngine(slot,originalType,choice-19);
+        }else if(choice==15){
+            p.monitorSpectrum(slot);
+        }else if(choice==13||choice==14){
+            p.setExternalKey(slot,originalType,choice==14);
         }else if(choice==1){
             p.toggleSlotPower(slot,originalType);
         }else if(choice==2)p.soloSlot.store(p.soloSlot.load()==slot?-1:slot);
@@ -1600,11 +1612,17 @@ void RackUI::timerCallback() {
     if(monitored>=0){
         if(proc.slotType(monitored)==Empty){proc.monitorCrypt(-1);lcd.setIdleText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");lastProbeSlot=-1;}
         else {
-            if(lastProbeSlot!=monitored){lastProbeSequence=0;lastProbeTime=0.;lastProbeSlot=monitored;}
+            if(lastProbeSlot!=monitored){lastProbeSequence=0;lastProbeTime=0.;lastSpectralTime=0.;lastProbeSlot=monitored;}
             CryptLevelProbe::Result levels;
             const bool valid=proc.readCryptLevels(levels);
             if(valid&&levels.sequence!=lastProbeSequence){lastProbeSequence=levels.sequence;lastProbeTime=artworkNow;}
-            if(valid&&artworkNow-lastProbeTime<1000.){
+            if(proc.monitoringSpectrum()){
+                CryptSpectrum::Result result;
+                if(proc.readCryptSpectrum(result)){
+                    lastSpectralTime=artworkNow;
+                    lcd.setIdleText("C"+slotLetter(monitored)+" | LUFS-M "+juce::String(result.lufs,1)+" | dBFS L "+juce::String(juce::roundToInt(result.bands[0]))+" M "+juce::String(juce::roundToInt(result.bands[1]))+" H "+juce::String(juce::roundToInt(result.bands[2]))+" A "+juce::String(juce::roundToInt(result.bands[3])));
+                }else if(artworkNow-lastSpectralTime>1000.)lcd.setIdleText("CRYPT "+slotLetter(monitored)+" / PLAY AUDIO TO MEASURE");
+            }else if(valid&&artworkNow-lastProbeTime<1000.){
                 const auto prefix="C"+slotLetter(monitored)+"  |  ";
                 if(proc.monitoringDynamics()){
                     const int t=proc.slotType(monitored);

@@ -42,12 +42,38 @@ inline void recordingHostParity() {
         host.releaseResources();
     }
 }
+inline void externalKeyHostRegression(){
+    using namespace skl;
+    auto hostStorage=std::make_unique<SkellierProcessor>();auto& p=*hostStorage;
+    auto require=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
+    require(p.getBusCount(true)==2&&!p.getBus(true,1)->isEnabled(),"Sidechain bus default disabled");
+    require(p.addModule(VocalComp,0),"Sidechain compressor fixture");
+    require(p.setCompCharacter(0,VocalComp,2)&&p.compCharacter(0)==2,"Compressor character selection");p.undo();require(p.compCharacter(0)==0,"Character undo");p.redo();require(p.compCharacter(0)==2,"Character redo");p.setCompCharacter(0,VocalComp,0);
+    require(p.addModule(Resonance,1)&&p.setResonanceEngine(1,Resonance,2)&&p.resonancePrecision(1),"Precision engine selection");p.undo();require(!p.resonancePrecision(1),"Precision undo");p.redo();require(p.resonancePrecision(1),"Precision redo");p.removeSlot(1);
+    require(p.setExternalKey(0,VocalComp,true)&&p.externalKey(0),"External key selection");
+    p.undo();require(!p.externalKey(0),"Key undo");p.redo();require(p.externalKey(0),"Key redo");
+    juce::MemoryBlock saved;p.getStateInformation(saved);p.setExternalKey(0,VocalComp,false);p.setStateInformation(saved.getData(),int(saved.getSize()));require(p.externalKey(0),"External key host recall");
+    auto legacy=p.apvts.copyState();legacy.removeChild(legacy.getChildWithProperty("id",p.cryptKeyId(0)),nullptr);juce::MemoryBlock bytes;juce::AudioProcessor::copyXmlToBinary(*legacy.createXml(),bytes);p.setStateInformation(bytes.getData(),int(bytes.getSize()));require(!p.externalKey(0),"Legacy sidechain default");
+    auto set=[&](const juce::String& id,float value){auto* a=p.apvts.getParameter(id);a->setValueNotifyingHost(a->convertTo0to1(value));};
+    const float real[]={-24,4,10,120,100,0};for(int j=0;j<6;++j)set(p.knobId(0,j),toNorm(info(VocalComp).knobs[j],real[j]));
+    for(int mainCh:{1,2})for(int keyCh:{1,2}){
+        auto layout=p.getBusesLayout();layout.getChannelSet(true,0)=layout.getChannelSet(false,0)=mainCh==1?juce::AudioChannelSet::mono():juce::AudioChannelSet::stereo();layout.getChannelSet(true,1)=keyCh==1?juce::AudioChannelSet::mono():juce::AudioChannelSet::stereo();
+        require(p.setBusesLayout(layout),"Sidechain mono/stereo layout");p.prepareToPlay(48000,257);require(p.getLatencySamples()==0,"Sidechain latency");
+        auto render=[&](bool external,bool bypass){p.setExternalKey(0,VocalComp,external);set("bypass",bypass?1.f:0.f);double power=0;juce::MidiBuffer midi;juce::AudioBuffer<float> audio(mainCh+keyCh,513);
+            for(int start=0;start<48000;start+=513){for(int i=0;i<513;++i){const float s=.025f*std::sin(2*kPi*173*(start+i)/48000);audio.setSample(0,i,s);if(mainCh==2)audio.setSample(1,i,-.5f*s);for(int c=0;c<keyCh;++c)audio.setSample(mainCh+c,i,c==keyCh-1?.7f*std::sin(2*kPi*1000*(start+i)/48000):0.f);}auto original=audio;p.processBlock(audio,midi);
+                for(int i=0;i<513;++i){for(int c=0;c<keyCh;++c)require(audio.getSample(mainCh+c,i)==original.getSample(mainCh+c,i),"Aux bus overwritten");if(bypass)require(audio.getSample(0,i)==original.getSample(0,i),"Main bypass altered");if(mainCh==2)require(std::abs(audio.getSample(1,i)+.5f*audio.getSample(0,i))<1e-6,"Sidechain stereo linking");if(start>24000)power+=double(audio.getSample(0,i))*audio.getSample(0,i);}}
+            return power;};
+        const double internal=render(false,false),keyed=render(true,false);require(10*std::log10(internal/keyed)>10.,"External key does not attenuate main");render(true,true);set("bypass",0.f);p.releaseResources();
+    }
+    std::puts("Actual processor sidechain: four bus layouts, odd oversized blocks, no bleed, zero latency, host state and undo passed");
+}
 inline void processorRegression() {
+    externalKeyHostRegression();
     recordingHostParity();
     auto require=[](bool ok,const char* message) { if(!ok) throw std::runtime_error(message); };
     static_assert(sizeof(SkellierProcessor)<128*1024,"Unexpected large processor stack footprint");
     auto processorStorage=std::make_unique<SkellierProcessor>();auto& p=*processorStorage;
-    require(p.getParameters().size()==5+skl::kNumSlots*(11+skl::kSslExtraCount+skl::kAdvancedCount+1+skl::kNativeControlCount),"Parameter count changed unexpectedly");
+    require(p.getParameters().size()==5+skl::kNumSlots*(14+skl::kSslExtraCount+skl::kAdvancedCount+1+skl::kNativeControlCount),"Parameter count changed unexpectedly");
     require(skl::kNumRackTypes==55 && skl::ProgramOpto==16 && skl::Gate==17 && skl::Slap==25 && skl::SkellAirFX==26 && skl::SkellDeEsserFX==27 && skl::SkellDope==28 && skl::SkellMixHead==29 && skl::SkellRubyQ==30 && skl::SkellDemon==31 && skl::SkellSSL==32 && skl::SkellNoise==33,"Catalog identities changed");
     for(int s=0;s<skl::kNumSlots;++s)require(p.slotType(s)==skl::Empty,"New instance must be empty");
     require(p.matchingFactoryPreset()==3&&!p.canUndo(),"Empty factory default and clean undo history");
@@ -72,6 +98,8 @@ inline void processorRegression() {
     ordered("output_guard");ordered("recording_calibration");
     orderedSlots(skl::kPreviousSlots,skl::kNumSlots);
     for(int s=0;s<skl::kNumSlots;++s){ordered(p.cryptMixId(s));ordered(p.cryptGainId(s));}
+    for(int s=0;s<skl::kNumSlots;++s)ordered(p.cryptKeyId(s));
+    for(int s=0;s<skl::kNumSlots;++s){ordered(p.compCharacterId(s));ordered(p.resonancePrecisionId(s));}
     auto set=[&](const juce::String& id,float real) { auto* parameter=p.apvts.getParameter(id); require(parameter!=nullptr,"Parameter missing"); parameter->setValueNotifyingHost(parameter->convertTo0to1(real)); };
     // Native per-crypt mix/trim, automation, recall, and latency alignment.
     require(p.addModule(skl::Trim,0),"Crypt balance fixture");set(p.knobId(0,0),skl::toNorm(skl::info(skl::Trim).knobs[0],6.f));

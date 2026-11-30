@@ -33,6 +33,22 @@ public:
     }
     void finish(float* l,float* r,int n) noexcept {
         if(!blending&&gain==1.f&&targetGain==1.f)return;
+        // Once the two controls have settled, advance() returns the same
+        // values exactly. Avoid two dependent smoothing recurrences per sample
+        // in the common static parallel/makeup path. Keep the original math
+        // and order of operations (including the exact dry/wet endpoints).
+        if(mix==targetMix&&gain==targetGain){
+            if(!blending||mix==1.f){
+                if(gain!=1.f){for(int i=0;i<n;++i)l[i]*=gain;if(r)for(int i=0;i<n;++i)r[i]*=gain;}
+            }else if(mix==0.f){
+                std::copy_n(dry[0].begin(),n,l);if(r)std::copy_n(dry[1].begin(),n,r);
+                if(gain!=1.f){for(int i=0;i<n;++i)l[i]*=gain;if(r)for(int i=0;i<n;++i)r[i]*=gain;}
+            }else {
+                for(int i=0;i<n;++i){l[i]=dry[0][i]+mix*(l[i]-dry[0][i]);if(gain!=1.f)l[i]*=gain;}
+                if(r)for(int i=0;i<n;++i){r[i]=dry[1][i]+mix*(r[i]-dry[1][i]);if(gain!=1.f)r[i]*=gain;}
+            }
+            return;
+        }
         for(int i=0;i<n;++i){
             mix=advance(mix,targetMix);gain=advance(gain,targetGain);
             if(blending){if(mix==0.f){l[i]=dry[0][i];if(r)r[i]=dry[1][i];}else if(mix!=1.f){l[i]=dry[0][i]+mix*(l[i]-dry[0][i]);if(r)r[i]=dry[1][i]+mix*(r[i]-dry[1][i]);}}
