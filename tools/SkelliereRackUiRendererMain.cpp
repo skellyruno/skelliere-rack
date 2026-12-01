@@ -220,6 +220,25 @@ int main(int argc, char** argv) {
         preset->setSelectedId(4,juce::sendNotificationSync);if(processor.matchingFactoryPreset()!=3)return 1;
         processor.undo();if(processor.matchingFactoryPreset()!=0)return 1;
         std::puts("Fresh empty rack, actual main preset popup, stable IDs and preset undo passed");
+        {
+            // Write a new managed preset after the editor already exists. Its
+            // name must appear on the next popup and load through the actual combo callback.
+            auto dir=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Skell Audio").getChildFile("Skelliere Rack").getChildFile("Rack Presets");
+            if(dir.createDirectory().failed())return 1;
+            struct Fixture{juce::File file;~Fixture(){file.deleteFile();}} fixture{dir.getNonexistentChildFile("Quick4 User Rack", ".skellrack",false)};
+            processor.applyFactory(7);if(!processor.saveRackPreset(fixture.file))return 1;
+            auto expected=processor.rackPresetSignature();processor.applyFactory(3);
+            preset->showPopup();int userId=0;for(int i=0;i<preset->getNumItems();++i)if(preset->getItemText(i)==fixture.file.getFileNameWithoutExtension())userId=preset->getItemId(i);
+            if(userId<2000||!save("main_preset_menu.png"))return 1;
+            preset->hidePopup();preset->setSelectedId(userId,juce::sendNotificationSync);
+            if(processor.rackPresetSignature()!=expected||preset->getText()!=fixture.file.getFileNameWithoutExtension())return 1;
+            processor.apvts.getParameter(processor.knobId(2,0))->setValueNotifyingHost(.01f);
+            visit(editor,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))for(int i=0;i<9;++i)ui->refreshLiveState();});
+            if(preset->getSelectedId()!=0)return 1;
+            fixture.file.deleteFile();preset->showPopup();if(preset->getNumItems()!=23)return 1;preset->hidePopup();
+            processor.applyFactory(0);
+            std::puts("Managed rack preset discovery, actual selection, edited identity and removal passed");
+        }
         // Exercise the actual library tile and slot callback paths. These are
         // deterministic component events, not a physical mouse gesture.
         processor.clearRack();skl::ui::RackStrip* rack=nullptr;skl::ui::ModuleTile* tile=nullptr;skl::ui::RackUI* rackUI=nullptr;
@@ -379,6 +398,10 @@ int main(int argc, char** argv) {
         timeParam->setValueNotifyingHost(skl::toNorm(skl::info(skl::EchoUnified).knobs[0],320.f));modeParam->setValueNotifyingHost(.5f);rackUI->refreshLiveState();
         if(timeCell->readout()!="120 ms"||timeCell->slider.typedParser("320 ms",entered)||!timeCell->slider.typedParser("100 ms",entered)||!save("echo_slapback_readout.png"))return 1;
         timeParam->setValueNotifyingHost(oldTime);modeParam->setValueNotifyingHost(oldMode);rackUI->refreshLiveState();
+        auto userEffectDir=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Skell Audio").getChildFile("Skelliere Rack").getChildFile("Effect Presets");
+        if(userEffectDir.createDirectory().failed())return 1;
+        struct EffectFixtures{juce::File a,b;~EffectFixtures(){a.deleteFile();b.deleteFile();}} effectFiles{userEffectDir.getNonexistentChildFile("Quick4 Echo", ".skelleffect",false),userEffectDir.getNonexistentChildFile("Quick4 Wrong Module", ".skelleffect",false)};
+        if(!processor.saveEffectPreset(1,skl::EchoUnified,effectFiles.a)||!effectFiles.b.replaceWithText("<SKELL_EFFECT version=\"1\" type=\"1\"/>"))return 1;
         effect.showModulePresetMenu();bool effectMenu=false;
         visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=3&&c.getWidth()<290)effectMenu=true;});
         if(!effectMenu||!save("effect_preset_menu.png")){std::fprintf(stderr,"Compact effect preset popup missing\n");return 1;}

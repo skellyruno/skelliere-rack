@@ -623,7 +623,7 @@ public:
         return options;
     }
     static bool rackMenu(const juce::PopupMenu::Options& options){
-        const auto* target=options.getTopLevelTargetComponent();
+        const auto* target=options.getTargetComponent();
         return target&&target->getProperties().contains("rackPresetMenu");
     }
     juce::Font getPopupMenuFont() override { return font(14.0f); }
@@ -639,10 +639,11 @@ public:
         if(!rackMenu(options)){juce::LookAndFeel_V4::drawPopupMenuItemWithOptions(g,area,highlighted,item,options);return;}
         auto r=area.toFloat().reduced(8.f,1.f);
         if(item.isSeparator){g.setColour(Colour(0xff867159));g.drawHorizontalLine(area.getCentreY(),r.getX()+8,r.getRight()-8);return;}
-        const bool selected=item.isTicked,action=item.itemID>=1000;
+        const bool selected=item.isTicked,action=item.itemID>=1000||item.subMenu!=nullptr;
         if(highlighted||selected){g.setGradientFill(juce::ColourGradient::vertical(Colour(highlighted?0xff514637:0xff423b2e),r.getY(),Colour(0xff26231d),r.getBottom()));g.fillRoundedRectangle(r,3.f);g.setColour(Colour(0xffb19a70));g.drawRoundedRectangle(r.reduced(.5f),3.f,.6f);}
         g.setColour(Colour(item.isEnabled?0xffe5dac5:0xff8f8471));g.setFont(font(action?12.5f:13.5f,selected));
-        g.drawFittedText(item.text,r.withTrimmedLeft(8).withTrimmedRight(5).toNearestInt(),juce::Justification::centredLeft,1);
+        g.drawFittedText(item.text,r.withTrimmedLeft(8).withTrimmedRight(item.subMenu?19.f:5.f).toNearestInt(),juce::Justification::centredLeft,1);
+        if(item.subMenu){const float x=r.getRight()-11.f,y=r.getCentreY();juce::Path arrow;arrow.startNewSubPath(x-3,y-4);arrow.lineTo(x+1,y);arrow.lineTo(x-3,y+4);g.strokePath(arrow,juce::PathStrokeType(1.2f));}
         if(item.itemID>=8&&item.itemID<=21){g.setColour(Colour(0xffb4a07c).withAlpha(.20f));g.drawHorizontalLine(int(r.getBottom()),r.getX()+16,r.getRight()-5);}
     }
     void drawPopupMenuBackground(Graphics& g,int w,int h) override {

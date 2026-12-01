@@ -15,31 +15,36 @@ using juce::Rectangle;
 static juce::String slotLetter(int i) { return juce::String(i+1); }
 static int textWidth(const juce::Font& f, const juce::String& s) { return juce::GlyphArrangement::getStringWidthInt(f, s); }
 
-// Keep preset file selection inside the editor, away from the Windows shell
-// namespace/third-party shell extensions. FileBrowserComponent scans folders
-// on its own worker. The user can still navigate to arbitrary preset folders.
-static juce::File presetStartFile(bool save, bool effect){
-    auto dir=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+// Managed local directories are shared by the chooser and preset menus.
+static juce::File presetFolder(bool effect){
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
         .getChildFile("Skell Audio").getChildFile("Skelliere Rack")
         .getChildFile(effect?"Effect Presets":"Rack Presets");
+}
+static juce::File presetStartFile(bool save, bool effect){
+    auto dir=presetFolder(effect);
     if(dir.createDirectory().failed())return juce::File::getSpecialLocation(juce::File::tempDirectory);
     return save?dir.getNonexistentChildFile(effect?"New effect":"New rack",effect?".skelleffect":".skellrack",false):dir;
 }
-
-// Flush blackened-steel fasteners for module faces only. Keep the ornate
-// chassis and meter bezel hardware independent of this understated detail.
-static void paintModuleFastener(Graphics& g,float x,float y,float turn,bool light){
-    constexpr float r=4.4f;
-    const auto circle=Rectangle<float>(x-r,y-r,r*2,r*2);
-    g.setColour(juce::Colours::black.withAlpha(.48f));g.fillEllipse(circle.expanded(.65f));
-    const auto top=Colour(light?0xff55544f:0xff363736);
-    g.setGradientFill(juce::ColourGradient::vertical(top,circle.getY(),Colour(0xff151515),circle.getBottom()));g.fillEllipse(circle);
-    g.setColour(Colour(0xff88877e).withAlpha(light?.60f:.30f));g.drawEllipse(circle.reduced(.35f),.60f);
-    const auto tr=juce::AffineTransform::rotation(turn).translated(x,y);
-    juce::Path cross;cross.addRectangle(-.65f,-2.65f,1.3f,5.3f);cross.addRectangle(-2.65f,-.65f,5.3f,1.3f);
-    g.setColour(Colour(0xff090909));g.fillPath(cross,tr);
+// Scan only on menu open/save, never in the audio callback or UI timer.
+// The processor still performs its complete validation before loading.
+static std::vector<juce::File> userPresetFiles(int effectType=Empty){
+    const bool effect=effectType!=Empty;
+    std::vector<juce::File> files;
+    for(const auto& entry:juce::RangedDirectoryIterator(presetFolder(effect),false,effect?"*.skelleffect":"*.skellrack",juce::File::findFiles|juce::File::ignoreHiddenFiles)){
+        const auto file=entry.getFile();const auto size=file.getSize();
+        if(size<=0||size>262144)continue;
+        // Read the root only; ignore incompatible effects and unrelated files.
+        juce::XmlDocument doc(file);auto root=doc.getDocumentElement(true);
+        if(!root)continue;
+        if(effect){if(!root->hasTagName("SKELL_EFFECT")||root->getIntAttribute("version")!=1||root->getIntAttribute("type",-1)!=effectType)continue;}
+        else if(!root->hasTagName("RACK"))continue;
+        files.push_back(file);
+    }
+    std::sort(files.begin(),files.end(),[](const auto& a,const auto& b){return a.getFileName().compareNatural(b.getFileName())<0;});
+    return files;
 }
-
+static constexpr int userPresetFirst=2000;
 
 // A single measured aggregate output peak, not invented stereo channels.
 static void paintMixHeadPeak(Graphics& g,Rectangle<float> r,float db,bool plate){
@@ -829,9 +834,6 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         if(editing){pg.setColour(ink.withAlpha(.24f));pg.drawHorizontalLine(h-52,20,w-20);
             pg.setColour(ink.withAlpha(.68f));pg.setFont(font(8.5f,true));
             pg.drawText(p.series,14,h-49,w-28,8,juce::Justification::centred,false);}
-        // Retaining screws are on the face, not the toolbar. Paint after the
-        // static artwork so a finish or recessed detail cannot hide them.
-        for(int i=0;i<4;++i)paintModuleFastener(pg,i%2?w-14.f:14.f,i<2?kHeaderHeight+11.f:h-12.f,.8f*i+.45f,p.light);
     }
     g.setOpacity(1.f);g.drawImage(panelCache,getLocalBounds().toFloat());
     if(supportsExternalKey(type)&&proc.externalKey(index)){const auto* bus=proc.getBus(true,1);const bool enabled=bus&&bus->isEnabled();auto badge=Rectangle<float>(float(w)/2.f-44.f,80.f,88.f,14.f);g.setColour(Colour(0xff171a18));g.fillRoundedRectangle(badge,2.f);g.setColour(Colour(enabled?0xffb4e0b0:0xffeac387));g.setFont(font(9.f,true));g.drawFittedText(enabled?"EXT KEY":"EXT KEY / NO BUS",badge.toNearestInt(),juce::Justification::centred,1);}
@@ -1004,14 +1006,24 @@ void SlotComponent::showModulePresetMenu(){
         for(int k=0;matches&&k<info(originalType).numKnobs;++k)matches=std::abs(proc.apvts.getRawParameterValue(SkellierProcessor::knobId(index,k))->load()-toNorm(info(originalType).knobs[k],preset.values[size_t(k)]))<1e-5f;
         menu.addItem(j+1,preset.name,true,matches);
     }
+    const auto saved=userPresetFiles(originalType);
+    if(!saved.empty()){
+        juce::PopupMenu user;for(size_t j=0;j<saved.size();++j)user.addItem(userPresetFirst+int(j),saved[j].getFileNameWithoutExtension());
+        menu.addSeparator();menu.addSubMenu("User presets",user);
+    }
     menu.addSeparator();menu.addItem(1001,"Save effect preset...");menu.addItem(1002,"Load effect preset...");
     auto options=juce::PopupMenu::Options().withTargetComponent(&modulePresetButton).withMinimumWidth(208).withStandardItemHeight(24).withMaximumNumColumns(1);
     if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
     juce::Component::SafePointer<SlotComponent> safe(this);
     const auto revision=proc.slotRevision(index);
-    menu.showMenuAsync(options,[safe,originalType,revision](int choice){
+    menu.showMenuAsync(options,[safe,originalType,revision,saved](int choice){
         if(safe==nullptr||choice<=0||safe->type!=originalType||!safe->actionStillValid(originalType,revision))return;
         if(choice==1001||choice==1002){safe->chooseEffectPresetFile(choice==1001);return;}
+        if(choice>=userPresetFirst){
+            const auto j=size_t(choice-userPresetFirst);if(j>=saved.size())return;
+            const bool ok=safe->proc.loadEffectPreset(safe->index,originalType,saved[j]);
+            safe->repaint();if(safe->onNotice)safe->onNotice(ok?"Effect preset: "+saved[j].getFileNameWithoutExtension():"Invalid effect preset or file error");return;
+        }
         if(safe->proc.applyModulePreset(safe->index,originalType,choice-1)){safe->repaint();if(safe->onNotice)safe->onNotice(juce::String(displayName(originalType))+" / "+rackModulePresets(originalType)[size_t(choice-1)].name);}
     });
 }
@@ -1488,36 +1500,33 @@ RackUI::RackUI(SkellierProcessor& p)
     for (auto* b : {&prevPreset, &nextPreset, &snapA, &snapB, &snapCopy, &undoBtn, &redoBtn, &clearBtn, &bypassBtn}) addAndMakeVisible(*b);
     // Keep factory IDs stable while showing the empty default first.
     presetBox.getProperties().set("rackPresetMenu",true);
-    presetBox.addSectionHeading("LEAD VOCALS");
-    for(int i=7;i<14;++i)presetBox.addItem(SkellierProcessor::factoryName(i).replace("Record - ","").replace("Wide Adlibs","Wide Melodic"),i+1);
-    presetBox.getRootMenu()->addColumnBreak();
-    presetBox.addSectionHeading("ADLIB COMPANIONS");
-    for(int i=14;i<21;++i)presetBox.addItem(SkellierProcessor::factoryName(i).replace("Adlib - ",""),i+1);
-    presetBox.getRootMenu()->addColumnBreak();
-    presetBox.addSectionHeading("RACK MEMORY");
-    presetBox.addItem(SkellierProcessor::factoryName(3),4);
-    presetBox.addSectionHeading("CLASSIC");
-    for(int i:{0,1,4,5})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
-    presetBox.addSectionHeading("MIX BUS");
-    for(int i:{2,6})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
-    presetBox.addSeparator();
-    presetBox.addItem("Save rack preset...",1001);
-    presetBox.addItem("Load rack preset...",1002);
+    rebuildRackPresetMenu(false);
     presetBox.setTextWhenNothingSelected("Custom Rack");
     presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
-    presetBox.beforeShow=[this]{refreshPresetDisplay();};
+    presetBox.beforeShow=[this]{rebuildRackPresetMenu();};
     presetBox.onChange = [this] {
         const int id=presetBox.getSelectedId();if(id==1001||id==1002){refreshPresetDisplay();chooseRackPresetFile(id==1001);return;}
+        if(id>=userPresetFirst){
+            const auto j=size_t(id-userPresetFirst);if(j>=savedRackPresets.size())return;
+            const auto file=savedRackPresets[j];
+            if(proc.loadRackPreset(file)){activeRackPreset=file;activeRackSignature=proc.rackPresetSignature();say("Rack preset: "+file.getFileNameWithoutExtension());}
+            else {say("Invalid rack preset or file error");refreshPresetDisplay();}
+            return;
+        }
         const int selected=id-1;if(selected<0||selected>=SkellierProcessor::numFactory())return;
-        proc.applyFactory(selected);
+        activeRackPreset=juce::File{};activeRackSignature.clear();proc.applyFactory(selected);
         say("Rack preset: " + SkellierProcessor::factoryName(selected));
     };
     addAndMakeVisible(presetBox);
     auto stepPreset = [this](int d) {
         refreshPresetDisplay();
-        const int n=SkellierProcessor::numFactory(),index=presetBox.getSelectedItemIndex();if(n==0)return;
-        const int next=index<0?(d>0?0:n-1):(index+d+n)%n;
-        presetBox.setSelectedItemIndex(next,juce::sendNotificationSync);
+        // Preserve display order; include user entries but never open a file dialog
+        // when using the previous/next arrows.
+        std::vector<int> ids;for(int i=0;i<presetBox.getNumItems();++i){const int id=presetBox.getItemId(i);if(id!=1001&&id!=1002)ids.push_back(id);}
+        const int n=int(ids.size());if(n==0)return;
+        auto it=std::find(ids.begin(),ids.end(),presetBox.getSelectedId());
+        const int next=it==ids.end()?(d>0?0:n-1):(int(it-ids.begin())+d+n)%n;
+        presetBox.setSelectedId(ids[size_t(next)],juce::sendNotificationSync);
     };
     prevPreset.onClick = [stepPreset] { stepPreset(-1); };
     nextPreset.onClick = [stepPreset] { stepPreset(1); };
@@ -1692,6 +1701,31 @@ void RackUI::showMoreStrips(){
 }
 void RackUI::closeStripDrawer(){stripsToggle.setToggleState(false,juce::dontSendNotification);stripDrawer.setVisible(false);}
 void RackUI::saveNamedStrip(const juce::String& name){if(proc.saveStrip(name)){stripName.clear();rebuildStripButtons();say("Saved dream strip: "+name);}else say("Could not save strip. Check folder permissions.");}
+void RackUI::rebuildRackPresetMenu(bool scan){
+    // JUCE marks the combo popup active before dispatching mouse-triggered showPopup.
+    if(scan)savedRackPresets=userPresetFiles();
+    presetBox.clear(juce::dontSendNotification);
+    presetBox.addSectionHeading("LEAD VOCALS");
+    for(int i=7;i<14;++i)presetBox.addItem(SkellierProcessor::factoryName(i).replace("Record - ","").replace("Wide Adlibs","Wide Melodic"),i+1);
+    presetBox.getRootMenu()->addColumnBreak();
+    presetBox.addSectionHeading("ADLIB COMPANIONS");
+    for(int i=14;i<21;++i)presetBox.addItem(SkellierProcessor::factoryName(i).replace("Adlib - ",""),i+1);
+    presetBox.getRootMenu()->addColumnBreak();
+    presetBox.addSectionHeading("RACK MEMORY");
+    presetBox.addItem(SkellierProcessor::factoryName(3),4);
+    presetBox.addSectionHeading("CLASSIC");
+    for(int i:{0,1,4,5})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
+    presetBox.addSectionHeading("MIX BUS");
+    for(int i:{2,6})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
+    if(!savedRackPresets.empty()){
+        juce::PopupMenu user;for(size_t j=0;j<savedRackPresets.size();++j)user.addItem(userPresetFirst+int(j),savedRackPresets[j].getFileNameWithoutExtension());
+        presetBox.addSeparator();presetBox.getRootMenu()->addSubMenu("User presets",user);
+    }
+    presetBox.addSeparator();
+    presetBox.addItem("Save rack preset...",1001);
+    presetBox.addItem("Load rack preset...",1002);
+    refreshPresetDisplay(true);
+}
 void RackUI::chooseRackPresetFile(bool save){
     if(rackPresetChooser)return;
     rackPresetChooser=std::make_unique<juce::FileChooser>(save?"Save rack preset":"Load rack preset",presetStartFile(save,false),"*.skellrack",false,false,this);
@@ -1700,12 +1734,23 @@ void RackUI::chooseRackPresetFile(bool save){
         if(safe==nullptr)return;auto file=chooser.getResult();if(file!=juce::File{}){
             if(save&&!file.hasFileExtension("skellrack"))file=file.withFileExtension("skellrack");
             const bool ok=save?safe->proc.saveRackPreset(file):safe->proc.loadRackPreset(file);
-            safe->say(ok?(save?"Rack preset saved":"Rack preset loaded"):"Invalid rack preset or file error");safe->refreshPresetDisplay();
+            if(ok){safe->activeRackPreset=file;safe->activeRackSignature=safe->proc.rackPresetSignature();safe->rebuildRackPresetMenu();}
+            safe->say(ok?(save?"Rack preset saved: ":"Rack preset loaded: ")+file.getFileNameWithoutExtension():"Invalid rack preset or file error");safe->refreshPresetDisplay();
         }
         juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->rackPresetChooser.reset();});
     });
 }
-void RackUI::refreshPresetDisplay(){if(!presetBox.isPopupActive()){const int id=proc.matchingFactoryPreset()+1;if(presetBox.getSelectedId()!=id){presetBox.setSelectedId(id,juce::dontSendNotification);presetBox.resized();}}}
+void RackUI::refreshPresetDisplay(bool force){
+    if(!force&&presetBox.isPopupActive())return;
+    int id=proc.matchingFactoryPreset()+1;
+    if(activeRackSignature.isNotEmpty()){
+        if(proc.rackPresetSignature()==activeRackSignature){
+            const auto it=std::find(savedRackPresets.begin(),savedRackPresets.end(),activeRackPreset);
+            if(it!=savedRackPresets.end())id=userPresetFirst+int(it-savedRackPresets.begin());
+        }else {activeRackPreset=juce::File{};activeRackSignature.clear();}
+    }
+    if(presetBox.getSelectedId()!=id){presetBox.setSelectedId(id,juce::dontSendNotification);presetBox.resized();}
+}
 void RackUI::clearDragFeedback(){for(auto& slot:strip.slots)slot->clearDragFeedback();}
 void RackUI::syncScaleButtons(float scale){currentScale=scale;}
 void RackUI::handleAsyncUpdate() {
@@ -1938,20 +1983,22 @@ void RackUI::paintChassis(Graphics& g) {
     g.setColour(Colour(0xffc8b99c).withAlpha(.52f));
     g.drawVerticalLine(54,14,49);g.drawVerticalLine(427,14,49);g.drawVerticalLine(754,14,49);
     const float railLeft=libraryVisible?238.f:8.f;
-    const auto frame=Rectangle<float>(railLeft,103,1252.f-railLeft,675);
+    const auto frame=Rectangle<float>(railLeft,103,1252.f-railLeft,671);
     g.setColour(juce::Colours::black.withAlpha(.9f));g.fillRoundedRectangle(frame.expanded(2.f).translated(0.f,2.f),11);
     paintHardwarePlate(g,frame,Colour(0xff343029),true,8.f,4.5f);
     g.setColour(Colour(0xff070605));g.fillRoundedRectangle(frame.reduced(3.5f),6);
-    // A machined upper and lower lip, not a flat gold outline.
+    // Upper machined lip; the lower edge joins the black navigation base.
     auto rail=frame.reduced(5.f).withHeight(6.f);
     g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff9c8a6c),rail.getY(),Colour(0xff080807),rail.getBottom()));g.fillRoundedRectangle(rail,2.f);
-    rail=rail.withY(frame.getBottom()-6.f);g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff090908),rail.getY(),Colour(0xff8e7a60),rail.getBottom()));g.fillRoundedRectangle(rail,2.f);
     g.setColour(Colour(0xff0e0c0a));g.drawRoundedRectangle(frame.reduced(4),7,1.7f);
     // The outer effect bay is a continuous machined border, without corner fasteners.
-    const auto foot=Rectangle<float>(8,780,1244,44);
+    const auto foot=Rectangle<float>(8,774,1244,50);
     g.setColour(juce::Colours::black.withAlpha(.72f));g.fillRoundedRectangle(foot.translated(0,2),10);
     paintHardwarePlate(g,foot,Colour(0xff10100e),true,12.f,4.5f);
     g.setColour(Colour(0xff100f0e).withAlpha(.22f));g.fillRoundedRectangle(foot.reduced(5.f),7.f);
+    // Flat continuous contact at the module bottoms (slot y=112 + 662).
+    g.setColour(Colour(0xff11110f));g.fillRect(Rectangle<float>(railLeft+4.f,774.f,1248.f-railLeft,7.f));
+    g.setColour(Colour(0xff070706));g.drawHorizontalLine(774,railLeft+4.f,1248.f);
     paintScrew(g,25,802,5.f,.8f);paintScrew(g,1235,802,5.f,1.4f);
 }
 

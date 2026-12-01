@@ -354,7 +354,11 @@ private:
     void showMoreStrips();
     void closeStripDrawer();
     void saveNamedStrip(const juce::String&);
-    void refreshPresetDisplay();
+    void refreshPresetDisplay(bool force=false);
+    void rebuildRackPresetMenu(bool scan=true);
+    std::vector<juce::File> savedRackPresets;
+    juce::File activeRackPreset;
+    juce::String activeRackSignature;
     SkellierProcessor& proc;
     int shownSolo=-1,presetRefreshTicks=0;
     float inShown = -90.0f, outShown = -90.0f;
@@ -381,7 +385,7 @@ private:
     } stripDrawer;
     struct RackMemoryBox final:juce::ComboBox {
         std::function<void()> beforeShow;
-        void showPopup() override {if(!isPopupActive()&&beforeShow)beforeShow();juce::ComboBox::showPopup();}
+        void showPopup() override {if(beforeShow)beforeShow();juce::ComboBox::showPopup();}
     } presetBox;
     void chooseRackPresetFile(bool save);
     std::unique_ptr<juce::FileChooser> rackPresetChooser;

@@ -126,6 +126,8 @@ public:
     bool saveEffectPreset(int slot,int expectedType,const juce::File&) const;
     bool loadEffectPreset(int slot,int expectedType,const juce::File&);
     int matchingFactoryPreset() const;
+    // Message-thread only, for the selected user preset label (no filesystem access).
+    juce::String rackPresetSignature() const { return captureRack(); }
     static int numFactory();
     static juce::String factoryName(int);
     static juce::StringArray modulePresetNames(int type);
