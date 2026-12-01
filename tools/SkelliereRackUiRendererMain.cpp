@@ -264,6 +264,17 @@ int main(int argc, char** argv) {
         if(!search||!emptyResults||!outputOptions||outputOptions->isVisible())return 1;
         search->setText("zz-no-matching-effect-zz",false);search->onTextChange();if(!emptyResults->isVisible()||tile->isVisible()||!save("library_no_results.png"))return 1;
         search->clear();search->onTextChange();if(emptyResults->isVisible()||!tile->isVisible())return 1;
+        { // Verify union search and additive category filtering in the real library.
+            skl::ui::LibraryPanel* library=nullptr;skl::ui::ModuleTile* air=nullptr;skl::ui::ModuleTile* fet=nullptr;
+            visit(editor,[&](juce::Component& c){if(auto* p=dynamic_cast<skl::ui::LibraryPanel*>(&c))library=p;if(auto* t=dynamic_cast<skl::ui::ModuleTile*>(&c)){if(t->type==skl::AirUnified)air=t;if(t->type==skl::FastComp)fet=t;}});
+            if(!library||!air||!fet)return 1;
+            search->setText("Air 76",false);search->onTextChange();if(!air->isVisible()||!fet->isVisible()||tile->isVisible())return 1;
+            library->selectCategory(1,false);if(air->isVisible()||!fet->isVisible())return 1;
+            library->selectCategory(2,true);if(!air->isVisible()||!fet->isVisible())return 1;
+            library->selectCategory(1,true);if(!air->isVisible()||fet->isVisible())return 1;
+            library->selectCategory(0,false);search->clear();search->onTextChange();if(!tile->isVisible())return 1;
+            std::puts("Library multi-term search and additive category filters passed");
+        }
         rackUI->setEditMode(true);if(!outputOptions->isVisible()||!outputOptions->onClick)return 1;
         auto checkLevelsMenu=[&](int children){outputOptions->onClick();bool found=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=children&&editor.getLocalBounds().contains(editor.getLocalArea(&c,c.getLocalBounds())))found=true;});return found;};
         if(!checkLevelsMenu(4))return 1;juce::PopupMenu::dismissAllActiveMenus();
@@ -451,6 +462,10 @@ int main(int argc, char** argv) {
         auto* position=dynamic_cast<juce::Label*>(rackUI->findChildWithID("rack.position"));if(!back||!forward||!position||!back->isEnabled()||forward->isEnabled())return 1;
         auto lastPosition=position->getText();back->onClick();if(position->getText()==lastPosition||!forward->isEnabled())return 1;
         rackUI->revealSlot(0);if(back->isEnabled()||!forward->isEnabled())return 1;forward->onClick();if(!back->isEnabled())return 1;
+        {auto& slot=*rack->slots[0];auto now=juce::Time::getCurrentTime();auto point=juce::Point<float>(20.f,80.f);
+         juce::MouseEvent click(juce::Desktop::getInstance().getMainMouseSource(),point,juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),0.f,0.f,0.f,0.f,0.f,&slot,&slot,now,point,now,1,false);
+         processor.monitorCrypt(-1);slot.mouseDown(click);if(processor.monitoredCrypt()!=0)return 1;processor.monitorCrypt(-1);}
+        std::puts("Occupied Crypt left-click monitor passed");
         auto* scroll=dynamic_cast<juce::ScrollBar*>(rackUI->findChildWithID("rack.horizontal.scroll"));if(!scroll)return 1;const auto geo=rack->geometry();scroll->setCurrentRange(double(geo.anchor(4)+23),double(geo.view),juce::sendNotificationSync);rackUI->snapRackScroll();if(std::abs(scroll->getCurrentRangeStart()-geo.anchor(4))>.5)return 1;
         rackUI->revealSlot(0);rackUI->onScale(.7f);if(!save("rack_navigation_70.png"))return 1;rackUI->onScale(1.f);rackUI->revealSlot(skl::kNumSlots-1);
         // Advanced header buttons intentionally hidden: owner approved faceplates.

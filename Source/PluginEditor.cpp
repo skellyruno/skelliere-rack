@@ -994,7 +994,14 @@ void SlotComponent::mouseDown(const juce::MouseEvent& e) {
     dragging=false;
     if(!e.mods.isPopupMenu()&&!e.mods.isLeftButtonDown())return;
     if(!e.mods.isPopupMenu()&&(showTuneMenu(e.position)||selectTuneKey(e.position,true)))return;
-    if(type!=Empty&&!e.mods.isPopupMenu())return;
+    if(type!=Empty&&!e.mods.isPopupMenu()){
+        // Only the face background: controls and drag headers keep their own gestures.
+        if(e.getPosition().y>44&&proc.slotType(index)==type){
+            if(proc.monitoredCrypt()!=index)proc.monitorCrypt(index);
+            if(onNotice)onNotice(juce::String(displayName(type))+" / Crypt "+slotLetter(index));
+        }
+        return;
+    }
     showSlotMenu(e.getPosition());
 }
 bool SlotComponent::keyPressed(const juce::KeyPress& key){if(key==juce::KeyPress::returnKey){showSlotMenu();return true;}return false;}
@@ -1082,6 +1089,15 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
         settings.addItem(7,"Copy settings");
         settings.addItem(8,"Paste settings",proc.canPasteSlotControls(index,type));
         settings.addItem(9,"Reset controls");
+        juce::PopupMenu automation;int automationId=600;
+        auto mapParameter=[&](const juce::String& label,const juce::String& id){
+            if(auto* parameter=proc.apvts.getParameter(id))automation.addItem(automationId++,label+"  /  "+parameter->getName(120),false);
+        };
+        for(int k=0;k<info(type).numKnobs;++k)mapParameter(info(type).knobs[k].label,SkellierProcessor::knobId(index,k));
+        mapParameter("Power",SkellierProcessor::onId(index));
+        mapParameter("Mix",SkellierProcessor::cryptMixId(index));
+        mapParameter("Gain",SkellierProcessor::cryptGainId(index));
+        settings.addSubMenu("Automation names",automation);
         const auto presets=proc.modulePresetNames(type);if(!presets.isEmpty()){juce::PopupMenu group;for(int j=0;j<presets.size();++j)group.addItem(200+j,presets[j]);settings.addSubMenu("Presets",group);}
         juce::PopupMenu replacements;
         const int categories[]={CatDynamics,CatTone,CatSpace,CatUtility};
@@ -1303,13 +1319,12 @@ void ModuleTile::mouseDrag(const juce::MouseEvent& e) {
 
 LibraryPanel::LibraryPanel(SkellierProcessor& p) : proc(p) {
     static const char* names[5] = {"ALL", "DYN", "EQ", "FX", "UTIL"};
-    static const int map[5] = {-1, CatDynamics, CatTone, CatSpace, CatUtility};
     for (int i = 0; i < 5; ++i) {
         cats[i].setButtonText(names[i]);
-        cats[i].setClickingTogglesState(true);
-        cats[i].setRadioGroupId(31);
+        cats[i].setComponentID("library.category."+juce::String(i));
+        cats[i].setTooltip(i==0?"Show all categories":"Click to filter; Ctrl or Cmd-click to combine categories");
         cats[i].getProperties().set("plain", true);
-        cats[i].onClick = [this, i] { category = map[i]; refresh(true); };
+        cats[i].onClick = [this, i] { selectCategory(i,juce::ModifierKeys::getCurrentModifiers().isCommandDown()||juce::ModifierKeys::getCurrentModifiers().isCtrlDown()); };
         addAndMakeVisible(cats[i]);
     }
     cats[0].setToggleState(true, juce::dontSendNotification);
@@ -1356,14 +1371,23 @@ void LibraryPanel::select(int type) {
     infoLabel.setText(juce::String(displayName(type))+"\n"+mi.sub+"\nDrag to add, replace or insert.",juce::dontSendNotification);
 }
 
+void LibraryPanel::selectCategory(int button,bool extend){
+    if(button<0||button>4)return;
+    const unsigned bit=button==0?0u:1u<<unsigned(button-1);
+    categoryMask=button==0?0u:extend?(categoryMask^bit):bit;
+    for(int i=0;i<5;++i)cats[i].setToggleState(i==0?categoryMask==0:(categoryMask&(1u<<unsigned(i-1)))!=0,juce::dontSendNotification);
+    refresh(true);
+}
 void LibraryPanel::refresh(bool restart) {
     const auto q = search.getText().trim().toLowerCase();
+    juce::StringArray terms;terms.addTokens(q," \t,", "\"");terms.removeEmptyStrings();
     int n = 0;bool selectionVisible=false;
     const int w=juce::jmax(80,tileViewport.getWidth()-6);
     for (auto* t : tiles) {
         const auto& mi = info(t->type);
-        const bool show = (category < 0 || (int) mi.cat == category) &&
-                          (q.isEmpty() || (juce::String(displayName(t->type)) + " " + mi.sub).toLowerCase().contains(q));
+        const auto haystack=(juce::String(displayName(t->type))+" "+mi.sub).toLowerCase();
+        bool matches=terms.isEmpty();for(const auto& term:terms)if(term.isNotEmpty())matches|=haystack.contains(term.unquoted());
+        const bool show=(categoryMask==0||(mi.cat>CatNone&&(categoryMask&(1u<<unsigned(int(mi.cat)-1)))!=0))&&matches;
         t->setVisible(show);
         if(show){t->setBounds(0,n*rowHeight,w,rowHeight-1);++n;selectionVisible|=t->type==selectedType;}
     }

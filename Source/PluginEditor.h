@@ -266,6 +266,7 @@ public:
     void resized() override;
     void paint(juce::Graphics&) override;
     std::function<void(int)> onAdded;
+    void selectCategory(int button,bool extend);
     std::function<void(const juce::String&)> onNotice;
 private:
     static constexpr int rowHeight=49, listTop=142;
@@ -280,7 +281,7 @@ private:
     juce::Viewport tileViewport;
     juce::OwnedArray<ModuleTile> tiles;
     juce::Label infoLabel,emptyResults;
-    int category = -1;
+    unsigned categoryMask=0;
     int selectedType = 0;
 };
 
