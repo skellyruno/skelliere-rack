@@ -23,7 +23,14 @@ public:
         blending=mix!=1.f||targetMix!=1.f;
         // Keep latency history warm even at 100% wet, without copying
         // zero-latency stages at unity. The host bounds n to maxBlock.
-        if(delay){for(int i=0;i<n;++i){
+        if(delay&&!blending){
+            if(n<=0)return;
+            if(n>=size){const int skip=n-size;pos=int((static_cast<long long>(pos)+skip)%size);l+=skip;if(r)r+=skip;n=size;}
+            const int first=std::min(n,size-pos);const float* right=r?r:l;
+            std::copy_n(l,first,history[0].data()+pos);std::copy_n(right,first,history[1].data()+pos);
+            if(n>first){std::copy_n(l+first,n-first,history[0].data());std::copy_n(right+first,n-first,history[1].data());}
+            pos=int((static_cast<long long>(pos)+n)%size);valid+=std::min(n,size-valid);
+        }else if(delay){for(int i=0;i<n;++i){
             const float a=l[i],b=r?r[i]:a;history[0][pos]=a;history[1][pos]=b;
             const int read=pos>=delay?pos-delay:pos+size-delay;
             if(blending){dry[0][i]=valid>=delay?history[0][read]:0.f;dry[1][i]=valid>=delay?history[1][read]:0.f;}

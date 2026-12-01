@@ -1,5 +1,6 @@
 #pragma once
 #include "Dsp.h"
+#include "AnalogRefinement.h"
 #include "Recovered/VoiceShiftCore.h"
 #include "Recovered/core/VoiceMatch.h"
 namespace skl {
@@ -22,8 +23,9 @@ private:
 };
 class RecoveredSSL final : public ModuleBase {
 public:
-    void prepare(double sr,int,int) override {rate=std::clamp(sr,8000.,384000.);engine.prepare(rate);reset();}
-    void reset() override {engine.reset();seed=false;tick=0;wet=1;gr.store(0,std::memory_order_relaxed);}
+    explicit RecoveredSSL(bool audition=analogAudition):refined(audition){}
+    void prepare(double sr,int,int) override {rate=std::clamp(sr,8000.,384000.);engine.prepare(rate);if(refined)console.prepare(rate);reset();}
+    void reset() override {engine.reset();console.reset();seed=false;tick=0;wet=1;gr.store(0,std::memory_order_relaxed);}
     float meter() const override{return gr.load(std::memory_order_relaxed);}
     void setExtended(const std::array<float,kSslExtraCount>& v) noexcept {for(int i=0;i<kSslExtraCount;++i)extTarget[i]=std::isfinite(v[i])?std::clamp(v[i],0.f,1.f):sslDefault(i);}
     void process(juce::AudioBuffer<float>& b,const float* k,bool active) override {
@@ -47,17 +49,24 @@ public:
                 settings.compThreshold=std::clamp(v(SslThreshold)-30.*p[5],-20.,10.);
                 settings.compRatio=std::clamp(v(SslRatio)+5.*p[5],1.,20.);settings.compRelease=v(SslRelease)/1000.;settings.compFast=v(SslFast)>.5;
                 settings.expThreshold=v(SslExpThreshold);settings.expRange=v(SslExpRange);settings.expRelease=v(SslExpRelease)/1000.;settings.gate=v(SslGate)>.5;
-                settings.dynOn=p[5]>.0001f||settings.compRatio>1.0005||settings.expRange>.05;tick=32;
+                settings.dynOn=p[5]>.0001f||settings.compRatio>1.0005||settings.expRange>.05;settings.warmDynamics=refined;tick=32;
             }
             const int n=std::min(tick,b.getNumSamples()-i);float a[32],z[32];for(int j=0;j<n;++j){a[j]=sane(l[i+j]);z[j]=r?sane(r[i+j]):a[j];}
-            engine.process(a,z,n,settings);reduction=std::max({reduction,engine.compReductionDb(),engine.gateReductionDb()});
+            if(refined){
+                // Output trim must not change the nonlinear stage's drive.
+                const double saved=settings.outputDb;settings.outputDb=0.;
+                engine.process(a,z,n,settings);settings.outputDb=saved;
+                const float trim=db2g(float(std::round(saved*10.)*.1));
+                for(int j=0;j<n;++j){a[j]=trim*console.process(0,a[j],.5f,.10f);z[j]=trim*console.process(1,z[j],.5f,.10f);}
+            }else engine.process(a,z,n,settings);
+            reduction=std::max({reduction,engine.compReductionDb(),engine.gateReductionDb()});
             for(int j=0;j<n;++j){wet+=std::clamp((active?1.f:0.f)-wet,-fade,fade);const float polarity=1.f-2.f*ext[SslPhase];const float x=sane(l[i+j]);l[i+j]=wet==0?x:sane(x+wet*(polarity*a[j]-x));if(r){const float y=sane(r[i+j]);r[i+j]=wet==0?y:sane(y+wet*(polarity*z[j]-y));}}
             tick-=n;i+=n;
         }
         gr.store(active?reduction:0.f,std::memory_order_relaxed);
     }
 private:
-    skelly::vmatch::echannel::Channel engine;skelly::vmatch::echannel::Settings settings;double rate=48000;float p[6]{},wet=1;std::array<float,kSslExtraCount> ext=sslDefaults(),extTarget=sslDefaults();int tick=0;bool seed=false;std::atomic<float> gr{0};
+    const bool refined;ConsoleResidual console;skelly::vmatch::echannel::Channel engine;skelly::vmatch::echannel::Settings settings;double rate=48000;float p[6]{},wet=1;std::array<float,kSslExtraCount> ext=sslDefaults(),extTarget=sslDefaults();int tick=0;bool seed=false;std::atomic<float> gr{0};
 };
 // Independent zero-lookahead four-band noise reducer. Not a reconstruction of NS1.
 class RackNoiseReducer final : public ModuleBase {

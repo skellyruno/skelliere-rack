@@ -9,11 +9,11 @@ from pathlib import Path
 INTERACTIONS = frozenset("""
 fresh_empty.png empty_coffin_open.png main_preset_menu.png
 library_no_results.png empty_slot_menu.png output_options.png
-effect_preset_menu.png library_drag_preview.png library_drop_target.png
+effect_preset_menu.png echo_sync_readout.png echo_slapback_readout.png library_drag_preview.png library_drop_target.png drag_Demon.png drag_Emerald.png
 library_drop_complete.png rack_drag_swap.png dream_strips_overflow.png
 dream_strip_replace.png main_preset_menu_80.png main_preset_menu_125.png
 effect_preset_menu_80.png effect_preset_menu_125.png
-rack_twentyone_first.png rack_twentyone_last.png crypt_signal_levels.png crypt_balance_menu.png lookahead_70.png vocal_comp_rubyq_70.png crypt_signal_dynamics.png crypt_spectrum_loudness.png detail_dynamics_70.png
+rack_twentyone_first.png rack_twentyone_last.png rack_empty_crypt_controls.png rack_navigation_70.png rack_clean_faceplates_70.png crypt_signal_levels.png crypt_balance_menu.png lookahead_70.png vocal_comp_rubyq_70.png crypt_signal_dynamics.png crypt_spectrum_loudness.png detail_dynamics_70.png
 quad_flang_controls.png quad_flang_63.png theme_menu.png library_demon.png
 switches_70.png switches_100.png library_audit_1.png library_audit_2.png library_audit_3.png library_audit_4.png
 """.split())

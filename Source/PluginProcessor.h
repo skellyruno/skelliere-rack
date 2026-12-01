@@ -52,6 +52,9 @@ public:
     static juce::String cryptKeyId(int s) {return "s"+juce::String(s)+"_ext_key";}
     bool externalKey(int s) const noexcept {return keyRaw[s]->load(std::memory_order_relaxed)>.5f;}
     bool setExternalKey(int slot,int expectedType,bool enabled);
+    static juce::String echoRightFirstId(int s) {return "s"+juce::String(s)+"_echo_right_first";}
+    bool echoRightFirst(int s) const noexcept {return echoRightRaw[s]->load(std::memory_order_relaxed)>.5f;}
+    bool setEchoRightFirst(int s,int expectedType,bool enabled);
     static juce::String compCharacterId(int s) {return "s"+juce::String(s)+"_comp_character";}
     static juce::String resonancePrecisionId(int s) {return "s"+juce::String(s)+"_res_precision";}
     int compCharacter(int s) const noexcept {const float v=characterRaw[s]->load(std::memory_order_relaxed);return std::isfinite(v)?int(std::clamp(v,0.f,2.f)):0;}
@@ -145,7 +148,7 @@ public:
     int rackLatency() const;
 private:
     static std::unique_ptr<skl::ModuleBase> makeModule(int t) { return skl::makeRackModule(t); }
-    struct SlotValues { int type=0; int artwork=-1; bool on=true; bool externalKey=false; int compCharacter=0; bool resonancePrecision=false; float k[skl::kMaxKnobs]={.5f,.5f,.5f,.5f,.5f,.5f}; std::array<float,skl::kSslExtraCount> ssl=skl::sslDefaults(); skl::AdvancedValues advanced=skl::advancedDefaults(); float humanize=0.f; float mix=1.f,gain=0.f; skl::NativeValues native=skl::nativeDefaults(); };
+    struct SlotValues { int type=0; int artwork=-1; bool on=true; bool externalKey=false; int compCharacter=0; bool resonancePrecision=false; bool echoRightFirst=false; float k[skl::kMaxKnobs]={.5f,.5f,.5f,.5f,.5f,.5f}; std::array<float,skl::kSslExtraCount> ssl=skl::sslDefaults(); skl::AdvancedValues advanced=skl::advancedDefaults(); float humanize=0.f; float mix=1.f,gain=0.f; skl::NativeValues native=skl::nativeDefaults(); };
     void timerCallback() override {serviceNative();pollSkellKey();}
     void pollSkellKey();
     std::unique_ptr<skellcore::world::LocalTuningBus> keyBus;
@@ -199,7 +202,7 @@ private:
     std::atomic<int> monitorMode{0};
     skl::CryptSpectrum spectrum;
     std::array<skl::CryptBlend,skl::kNumSlots> cryptBlends;
-    std::atomic<float>* keyRaw[skl::kNumSlots]{},*characterRaw[skl::kNumSlots]{},*precisionRaw[skl::kNumSlots]{};
+    std::atomic<float>* keyRaw[skl::kNumSlots]{},*characterRaw[skl::kNumSlots]{},*precisionRaw[skl::kNumSlots]{},*echoRightRaw[skl::kNumSlots]{};
     std::atomic<float>* mixRaw[skl::kNumSlots]{}, *gainRaw[skl::kNumSlots]{};
     std::vector<float> calibrationOutput;
     std::atomic<unsigned> calibrationEpoch{0};

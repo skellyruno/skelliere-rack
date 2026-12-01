@@ -43,4 +43,22 @@ inline bool typedControlValue(const Knob& k,std::string text,float& normalized){
     if(value<double(k.lo)-tolerance||value>double(k.hi)+tolerance)return false;
     normalized=toNorm(k,float(value));return true;
 }
+// Readout and typed entry reflect the exact consolidated echo DSP mode.
+inline int echoMode(float normalized){return std::clamp(int(std::lround(normalized*4.f)),0,4);}
+inline std::string echoTimeText(float n,int mode){
+    static constexpr const char* notes[]={"1/16","1/8","1/8 D","1/4","1/4 D","1/2"};
+    if(mode>=3)return notes[std::clamp(int(std::lround(n*5.f)),0,5)];
+    const auto& k=info(EchoUnified).knobs[0];
+    if(mode==2&&toReal(k,n)>120.f)return "120 ms";
+    return typedControlText(k,n);
+}
+inline bool echoTimeValue(std::string text,int mode,float& n){
+    if(mode>=3){std::string clean;for(unsigned char c:text)if(!std::isspace(c))clean+=char(std::tolower(c));
+        static constexpr const char* notes[]={"1/16","1/8","1/8d","1/4","1/4d","1/2"};
+        for(int i=0;i<6;++i){if(clean==notes[i]){n=float(i)/5.f;return true;}}
+        return false;}
+    const auto& k=info(EchoUnified).knobs[0];float candidate;
+    if(!typedControlValue(k,text,candidate)||(mode==2&&toReal(k,candidate)>120.001f))return false;
+    n=candidate;return true;
+}
 }

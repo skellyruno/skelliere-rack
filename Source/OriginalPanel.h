@@ -47,6 +47,17 @@ inline PanelSpec originalSpec(int type,int finish) {
     const char* series=info(type).cat==CatDynamics?"DYNAMICS":info(type).cat==CatTone?"TONE":info(type).cat==CatSpace?"MOD / SPACE":"UTILITY";
     return {metal,accent,cap,light,series};
 }
+// Drag feedback follows the incoming effect, not the destination finish or
+// the generic green add state. Dark faceplates retain readable accents.
+inline Colour effectDropColour(int type) noexcept {
+    switch(type) {
+        case SkellDemon:return Colour(0xffe6534c);
+        case SkellRubyQ:return Colour(0xffd95766);
+        case SkellMixHead:return Colour(0xffdc6953);
+        case ClipUnified:return Colour(0xff52ca91);
+        default:return originalSpec(type,1).accent;
+    }
+}
 struct OriginalLayout {
     std::array<juce::Rectangle<int>,kMaxKnobs+kSslExtraCount> cells{};
     juce::Rectangle<int> meter, detail;
@@ -647,8 +658,7 @@ inline void paintOriginalSurface(Graphics& g,juce::Rectangle<float> r,int type,i
     g.setColour((p.light?Colour(0xfffcf2d7):Colour(0xffc2b49a)).withAlpha(.25f));g.drawRoundedRectangle(r.reduced(3.f),5.f,.55f);
     g.setColour(juce::Colours::black.withAlpha(.62f));g.drawRoundedRectangle(r.reduced(5.f),4.f,.65f);
     g.setColour(p.accent.withAlpha(p.light?.20f:.32f));g.drawRoundedRectangle(r.reduced(7.5f),3.5f,.55f);
-    // Power/remove actuators occupy the top rail; only the lower retaining screws remain visible.
-    for(int i=2;i<4;++i)paintScrew(g,i%2?r.getRight()-15:r.getX()+15,r.getBottom()-15,6.8f,.8f*i);
+    // Retaining hardware is painted last by the cached faceplate renderer.
 }
 inline void paintOriginalMini(Graphics& g,juce::Rectangle<float> r,int type) {
     const auto p=originalSpec(type,1);

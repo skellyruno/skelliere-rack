@@ -1,5 +1,6 @@
 #pragma once
 #include "Dsp.h"
+#include "AnalogRefinement.h"
 #include "NativeControlSpec.h"
 #if SKELLIERE_SHARED_FLANG
 #include "SharedFlang/FlangDSP.h"
@@ -46,14 +47,15 @@ template<class Bank> auto clearFlangMode(Bank& bank,int mode,double,int) -> decl
 template<class Bank> void clearFlangMode(Bank& bank,int,double rate,long) {bank.prepare(rate);}
 class NativeFlangRack final:public ModuleBase {
 public:
+    explicit NativeFlangRack(bool audition=analogAudition):stereoGuard(audition){}
     void prepare(double sr,int,int) override {
         rate=sr;ready=std::isfinite(sr)&&sr>=32000&&sr<=192000&&std::abs(sr-std::round(sr))<1.e-6;
         if(!ready)return;
         chorus.setRate(int(sr));chorus.load(flangChorusState(.45f,.5f,.5f,.5f));chorus.reset();
         ready=flangus.prepare(int(sr),flangusState(.45f,.5f,.5f,.5f),true);
-        bank.prepare(sr);smoother.prepare(sr);reset();
+        bank.prepare(sr);smoother.prepare(sr);stereoFollow=onePole(sr,30);reset();
     }
-    void reset() override {selected=-1;seeded=false;wet=0;transition=0;last={};held={};if(ready)smoother.prepare(rate);}
+    void reset() override {selected=-1;seeded=false;wet=0;transition=0;last={};held={};midPower=sidePower=dryMidPower=drySidePower=0;sideScale=1;if(ready)smoother.prepare(rate);}
     void process(juce::AudioBuffer<float>& b,const float* k,bool active) override {
         if(!ready||!b.getNumChannels()||!b.getNumSamples())return;
         const int mode=int(std::lround(importedControl(FlangNative,0,k)*3));
@@ -72,12 +74,30 @@ public:
             else if(mode==2){if((clock&15)==0)flangus.setState(flangusState(p.depth,p.speed,p.delay,p.spread));float a=x,c=y;flangus.process(&a,&c,1);v={a,c};}
             else v=bank.process(mode==1?1:7,x,y,p);
             ++clock;transition=std::min(1.f,transition+step);wet+=std::clamp((active?mix:0.f)-wet,-step,step);
-            for(int c=0;c<2;++c){v[c]=sane(v[c]);last[c]=held[c]+transition*(v[c]-held[c]);}
-            l[i]=wet==0?x:sane(x+wet*(last[0]-x));if(r)r[i]=wet==0?y:sane(y+wet*(last[1]-y));
+            // Fade the last wet residual, not a frozen full-scale audio sample.
+            // This keeps the direct signal tracking the input during switches.
+            const float dry[2]={x,y};
+            for(int c=0;c<2;++c){v[c]=sane(v[c]);const float residual=v[c]-dry[c];last[c]=transition==1.f?residual:held[c]+transition*(residual-held[c]);}
+            float left=last[0],right=last[1];
+            if(stereoGuard){
+                // Preserve mono exactly; gently restrain a strongly side-
+                // dominated wet return rather than narrowing every voice.
+                const float mid=.5f*(left+right),side=.5f*(left-right);
+                const float dm=std::clamp(.5f*(x+y),-16.f,16.f),ds=std::clamp(.5f*(x-y),-16.f,16.f);
+                const float m=std::clamp(dm+mid,-16.f,16.f),s=std::clamp(ds+side,-16.f,16.f);
+                midPower=m*m+stereoFollow*(midPower-m*m);sidePower=s*s+stereoFollow*(sidePower-s*s);
+                dryMidPower=dm*dm+stereoFollow*(dryMidPower-dm*dm);drySidePower=ds*ds+stereoFollow*(drySidePower-ds*ds);
+                const float ratio=sidePower/std::max(1.e-6f,midPower+sidePower);
+                const float centered=std::clamp((dryMidPower-drySidePower)/std::max(1.e-6f,dryMidPower+drySidePower),0.f,1.f);
+                const float goal=mode==2?1-.25f*centered*std::clamp((ratio-.40f)/.40f,0.f,1.f):1.f;
+                sideScale=goal+stereoFollow*(sideScale-goal);left=mid+sideScale*side;right=mid-sideScale*side;
+            }
+            l[i]=wet==0?x:sane(x+wet*(r?left:.5f*(left+right)));
+            if(r)r[i]=wet==0?y:sane(y+wet*right);
         }
     }
 private:
-    double rate=48000;bool ready=false,seeded=false;int selected=-1;unsigned clock=0;float wet=0,transition=1;
+    const bool stereoGuard;float stereoFollow=0,midPower=0,sidePower=0,dryMidPower=0,drySidePower=0,sideScale=1;double rate=48000;bool ready=false,seeded=false;int selected=-1;unsigned clock=0;float wet=0,transition=1;
     std::array<float,2> last{},held{};skellflang::classicchorus::State chorusState{};
     skelly::fruitychorusfx::Engine chorus;skell::private_research::FlangusAdapter flangus;skellflang::EngineBank bank;skellflang::ControlSmoother smoother;
 };

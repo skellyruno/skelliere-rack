@@ -4,9 +4,9 @@
 #include <array>
 namespace skl::ui::rackgeo {
 constexpr int pad=4,gap=4,slotCount=skl::kNumSlots;
-constexpr int width(bool library){return library?242:236;}
+constexpr int width(bool library){return library?245:240;}
 constexpr int count(bool library){return library?4:5;}
-constexpr int left(bool library){return library?238:18;}
+constexpr int left(bool library){return library?244:18;}
 constexpr int extent(int n,int w){return 2*pad+n*w+(n-1)*gap;}
 constexpr int viewWidth(bool library){return extent(count(library),width(library));}
 constexpr int end(bool library){return left(library)+viewWidth(library);}
@@ -42,6 +42,11 @@ struct PackedRack {
  constexpr int last(int scroll) const {
   for(int i=used-1;i>=0;--i)if(fullyVisible(i,scroll))return i;
   return used-1;
+ }
+ constexpr int nearestAnchor(int scroll) const {
+  int best=0, distance=std::max(0,scroll);
+  for(int i=0;i<used;++i){const int a=anchor(i);const int d=a>scroll?a-scroll:scroll-a;if(d<distance){distance=d;best=a;}}
+  return best;
  }
  constexpr int reveal(int slot,int scroll) const {
   slot=std::clamp(slot,0,used-1);
@@ -80,7 +85,7 @@ constexpr PathGeometry signalPath(int w,int n){
  const int total=2*port+arrow*(n+1)+cell*n;
  return {left+std::max(0,(available-total)/2),cell,port,arrow};
 }
-static_assert(end(true)==1226&&end(false)==1222);
+static_assert(end(true)==1244&&end(false)==1242);
 static_assert(extent(slotCount,width(true))-viewWidth(true)==offset(slotCount-count(true),true));
 static_assert(extent(slotCount,width(false))-viewWidth(false)==offset(slotCount-count(false),false));
 }

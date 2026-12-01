@@ -12,6 +12,8 @@ endif()
 
 add_subdirectory(SkellCore)
 option(SKELL_IR_REVERB_RESEARCH "Opt in to experimental shared hybrid room (different sound)" OFF)
+option(SKELLIERE_ANALOG_AUDITION "Experimental analog refinements; keep OFF for compatibility" OFF)
+option(SKELLIERE_CORRECTED_DOPE "Audition complete encoded wet path (changes existing Dope sound; not for stable release)" OFF)
 option(SKELLIERE_NATIVE_IMPORTS "Enable owner-supplied native Flang, Skellay and Glitch engines" OFF)
 
 set(SKELLIERE_FORMATS VST3 Standalone)
@@ -52,6 +54,8 @@ target_sources(SkellierRack PRIVATE
 target_include_directories(SkellierRack PRIVATE Source/Recovered)
 target_compile_features(SkellierRack PRIVATE cxx_std_17)
 target_compile_definitions(SkellierRack PUBLIC SKELL_IR_REVERB_RESEARCH=$<BOOL:${SKELL_IR_REVERB_RESEARCH}> JUCE_VST3_CAN_REPLACE_VST2=0 SKELLIERE_FULL_ARTWORK=${SKELLIERE_FULL_ARTWORK})
+target_compile_definitions(SkellierRack PUBLIC SKELLIERE_ANALOG_AUDITION=$<BOOL:${SKELLIERE_ANALOG_AUDITION}>)
+target_compile_definitions(SkellierRack PUBLIC SKELLIERE_CORRECTED_DOPE=$<BOOL:${SKELLIERE_CORRECTED_DOPE}>)
 target_compile_definitions(SkellierRack PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(SkellierRack PRIVATE
   juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra

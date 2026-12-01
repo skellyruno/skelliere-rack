@@ -32,12 +32,12 @@ static void visit(juce::Component& component, const std::function<void(juce::Com
 
 // Private audio audit mode for the actual native processor. Same raw format
 // and alignment as RecordingPresetRender; this is not a DAW wrapper test.
-static int renderHostVocal(const char* input,const char* output,int preset) {
-    if(preset<7||preset>=14)return 2;
+static int renderHostVocal(const char* input,const char* output,int preset,const char* rackPath=nullptr) {
+    if(!rackPath&&(preset<0||preset>=int(skl::factory().size())))return 2;
     std::ifstream f(input,std::ios::binary|std::ios::ate);if(!f||f.tellg()<=0||size_t(f.tellg())%8)return 3;
     std::vector<float> raw(size_t(f.tellg())/sizeof(float));f.seekg(0);f.read(reinterpret_cast<char*>(raw.data()),std::streamsize(raw.size()*sizeof(float)));if(!f)return 3;
     juce::ScopedJuceInitialiser_GUI gui;
-    auto processorStorage=std::make_unique<SkellierProcessor>();auto& processor=*processorStorage;processor.applyFactory(preset);processor.prepareToPlay(44100,512);
+    auto processorStorage=std::make_unique<SkellierProcessor>();auto& processor=*processorStorage;if(rackPath){if(!processor.loadRackPreset(juce::File(juce::String::fromUTF8(rackPath))))return 5;}else processor.applyFactory(preset);processor.prepareToPlay(44100,512);
     const size_t frames=raw.size()/2,latency=size_t(processor.rackLatency());
     juce::MidiBuffer midi;std::ofstream out(output,std::ios::binary);if(!out)return 3;
     for(size_t start=0;start<frames+latency;start+=512){
@@ -158,6 +158,7 @@ int main(int argc, char** argv) {
     if(argc==2&&juce::String(argv[1])=="--bench-multi")return benchmarkMulti();
     if(argc==2&&juce::String(argv[1])=="--bench-crypts")return benchmarkCrypts();
     if(argc==5&&juce::String(argv[1])=="--render-vocal")return renderHostVocal(argv[2],argv[3],juce::String(argv[4]).getIntValue());
+    if(argc==5&&juce::String(argv[1])=="--render-rack-file")return renderHostVocal(argv[2],argv[3],-1,argv[4]);
     const auto args=rackcapture::parse(std::vector<std::string>(argv+1,argv+argc));
     if(!args.error.empty()){std::fprintf(stderr,"%s\n",args.error.c_str());return 2;}
     juce::ScopedJuceInitialiser_GUI gui;
@@ -229,9 +230,13 @@ int main(int argc, char** argv) {
         rackUI->refreshLiveState();for(auto& slot:rack->slots)slot->rebuild();rack->displayedCount=4;rack->resized();rackUI->refreshLiveState();
         auto* plus=dynamic_cast<juce::Button*>(rackUI->findChildWithID("rack.add.crypt"));
         if(!plus||!plus->isEnabled()||!plus->onClick||rack->geometry().used!=4)return 1;
-        plus->onClick();if(rack->geometry().used!=5||!rackUI->slotIsFullyVisible(4)||processor.slotType(4)!=skl::Empty)return 1;
+        plus->onClick();if(rack->geometry().used!=5||!rackUI->slotIsFullyVisible(4)||processor.slotType(4)!=skl::Empty||!save("rack_empty_crypt_controls.png"))return 1;
         for(int n=6;n<=skl::kNumSlots;++n){if(!plus->isEnabled())return 1;plus->onClick();if(rack->geometry().used!=n||!rackUI->slotIsFullyVisible(n-1)||processor.slotType(n-1)!=skl::Empty)return 1;}
         if(plus->isEnabled())return 1;
+        auto* minus=dynamic_cast<juce::Button*>(rackUI->findChildWithID("rack.remove.crypt"));if(!minus||!minus->isEnabled()||!minus->onClick)return 1;
+        for(int n=skl::kNumSlots-1;n>=4;--n){minus->onClick();if(rack->geometry().used!=n)return 1;}
+        if(minus->isEnabled()||!plus->isEnabled())return 1;
+        plus->onClick();if(!processor.addModule(skl::Eq,4))return 1;rackUI->refreshLiveState();if(minus->isEnabled())return 1;processor.removeSlot(4);rackUI->refreshLiveState();if(!minus->isEnabled())return 1;minus->onClick();if(rack->geometry().used!=4)return 1;
         rack->displayedCount=5;rack->resized();rackUI->refreshLiveState();
         rackUI->revealSlot(0);
 
@@ -291,6 +296,16 @@ int main(int argc, char** argv) {
         target.showSlotMenu();bool slotMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=4)slotMenu=true;});if(!slotMenu||!save("empty_slot_menu.png"))return 1;juce::PopupMenu::dismissAllActiveMenus();
         const auto baseline=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);
         if(!target.isInterestedInDragSource(details)||!tile->dragPreview().isValid())return 1;
+        // Capture two distinct effect identities using actual library drag events.
+        for(const auto& identity:std::array<std::pair<int,const char*>,2>{{{skl::SkellDemon,"Demon"},{skl::ClipUnified,"Emerald"}}}){
+            search->setText(identity.second,false);search->onTextChange();
+            skl::ui::ModuleTile* incoming=nullptr;visit(editor,[&](juce::Component& c){if(auto* t=dynamic_cast<skl::ui::ModuleTile*>(&c);t&&t->type==identity.first&&t->isVisible())incoming=t;});
+            if(!incoming)return 1;juce::DragAndDropTarget::SourceDetails colored("mod:"+juce::String(identity.first),incoming,target.getLocalBounds().getCentre());
+            if(!target.isInterestedInDragSource(colored))return 1;
+            target.itemDragEnter(colored);if(!save(juce::String("drag_")+identity.second+".png"))return 1;target.itemDragExit(colored);
+            if(processor.slotType(1)!=skl::Empty)return 1;
+        }
+        search->clear();search->onTextChange();
         target.itemDragEnter(details);if(!save("library_drop_target.png"))return 1;
         target.itemDragExit(details);const auto cancelled=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);
         // Cancellation must remove every target-highlight pixel without mutating the rack.
@@ -356,6 +371,14 @@ int main(int argc, char** argv) {
         processor.clearRack();if(!processor.addModule(skl::EchoUnified,1)||!processor.applyModulePreset(1,skl::EchoUnified,0))return 1;
         sync();rackUI->revealSlot(1);rackUI->clearNotice();auto& effect=*rack->slots[1];
         if(!effect.artworkLayoutIsValid())return 1;
+        auto* timeParam=processor.apvts.getParameter(processor.knobId(1,0));auto* modeParam=processor.apvts.getParameter(processor.knobId(1,5));
+        const float oldTime=timeParam->getValue(),oldMode=modeParam->getValue();
+        skl::ui::KnobCell* timeCell=nullptr;visit(effect,[&](juce::Component& c){if(auto* k=dynamic_cast<skl::ui::KnobCell*>(&c);k&&k->slider.getTitle()=="Time / Sync")timeCell=k;});if(!timeCell)return 1;
+        timeParam->setValueNotifyingHost(.4f);modeParam->setValueNotifyingHost(.75f);rackUI->refreshLiveState();
+        float entered=0.f;if(timeCell->readout()!="1/8 D"||!timeCell->slider.typedParser("1/4 D",entered)||std::abs(entered-.8f)>1e-6f||timeCell->slider.typedParser("120 ms",entered)||!save("echo_sync_readout.png"))return 1;
+        timeParam->setValueNotifyingHost(skl::toNorm(skl::info(skl::EchoUnified).knobs[0],320.f));modeParam->setValueNotifyingHost(.5f);rackUI->refreshLiveState();
+        if(timeCell->readout()!="120 ms"||timeCell->slider.typedParser("320 ms",entered)||!timeCell->slider.typedParser("100 ms",entered)||!save("echo_slapback_readout.png"))return 1;
+        timeParam->setValueNotifyingHost(oldTime);modeParam->setValueNotifyingHost(oldMode);rackUI->refreshLiveState();
         effect.showModulePresetMenu();bool effectMenu=false;
         visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=3&&c.getWidth()<290)effectMenu=true;});
         if(!effectMenu||!save("effect_preset_menu.png")){std::fprintf(stderr,"Compact effect preset popup missing\n");return 1;}
@@ -401,6 +424,21 @@ int main(int argc, char** argv) {
         processor.apvts.getParameter(SkellierProcessor::onId(1))->setValueNotifyingHost(0);
         sync();rackUI->revealSlot(0);if(!save("rack_twentyone_first.png"))return 1;
         rackUI->revealSlot(skl::kNumSlots-1);if(!rackUI->slotIsFullyVisible(skl::kNumSlots-1)||!save("rack_twentyone_last.png"))return 1;
+        auto* back=dynamic_cast<juce::TextButton*>(rackUI->findChildWithID("rack.page.prev"));auto* forward=dynamic_cast<juce::TextButton*>(rackUI->findChildWithID("rack.page.next"));
+        auto* position=dynamic_cast<juce::Label*>(rackUI->findChildWithID("rack.position"));if(!back||!forward||!position||!back->isEnabled()||forward->isEnabled())return 1;
+        auto lastPosition=position->getText();back->onClick();if(position->getText()==lastPosition||!forward->isEnabled())return 1;
+        rackUI->revealSlot(0);if(back->isEnabled()||!forward->isEnabled())return 1;forward->onClick();if(!back->isEnabled())return 1;
+        auto* scroll=dynamic_cast<juce::ScrollBar*>(rackUI->findChildWithID("rack.horizontal.scroll"));if(!scroll)return 1;const auto geo=rack->geometry();scroll->setCurrentRange(double(geo.anchor(4)+23),double(geo.view),juce::sendNotificationSync);rackUI->snapRackScroll();if(std::abs(scroll->getCurrentRangeStart()-geo.anchor(4))>.5)return 1;
+        rackUI->revealSlot(0);rackUI->onScale(.7f);if(!save("rack_navigation_70.png"))return 1;rackUI->onScale(1.f);rackUI->revealSlot(skl::kNumSlots-1);
+        // Advanced header buttons intentionally hidden: owner approved faceplates.
+        processor.clearRack();if(!processor.addModule(skl::Multiband,0)||!processor.addModule(skl::Doubler,1)||!processor.addModule(skl::Exciter,2)||!processor.addModule(skl::Resonance,3))return 1;
+        sync();rackUI->revealSlot(0);rackUI->onScale(.7f);
+        for(int i=0;i<4;++i){auto* button=rack->slots[i]->findChildWithID("crypt.engine."+juce::String(i));auto* setup=rack->slots[i]->findChildWithID("crypt.setup."+juce::String(i));if(!button||button->isVisible()||!setup||setup->isVisible()||!rack->slots[i]->artworkLayoutIsValid())return 1;}
+        if(!save("rack_clean_faceplates_70.png"))return 1;
+        rackUI->onScale(1.f);
+        processor.clearRack();for(int i=0;i<skl::kNumSlots;++i)if(!processor.addModule(twentyOne[i],i))return 1;
+        sync();rackUI->revealSlot(skl::kNumSlots-1);
+        std::puts("Rack page buttons, position display, Setup and advanced entry points verified");
         std::puts("Full 21-crypt rack captured with last crypt visible");
         processor.monitorCrypt(skl::kNumSlots-1);
         juce::AudioBuffer<float> monitoredAudio(2,512);juce::MidiBuffer monitoredMidi;

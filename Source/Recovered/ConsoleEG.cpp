@@ -593,13 +593,18 @@ void Channel::process (float* l, float* r, int n, const Settings& s) noexcept
         if (! eqSc && s.dynamicsAfterEq && s.eqOn)
             eq (a, b);
 
-        if (gateOn)
+        if (gateOn || s.warmDynamics)
         {
             const double lev = eqSc ? sideChain (sc[0], a, b) : std::max (std::abs (a), std::abs (b));
             genv = lev > genv ? lev : genv + gD * (lev - genv);
             const double levDb = gainToDb (genv);
             double target;
-            if (gl.gate)
+            if (!gateOn)
+            {
+                gateOpen = levDb >= gl.threshold;
+                target = 0.0;
+            }
+            else if (gl.gate)
             {
                 if (levDb >= gl.threshold) gateOpen = true;
                 else if (levDb < gl.threshold - gl.hysteresis) gateOpen = false;
@@ -616,13 +621,13 @@ void Channel::process (float* l, float* r, int n, const Settings& s) noexcept
             b *= g;
             maxGate = std::max (maxGate, (float) ggr);
         }
-        if (compOn)
+        if (compOn || s.warmDynamics)
         {
             // feedback compressor: the detector hears the compressor's own output (the previous sample)
             const double det = eqSc ? sideChain (sc[1], yl, yr) : std::max (std::abs (yl), std::abs (yr));
             env += (det > env ? dA : dR) * (det - env);
             const double o = gainToDb (env) - (s.compThreshold + law.thresholdOffset);
-            const double target = law.slope * softplus (o, law.knee);
+            const double target = compOn ? law.slope * softplus (o, law.knee) : 0.0;
             gr1 += (target > gr1 ? cA : cR1) * (target - gr1);
             gr += (target > gr ? cA : cR) * (target - gr);
             const double grNow = frac * gr1 + (1.0 - frac) * gr;

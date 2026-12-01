@@ -79,6 +79,16 @@ struct DelayLine {
     void clear() noexcept {w=0;valid=0;}
     int size() const noexcept {return count;}
     inline void write(float x) noexcept {(*storage)[offset+std::size_t(w)]=x;if(++w>=count)w=0;if(valid<count)++valid;}
+    // Preserve the newest complete ring even if the incoming block exceeds it.
+    void writeBlock(const float* input,int n) noexcept {
+        if(n<=0)return;
+        if(n>=count){const int skipped=n-count;w=int((std::int64_t(w)+skipped)%count);input+=skipped;n=count;}
+        const int first=std::min(n,count-w);
+        auto* data=storage->data()+offset;
+        std::copy_n(input,first,data+w);
+        if(n>first)std::copy_n(input+first,n-first,data);
+        w=int((std::int64_t(w)+n)%count);valid+=std::min(n,count-valid);
+    }
     inline float sampleBehind(int d) const noexcept {
         if(d<0||d>=valid)return 0.f;
         int p=w-1-d;if(p<0)p+=count;return (*storage)[offset+std::size_t(p)];
@@ -117,6 +127,7 @@ public:
         for (int ch = 0; ch < channels; ++ch) {
             auto& line = lines[ch];
             float* data = b.getWritePointer(ch);
+            if(!bypass||delay==0){line.writeBlock(data,b.getNumSamples());continue;}
             for (int i = 0; i < b.getNumSamples(); ++i) {
                 const float input = data[i];
                 line.write(input);
@@ -456,7 +467,6 @@ public:
     void prepare(double s, int maxBlock, int channels) override {
         maxBlock_ = std::max(1, maxBlock); ch_ = std::clamp(channels, 1, 2);
         tuner.prepare(s, ch_);
-        scratch.assign((size_t) maxBlock_ * 2, 0.0f);
         lat = tuner.latencySamples(); lastValid = false;
     }
     void reset() override { tuner.reset(); lastValid = false; }
@@ -480,9 +490,10 @@ public:
         const int total = b.getNumSamples();
         for (int start = 0; start < total; start += maxBlock_) {
             const int n = std::min(maxBlock_, total - start);
-            const float* in[2] = {scratch.data(), scratch.data() + maxBlock_};
+            // RealtimeTuner explicitly supports aliasing: capture both input
+            // channels for each frame before writing either output channel.
             float* out[2] = {b.getWritePointer(0) + start, ch > 1 ? b.getWritePointer(1) + start : nullptr};
-            for (int c = 0; c < ch; ++c) std::copy(out[c], out[c] + n, scratch.data() + (size_t) c * (size_t) maxBlock_);
+            const float* in[2] = {out[0],out[1]};
             tuner.processBlock(in, out, n, ch);
         }
     }
@@ -494,7 +505,7 @@ public:
         return m;
     }
 private:
-    skellcore::backends::SkellyTuneBackend tuner; std::vector<float> scratch;
+    skellcore::backends::SkellyTuneBackend tuner;
     float humanize=0.f, referenceA=440.f;
     skelly::Parameters last{}; bool lastValid = false; int maxBlock_ = 512, ch_ = 2, lat = 0;
 };

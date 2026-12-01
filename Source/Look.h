@@ -742,7 +742,7 @@ public:
     }
     void drawButtonText(Graphics& g, juce::TextButton& b, bool hover, bool) override {
         if(b.getProperties().contains("moduleClose"))return; // engraved in background
-        g.setFont(font(b.getProperties().contains("moduleHeader")?9.1f:(b.getHeight()>=32?15.f:12.f),false).withExtraKerningFactor(.035f));
+        g.setFont(font(b.getProperties().contains("moduleHeader")?11.f:(b.getHeight()>=32?15.f:12.f),false).withExtraKerningFactor(.035f));
         g.setColour((b.getToggleState()&&!b.getProperties().contains("quiet") ? Colour(0xff20180f) : pal::ink).withMultipliedAlpha(b.isEnabled()?1.f:.36f));
         auto r = b.getLocalBounds();
         if (b.getToggleState() && b.getClickingTogglesState() && !b.getProperties().contains("plain")) r = r.withTrimmedLeft(12);

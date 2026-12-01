@@ -109,14 +109,23 @@ inline void suggestedKeyRegression(){
     p.redo();require(std::abs(root->getValue()-9.f/11.f)<1.e-5f&&scale->getValue()==1.f,"Key redo");p.applySuggestedKey(0,0,0);p.setStateInformation(state.getData(),int(state.getSize()));require(std::abs(root->getValue()-9.f/11.f)<1.e-5f&&scale->getValue()==1.f&&reference->getValue()==savedRef,"Key state recall");
     std::puts("Explicit file key application, invalid input, A4 preservation, undo, redo and recall passed");
 }
+inline void echoDirectionRegression(){
+    using namespace skl;auto p=std::make_unique<SkellierProcessor>();auto check=[](bool ok,const char* msg){if(!ok)throw std::runtime_error(msg);};
+    check(p->addModule(EchoUnified,0)&&!p->echoRightFirst(0),"Echo initial direction");check(p->setEchoRightFirst(0,EchoUnified,true),"Echo right direction");p->undo();check(!p->echoRightFirst(0),"Echo direction undo");p->redo();check(p->echoRightFirst(0),"Echo direction redo");
+    auto file=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("skell-echo-dir-",".skellrack");check(p->saveRackPreset(file),"Echo rack save");p->setEchoRightFirst(0,EchoUnified,false);check(p->loadRackPreset(file)&&p->echoRightFirst(0),"Echo rack recall");file.deleteFile();
+    auto effect=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("skell-echo-dir-",".skelleffect");check(p->saveEffectPreset(0,EchoUnified,effect),"Echo effect save");p->setEchoRightFirst(0,EchoUnified,false);check(p->loadEffectPreset(0,EchoUnified,effect)&&p->echoRightFirst(0),"Echo effect recall");effect.deleteFile();
+    juce::MemoryBlock state;p->getStateInformation(state);p->setEchoRightFirst(0,EchoUnified,false);p->setStateInformation(state.getData(),int(state.getSize()));check(p->echoRightFirst(0),"Echo host recall");auto legacy=p->apvts.copyState();legacy.removeChild(legacy.getChildWithProperty("id",p->echoRightFirstId(0)),nullptr);juce::MemoryBlock old;juce::AudioProcessor::copyXmlToBinary(*legacy.createXml(),old);p->setStateInformation(old.getData(),int(old.getSize()));check(!p->echoRightFirst(0),"Echo legacy defaults left");
+    auto set=[&](int j,float value){auto* a=p->apvts.getParameter(p->knobId(0,j));a->setValueNotifyingHost(toNorm(info(EchoUnified).knobs[j],value));};set(0,50);set(1,.5);set(2,10000);set(3,.5);set(4,0);set(5,1);p->setEchoRightFirst(0,EchoUnified,true);p->prepareToPlay(48000,257);juce::MidiBuffer midi;double e[2]{};for(int i=0;i<20;++i){juce::AudioBuffer<float>b(2,257);b.clear();if(!i){b.setSample(0,0,.5f);b.setSample(1,0,.5f);}p->processBlock(b,midi);for(int j=0;j<257;++j){const int at=i*257+j;if(at>2300&&at<2700)for(int c=0;c<2;++c)e[c]+=double(b.getSample(c,j))*b.getSample(c,j);}}check(e[1]>1.e-5&&e[0]<1.e-12,"Echo right-first host signal");p->releaseResources();std::puts("Echo direction host signal, undo, rack/effect state and legacy defaults passed");
+}
 inline void processorRegression() {
+    echoDirectionRegression();
     suggestedKeyRegression();
     externalKeyHostRegression();
     recordingHostParity();
     auto require=[](bool ok,const char* message) { if(!ok) throw std::runtime_error(message); };
     static_assert(sizeof(SkellierProcessor)<128*1024,"Unexpected large processor stack footprint");
     auto processorStorage=std::make_unique<SkellierProcessor>();auto& p=*processorStorage;
-    require(p.getParameters().size()==5+skl::kNumSlots*(14+skl::kSslExtraCount+skl::kAdvancedCount+1+skl::kNativeControlCount),"Parameter count changed unexpectedly");
+    require(p.getParameters().size()==5+skl::kNumSlots*(15+skl::kSslExtraCount+skl::kAdvancedCount+1+skl::kNativeControlCount),"Parameter count changed unexpectedly");
     require(skl::kNumRackTypes==57 && skl::ProgramOpto==16 && skl::Gate==17 && skl::Slap==25 && skl::SkellAirFX==26 && skl::SkellDeEsserFX==27 && skl::SkellDope==28 && skl::SkellMixHead==29 && skl::SkellRubyQ==30 && skl::SkellDemon==31 && skl::SkellSSL==32 && skl::SkellNoise==33,"Catalog identities changed");
     for(int s=0;s<skl::kNumSlots;++s)require(p.slotType(s)==skl::Empty,"New instance must be empty");
     require(p.matchingFactoryPreset()==3&&!p.canUndo(),"Empty factory default and clean undo history");
@@ -143,6 +152,7 @@ inline void processorRegression() {
     for(int s=0;s<skl::kNumSlots;++s){ordered(p.cryptMixId(s));ordered(p.cryptGainId(s));}
     for(int s=0;s<skl::kNumSlots;++s)ordered(p.cryptKeyId(s));
     for(int s=0;s<skl::kNumSlots;++s){ordered(p.compCharacterId(s));ordered(p.resonancePrecisionId(s));}
+    for(int s=0;s<skl::kNumSlots;++s)ordered(p.echoRightFirstId(s));
     auto set=[&](const juce::String& id,float real) { auto* parameter=p.apvts.getParameter(id); require(parameter!=nullptr,"Parameter missing"); parameter->setValueNotifyingHost(parameter->convertTo0to1(real)); };
     // Native per-crypt mix/trim, automation, recall, and latency alignment.
     require(p.addModule(skl::Trim,0),"Crypt balance fixture");set(p.knobId(0,0),skl::toNorm(skl::info(skl::Trim).knobs[0],6.f));
@@ -362,6 +372,7 @@ inline void processorRegression() {
     require(p.resetSlotControls(0,skl::Resonance)&&p.apvts.getRawParameterValue(p.advancedId(0,skl::advMode))->load()==0,"Reset effect controls");p.undo();require(p.apvts.getRawParameterValue(p.advancedId(0,skl::advMode))->load()==1,"Reset undo");
     require(p.toggleSlotPower(0,skl::Resonance)&&!p.slotOn(0),"Context power action");p.undo();require(p.slotOn(0),"Context power undo");
     p.applyFactory(0);require(p.matchingFactoryPreset()==0,"Factory preset identity");set(p.knobId(0,0),.42f);require(p.matchingFactoryPreset()==-1,"Edited preset should be custom");p.applyFactory(0);require(p.matchingFactoryPreset()==0,"Factory reload identity");
+    p.applyFactory(7);set(p.knobId(1,5),.4f);require(p.matchingFactoryPreset()==-1,"Edited A4 reference must be custom");p.applyFactory(7);require(p.matchingFactoryPreset()==7,"A4 factory reload identity");
     require(p.numFactory()==21&&p.factoryName(0)=="Silk Lead"&&p.factoryName(3)=="Empty rack","Factory indices changed");
     for(int i=4;i<p.numFactory();++i){
         p.applyFactory(i);require(p.matchingFactoryPreset()==i,"Factory preset identity");if(i>=7){require(p.apvts.getRawParameterValue("output_guard")->load()>.5f,"Recording guard enabled");require(p.slotType(0)==skl::NoiseGateUnified&&p.slotOn(0)&&p.slotType(1)==skl::Tune&&!p.slotOn(1),"Recording front stages");require(p.rackLatency()==p.latencyOfTune()&&p.latencyOfTune()>0,"Recording Tune latency contract");}int occupied=0;for(int slot=0;slot<skl::kNumSlots;++slot)if(p.slotType(slot)!=skl::Empty)++occupied;
@@ -369,7 +380,7 @@ inline void processorRegression() {
     }
     // Existing serialized racks keep their exact old limiter input; only explicit
     // factory selection receives the new calibration. All IDs stay unchanged.
-    {const float oldGains[]={3,4,4,3,0,0,1.5f},newGains[]={7,7.5f,7.5f,6.2f,3.5f,3,5.5f};
+    {const float oldGains[]={3,4,4,3,0,0,1.5f},newGains[]={9,7.5f,9.5f,8.2f,3.5f,3,5.5f};
      for(int j=0;j<7;++j){p.applyFactory(14+j);int slot=-1;for(int s=0;s<skl::kNumSlots;++s)if(p.slotType(s)==skl::Limiter)slot=s;
         require(slot>=0,"Calibrated adlib limiter missing");const auto id=p.knobId(slot,0);
         auto gain=[&]{return skl::toReal(skl::info(skl::Limiter).knobs[0],p.apvts.getRawParameterValue(id)->load());};

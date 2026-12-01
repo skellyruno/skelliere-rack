@@ -22,6 +22,8 @@ public:
     void setSprite(int id);
     void setNativeFace(bool native, bool side=false) { nativeFace_=native; sideReadout_=side; resized(); repaint(); }
     bool controlGeometryValid() const noexcept;
+    void refreshReadout(){const auto next=fmt_(slider.getValue());if(next!=text_){text_=next;repaint();}}
+    const juce::String& readout() const noexcept{return text_;}
     void setBipolarLegend(float low,float high){if(low<0.f&&high>0.f){rangeLow=juce::String(low,0);rangeHigh="+"+juce::String(high,0);}}
     // Preserve the same host attachment while providing direct binary switches.
     struct ControlSlider final : juce::Slider {
@@ -208,7 +210,7 @@ private:
     int appliedArtworkChoice = -1, nativeChoice = 0;
     juce::Rectangle<int> panelBounds;
     juce::Image panelCache, alternateEditCache;
-    juce::TextButton artButton{"FINISH"}, advancedButton{"ENGINE"}, modulePresetButton{"PRESET"};
+    juce::TextButton artButton{"FINISH"}, advancedButton{"ENGINE"}, modulePresetButton{"PRESET"}, setupButton{"SETUP"};
     struct ModeHitButton final:juce::Button {
         ModeHitButton():juce::Button("Flang mode"){setMouseCursor(juce::MouseCursor::PointingHandCursor);}
         void paintButton(juce::Graphics& g,bool hover,bool down) override {
@@ -316,7 +318,7 @@ class RackUI final : public juce::Component,
 public:
     static constexpr int kW = 1260, kH = 842;
     // Logical geometry: zoom never alters parameter state.
-    static constexpr int rackY=110, rackH=666, libraryX=8, libraryY=108, libraryW=228, libraryH=668;
+    static constexpr int rackY=110, rackH=666, libraryX=8, libraryY=103, libraryW=224, libraryH=675;
     static constexpr int visibleRackX=rackgeo::left(true), hiddenRackX=rackgeo::left(false);
     bool fittedRackIsValid() const;
     explicit RackUI(SkellierProcessor&);
@@ -335,6 +337,7 @@ public:
     bool libraryLayoutIsValid() const;
     void revealSlot(int slot);
     bool slotIsFullyVisible(int slot) const;
+    void snapRackScroll();
 private:
     void refreshRackNavigation();
     void scrollBarMoved(juce::ScrollBar*,double start) override;
@@ -397,8 +400,14 @@ private:
         std::function<void()> onViewChanged;
         void visibleAreaChanged(const juce::Rectangle<int>&) override {if(onViewChanged)onViewChanged();}
     } viewport;
-    juce::ScrollBar rackScroll{false};
-    juce::TextButton addCrypt{"+"};
+    struct RackScroll final : juce::ScrollBar {
+        RackScroll():juce::ScrollBar(false){}
+        std::function<void()> onRelease;
+        void mouseUp(const juce::MouseEvent& e) override {juce::ScrollBar::mouseUp(e);if(onRelease)onRelease();}
+    } rackScroll;
+    juce::TextButton rackPrev{"<"}, rackNext{">"};
+    juce::Label rackPosition;
+    juce::TextButton addCrypt{"+"}, removeCrypt{"-"};
 };
 
 } // namespace skl::ui

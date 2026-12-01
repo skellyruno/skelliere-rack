@@ -19,6 +19,7 @@ public:
     }
     int latency() const override {return type==ClipUnified?AlignedTape4x::delay:0;}
     void setTempo(double bpm) noexcept override {tempo=std::clamp(std::isfinite(bpm)?bpm:120.,30.,300.);}
+    void setEchoRightFirst(bool enabled) noexcept {echoRightFirst=enabled;}
     void reset() override {
         for(auto& f:filters)f.reset();
         for(auto& f:detect)f.reset();
@@ -95,7 +96,11 @@ public:
             case EchoUnified:{
                 const int mode=int(v[5]);const bool ping=mode==1||mode==4;constexpr float beats[]={.25f,.5f,.75f,1.f,1.5f,2.f};const int division=std::clamp(int(std::lround(p[0]*5)),0,5);const float time=mode>=3?float(60.*rate/tempo)*beats[division]:(mode==2?std::min(v[0],120.f):v[0])*float(rate*.001);if(curDelay<0)curDelay=time;curDelay+=std::clamp(time-curDelay,-.25f,.25f);
                 const float echo0=delay[0].read(curDelay-1.f),echo1=delay[1].read(curDelay-1.f);lp[0]=smooth(lp[0],echo0,a,a);lp[1]=smooth(lp[1],echo1,a,a);
-                const float fb=mode==2?0.f:v[1];delay[0].write(sane((ping&&ch==2?.5f*(x+y):x)+fb*(ping&&ch==2?lp[1]:lp[0])));delay[1].write(sane((ping&&ch==2?0.f:y)+fb*(ping&&ch==2?lp[0]:lp[1])));
+                const float fb=mode==2?0.f:v[1];
+                // Only change the injection side. The history and cross-feedback
+                // continue ringing when the user changes direction.
+                const bool stereoPing=ping&&ch==2;const float mid=.5f*(x+y);
+                delay[0].write(sane((stereoPing?(echoRightFirst?0.f:mid):x)+fb*(stereoPing?lp[1]:lp[0])));delay[1].write(sane((stereoPing?(echoRightFirst?mid:0.f):y)+fb*(stereoPing?lp[0]:lp[1])));
                 const float duckPeak=keyL?std::max(std::abs(sane(keyL[i])),std::abs(sane(keyR?keyR[i]:keyL[i]))):peak;energy[0]=smooth(energy[0],duckPeak*duckPeak,bp,cp);const float duck=1.f/(1.f+v[4]*30.f*std::sqrt(energy[0]));for(int c=0;c<ch;++c)out[c]=in[c]+lp[c]*v[3]*duck;break;}
             case RoomUnified:{
 #if SKELL_IR_REVERB_RESEARCH
@@ -159,7 +164,7 @@ private:
     skellcore::FDNReverbStorage<SlotHistoryVector> rooms[3];
 #endif
     AlignedTape4x clip;
-    int type,externalChannels=0;double rate=48000,tempo=120;float p[6]{},v[6]{},freq[8]{},a=0,bp=0,cp=0,dp=0,phase=0,wet=1,curDelay=-1;unsigned tick=0;bool seed=false,dirty=true;
+    int type,externalChannels=0;double rate=48000,tempo=120;float p[6]{},v[6]{},freq[8]{},a=0,bp=0,cp=0,dp=0,phase=0,wet=1,curDelay=-1;unsigned tick=0;bool seed=false,dirty=true,echoRightFirst=false;
     float gainCache[4]{1,1,1,1},panCos=1,panSin=0,doublerDepth=0;
     std::array<float,8>energy{},gain{};std::array<float,2>lp{};Biquad filters[8],detect[8];DelayLine delay[2];
     skell::research::SkellAir air;skell::research::ClassicDeEsser deess;skellcore::deesser::PhraseAwareDetector phrase;std::atomic<float> meterDb{0};

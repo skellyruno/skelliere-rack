@@ -26,8 +26,8 @@ int main(){
  int checked=0;
  for(bool library:{false,true}){
   const int w=width(library),n=count(library);
-  assert(end(library)==(library?1226:1222));
-  assert(1252-(end(library)-pad)==(library?30:34));
+  assert(end(library)==(library?1244:1242));
+  assert(1252-(end(library)-pad)==(library?12:14));
   for(int f=-2;f<=slotCount+2;++f){
    const int start=clampFirst(f,library);
    assert(firstFromOffset(offset(f,library),library)==start);
@@ -52,7 +52,7 @@ int main(){
   for(int i=1;i<slotCount;++i)assert(g.x[i]==g.x[i-1]+g.w[i-1]+gap);
   for(int start=0;start<slotCount;++start){const int off=g.anchor(start);
    for(int target=0;target<slotCount;++target){const int next=g.reveal(target,off);assert(next>=0&&next<=g.maxOffset()&&g.fullyVisible(target,next));++checked;}
-   assert(g.page(1,off,library)>=off);assert(g.page(-1,off,library)<=off);
+   assert(g.nearestAnchor(off)==off);assert(g.nearestAnchor(off+1)>=0&&g.nearestAnchor(off+1)<=g.maxOffset());assert(g.page(1,off,library)>=off);assert(g.page(-1,off,library)<=off);
   }
  }
  // Approved Demon width must not change. Reclaimed SSL space is assigned to
