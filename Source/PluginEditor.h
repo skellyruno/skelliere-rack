@@ -120,7 +120,7 @@ public:
 
 class SlotComponent final : public juce::Component, public juce::DragAndDropTarget {
 public:
-    static constexpr int kWidth = rackgeo::width(true), kHeight = 654, kHeaderHeight = 20;
+    static constexpr int kWidth = rackgeo::width(true), kHeight = 662, kHeaderHeight = 20;
     int preferredWidth() const { return getWidth()>0?getWidth():kWidth; }
     SlotComponent(SkellierProcessor&, int index);
     ~SlotComponent() override;

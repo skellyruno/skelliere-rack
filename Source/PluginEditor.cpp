@@ -15,6 +15,32 @@ using juce::Rectangle;
 static juce::String slotLetter(int i) { return juce::String(i+1); }
 static int textWidth(const juce::Font& f, const juce::String& s) { return juce::GlyphArrangement::getStringWidthInt(f, s); }
 
+// Keep preset file selection inside the editor, away from the Windows shell
+// namespace/third-party shell extensions. FileBrowserComponent scans folders
+// on its own worker. The user can still navigate to arbitrary preset folders.
+static juce::File presetStartFile(bool save, bool effect){
+    auto dir=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("Skell Audio").getChildFile("Skelliere Rack")
+        .getChildFile(effect?"Effect Presets":"Rack Presets");
+    if(dir.createDirectory().failed())return juce::File::getSpecialLocation(juce::File::tempDirectory);
+    return save?dir.getNonexistentChildFile(effect?"New effect":"New rack",effect?".skelleffect":".skellrack",false):dir;
+}
+
+// Flush blackened-steel fasteners for module faces only. Keep the ornate
+// chassis and meter bezel hardware independent of this understated detail.
+static void paintModuleFastener(Graphics& g,float x,float y,float turn,bool light){
+    constexpr float r=4.4f;
+    const auto circle=Rectangle<float>(x-r,y-r,r*2,r*2);
+    g.setColour(juce::Colours::black.withAlpha(.48f));g.fillEllipse(circle.expanded(.65f));
+    const auto top=Colour(light?0xff55544f:0xff363736);
+    g.setGradientFill(juce::ColourGradient::vertical(top,circle.getY(),Colour(0xff151515),circle.getBottom()));g.fillEllipse(circle);
+    g.setColour(Colour(0xff88877e).withAlpha(light?.60f:.30f));g.drawEllipse(circle.reduced(.35f),.60f);
+    const auto tr=juce::AffineTransform::rotation(turn).translated(x,y);
+    juce::Path cross;cross.addRectangle(-.65f,-2.65f,1.3f,5.3f);cross.addRectangle(-2.65f,-.65f,5.3f,1.3f);
+    g.setColour(Colour(0xff090909));g.fillPath(cross,tr);
+}
+
+
 // A single measured aggregate output peak, not invented stereo channels.
 static void paintMixHeadPeak(Graphics& g,Rectangle<float> r,float db,bool plate){
     const auto track=r.reduced(7.f,0.f).withTrimmedTop(31.f).withTrimmedBottom(31.f);
@@ -805,8 +831,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
             pg.drawText(p.series,14,h-49,w-28,8,juce::Justification::centred,false);}
         // Retaining screws are on the face, not the toolbar. Paint after the
         // static artwork so a finish or recessed detail cannot hide them.
-        for(int i=0;i<4;++i)paintScrew(pg,i%2?w-15.f:15.f,i<2?kHeaderHeight+9.f:h-15.f,
-                                       5.6f,.8f*i+.45f);
+        for(int i=0;i<4;++i)paintModuleFastener(pg,i%2?w-14.f:14.f,i<2?kHeaderHeight+11.f:h-12.f,.8f*i+.45f,p.light);
     }
     g.setOpacity(1.f);g.drawImage(panelCache,getLocalBounds().toFloat());
     if(supportsExternalKey(type)&&proc.externalKey(index)){const auto* bus=proc.getBus(true,1);const bool enabled=bus&&bus->isEnabled();auto badge=Rectangle<float>(float(w)/2.f-44.f,80.f,88.f,14.f);g.setColour(Colour(0xff171a18));g.fillRoundedRectangle(badge,2.f);g.setColour(Colour(enabled?0xffb4e0b0:0xffeac387));g.setFont(font(9.f,true));g.drawFittedText(enabled?"EXT KEY":"EXT KEY / NO BUS",badge.toNearestInt(),juce::Justification::centred,1);}
@@ -993,7 +1018,7 @@ void SlotComponent::showModulePresetMenu(){
 void SlotComponent::chooseEffectPresetFile(bool save){
     const int originalType=type;const auto revision=proc.slotRevision(index);
     if(effectPresetChooser)return;
-    effectPresetChooser=std::make_unique<juce::FileChooser>(save?"Save effect preset":"Load effect preset",juce::File::getSpecialLocation(juce::File::userDocumentsDirectory),"*.skelleffect");
+    effectPresetChooser=std::make_unique<juce::FileChooser>(save?"Save effect preset":"Load effect preset",presetStartFile(save,true),"*.skelleffect",false,false,findParentComponentOfClass<RackUI>());
     juce::Component::SafePointer<SlotComponent> safe(this);
     effectPresetChooser->launchAsync((save?juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::warnAboutOverwriting:juce::FileBrowserComponent::openMode)|juce::FileBrowserComponent::canSelectFiles,[safe,save,originalType,revision](const juce::FileChooser& chooser){
         if(safe==nullptr)return;auto file=chooser.getResult();if(file!=juce::File{}&&safe->actionStillValid(originalType,revision)){
@@ -1669,7 +1694,7 @@ void RackUI::closeStripDrawer(){stripsToggle.setToggleState(false,juce::dontSend
 void RackUI::saveNamedStrip(const juce::String& name){if(proc.saveStrip(name)){stripName.clear();rebuildStripButtons();say("Saved dream strip: "+name);}else say("Could not save strip. Check folder permissions.");}
 void RackUI::chooseRackPresetFile(bool save){
     if(rackPresetChooser)return;
-    rackPresetChooser=std::make_unique<juce::FileChooser>(save?"Save rack preset":"Load rack preset",juce::File::getSpecialLocation(juce::File::userDocumentsDirectory),"*.skellrack");
+    rackPresetChooser=std::make_unique<juce::FileChooser>(save?"Save rack preset":"Load rack preset",presetStartFile(save,false),"*.skellrack",false,false,this);
     juce::Component::SafePointer<RackUI> safe(this);
     rackPresetChooser->launchAsync((save?juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::warnAboutOverwriting:juce::FileBrowserComponent::openMode)|juce::FileBrowserComponent::canSelectFiles,[safe,save](const juce::FileChooser& chooser){
         if(safe==nullptr)return;auto file=chooser.getResult();if(file!=juce::File{}){
@@ -1840,7 +1865,7 @@ bool RackUI::libraryLayoutIsValid() const {
         && library.getBounds()==Rectangle<int>(libraryX,libraryY,libraryW,libraryH)
         && (!libraryVisible||library.getRight()<viewport.getX())
         && viewport.getWidth()==required && fittedRackIsValid()
-        && viewport.getHeight()>=SlotComponent::kHeight+4+viewport.getScrollBarThickness()
+        && viewport.getHeight()>=SlotComponent::kHeight+4 // external footer scroll; no internal bar
         && !prevPreset.getBounds().intersects(presetBox.getBounds())
         && !presetBox.getBounds().intersects(nextPreset.getBounds())
         && !nextPreset.getBounds().intersects(inKnob.getBounds())
