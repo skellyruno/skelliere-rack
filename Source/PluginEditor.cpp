@@ -634,6 +634,30 @@ void SlotComponent::selectPanelCache(int width,int height){
     if(panelCache.isValid())alternateEditCache=std::move(panelCache);
     panelCache={};
 }
+// The Crypt is the permanent mounting chamber; an effect is only its insert.
+// Draw the same screwless flange in both states, within the existing cached
+// raster. It never changes component bounds, hit targets or DSP state.
+static Rectangle<float> cryptSeatBounds(Rectangle<float> b){
+    return b.reduced(.7f).withTrimmedLeft(4.f).withTrimmedRight(4.f)
+                         .withTrimmedTop(2.f).withTrimmedBottom(9.f);
+}
+static void paintCryptHousing(Graphics& g,Rectangle<float> b){
+    const auto outer=b.reduced(.7f);
+    const auto seat=cryptSeatBounds(b);
+    juce::Path flange;flange.setUsingNonZeroWinding(false);
+    flange.addRoundedRectangle(outer,5.f);flange.addRoundedRectangle(seat,2.f);
+    juce::ColourGradient metal(Colour(0xff6c6253),outer.getX(),outer.getY(),Colour(0xff272520),outer.getRight(),outer.getBottom(),false);
+    metal.addColour(.38,Colour(0xff393630));metal.addColour(.83,Colour(0xff4c4438));
+    g.setGradientFill(metal);g.fillPath(flange);
+    g.setColour(Colour(0xff171512));g.drawRoundedRectangle(outer,5.f,1.f);
+    g.setColour(Colour(0xff080807));g.drawRoundedRectangle(seat,2.f,1.5f);
+    g.setColour(Colour(0xffa29885).withAlpha(.48f));g.drawRoundedRectangle(outer.reduced(1.3f),4.f,.65f);
+    // Lower seat has a dark contact shadow above its narrow bronze lip.
+    const auto sill=outer.withY(seat.getBottom()+1.f).withHeight(7.f).reduced(3.4f,0.f);
+    g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff100e0c),sill.getY(),Colour(0xff3c352d),sill.getBottom()));
+    g.fillRoundedRectangle(sill,1.4f);
+    g.setColour(Colour(0xffa38e70).withAlpha(.44f));g.drawHorizontalLine(int(sill.getBottom()-1.f),sill.getX()+2.f,sill.getRight()-2.f);
+}
 void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
     selectPanelCache(getWidth(),getHeight());
     // Cache the idle metal: the lid can move without regenerating texture.
@@ -651,7 +675,7 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
             pg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff070605).withAlpha(.63f),liner.getY(),juce::Colours::transparentBlack,liner.getY()+12.f));pg.fillRect(liner.withHeight(12.f));
         }
         pg.setColour(Colour(0xffa09077).withAlpha(.26f));pg.drawRoundedRectangle(liner.reduced(.5f),3.f,.65f);
-        for(int i=0;i<4;++i)paintScrew(pg,i%2?b.getWidth()-11.f:11.f,i<2?11.f:b.getHeight()-11.f,3.5f,.7f*(index+i));
+        paintCryptHousing(pg,b);
         // Engraving is drawn outside the 1x texture cache below, so it
         // remains sharp at the existing 125/150% host scaling options.
     }
@@ -834,6 +858,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         if(editing){pg.setColour(ink.withAlpha(.24f));pg.drawHorizontalLine(h-52,20,w-20);
             pg.setColour(ink.withAlpha(.68f));pg.setFont(font(8.5f,true));
             pg.drawText(p.series,14,h-49,w-28,8,juce::Justification::centred,false);}
+        paintCryptHousing(pg,getLocalBounds().toFloat());
     }
     g.setOpacity(1.f);g.drawImage(panelCache,getLocalBounds().toFloat());
     if(supportsExternalKey(type)&&proc.externalKey(index)){const auto* bus=proc.getBus(true,1);const bool enabled=bus&&bus->isEnabled();auto badge=Rectangle<float>(float(w)/2.f-44.f,80.f,88.f,14.f);g.setColour(Colour(0xff171a18));g.fillRoundedRectangle(badge,2.f);g.setColour(Colour(enabled?0xffb4e0b0:0xffeac387));g.setFont(font(9.f,true));g.drawFittedText(enabled?"EXT KEY":"EXT KEY / NO BUS",badge.toNearestInt(),juce::Justification::centred,1);}
@@ -889,7 +914,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         paintVU(g,vuRect.toFloat(),needle,false,MeterLayer::needle);
 
     }
-    if(!powerBtn.getToggleState()){g.setColour(juce::Colours::black.withAlpha(.22f));g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(3),5);}
+    if(!powerBtn.getToggleState()){g.setColour(juce::Colours::black.withAlpha(.22f));g.fillRoundedRectangle(cryptSeatBounds(getLocalBounds().toFloat()),2.f);}
 }
 
 void SlotComponent::paintFaceplate(Graphics& g,Rectangle<float>) {paintNativeFace(g);}
@@ -1587,7 +1612,7 @@ RackUI::RackUI(SkellierProcessor& p)
             safe->proc.setRackTheme(result-1);safe->refreshLiveState();safe->say("Rack theme updated / Undo restores finish");
         });
     };
-    lcd.setText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");
+    lcd.setText("SKELL AUDIO    /    THE NOBLE ART OF SOUND");
     addAndMakeVisible(lcd); addAndMakeVisible(meters); addAndMakeVisible(inKnob); addAndMakeVisible(outKnob);
     meters.setTooltip("Input/output peak meter. Red indicates a peak at or above 0 dBFS.");
     outputOptions.setComponentID("rack.output.options");outputOptions.setTooltip("Input calibration and output headroom");
@@ -1796,7 +1821,7 @@ void RackUI::timerCallback() {
     lastArtworkTick=artworkNow;lcd.update(artworkNow);
     const int monitored=proc.monitoredCrypt();
     if(monitored>=0){
-        if(proc.slotType(monitored)==Empty){proc.monitorCrypt(-1);lcd.clearSpectrum();lastSpectralTime=0.;lcd.setIdleText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");lastProbeSlot=-1;}
+        if(proc.slotType(monitored)==Empty){proc.monitorCrypt(-1);lcd.clearSpectrum();lastSpectralTime=0.;lcd.setIdleText("SKELL AUDIO    /    THE NOBLE ART OF SOUND");lastProbeSlot=-1;}
         else {
             if(lastProbeSlot!=monitored){lastProbeSequence=0;lastProbeTime=0.;lastSpectralTime=0.;lcd.clearSpectrum();lastProbeSlot=monitored;}
             CryptLevelProbe::Result levels;
@@ -1820,7 +1845,7 @@ void RackUI::timerCallback() {
                 }else lcd.setIdleText(prefix+"RMS "+juce::String(levels.inDb,1)+" > "+juce::String(levels.outDb,1)+"  |  PEAK "+juce::String(levels.inputPeakDb,1)+" > "+juce::String(levels.peakDb,1)+"  |  CORR "+juce::String(levels.correlation,2));
             }else {lcd.clearSpectrum();lastSpectralTime=0.;lcd.setIdleText("CRYPT "+slotLetter(monitored)+"  /  PLAY AUDIO TO MEASURE");}
         }
-    }else if(lastProbeSlot>=0){lastProbeSlot=-1;lcd.clearSpectrum();lcd.setIdleText("SKELL AUDIO    /    ANALOG-STYLE PROCESSORS");}
+    }else if(lastProbeSlot>=0){lastProbeSlot=-1;lcd.clearSpectrum();lcd.setIdleText("SKELL AUDIO    /    THE NOBLE ART OF SOUND");}
     const int theme=proc.rackTheme();
     if(theme!=shownTheme){shownTheme=theme;chassisCaches={};repaint();}
     const int solo=proc.soloSlot.load();
@@ -2007,22 +2032,25 @@ void RackUI::paintChassis(Graphics& g) {
     g.setColour(Colour(0xffc8b99c).withAlpha(.52f));
     g.drawVerticalLine(54,14,49);g.drawVerticalLine(427,14,49);g.drawVerticalLine(754,14,49);
     const float railLeft=libraryVisible?238.f:8.f;
-    const auto frame=Rectangle<float>(railLeft,103,1252.f-railLeft,671);
+    const auto frame=Rectangle<float>(railLeft,103,1252.f-railLeft,675);
     g.setColour(juce::Colours::black.withAlpha(.9f));g.fillRoundedRectangle(frame.expanded(2.f).translated(0.f,2.f),11);
     paintHardwarePlate(g,frame,Colour(0xff343029),true,8.f,4.5f);
     g.setColour(Colour(0xff070605));g.fillRoundedRectangle(frame.reduced(3.5f),6);
-    // Upper machined lip; the lower edge joins the black navigation base.
+    // The upper and lower rails enclose the permanent mounting chambers.
     auto rail=frame.reduced(5.f).withHeight(6.f);
     g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff9c8a6c),rail.getY(),Colour(0xff080807),rail.getBottom()));g.fillRoundedRectangle(rail,2.f);
     g.setColour(Colour(0xff0e0c0a));g.drawRoundedRectangle(frame.reduced(4),7,1.7f);
     // The outer effect bay is a continuous machined border, without corner fasteners.
-    const auto foot=Rectangle<float>(8,774,1244,50);
+    const auto foot=Rectangle<float>(8,781,1244,43);
     g.setColour(juce::Colours::black.withAlpha(.72f));g.fillRoundedRectangle(foot.translated(0,2),10);
     paintHardwarePlate(g,foot,Colour(0xff10100e),true,12.f,4.5f);
     g.setColour(Colour(0xff100f0e).withAlpha(.22f));g.fillRoundedRectangle(foot.reduced(5.f),7.f);
-    // Flat continuous contact at the module bottoms (slot y=112 + 662).
-    g.setColour(Colour(0xff11110f));g.fillRect(Rectangle<float>(railLeft+4.f,774.f,1248.f-railLeft,7.f));
-    g.setColour(Colour(0xff070706));g.drawHorizontalLine(774,railLeft+4.f,1248.f);
+    // A continuous chassis rail below the installed inserts, independent
+    // of the navigation console. The narrow shadow separates both pieces.
+    const auto lowerRail=Rectangle<float>(railLeft+4.f,775.f,1248.f-railLeft-4.f,5.f);
+    g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff151310),lowerRail.getY(),Colour(0xff51483b),lowerRail.getBottom()));g.fillRoundedRectangle(lowerRail,1.5f);
+    g.setColour(Colour(0xff90816a).withAlpha(.60f));g.drawHorizontalLine(779,lowerRail.getX()+2.f,lowerRail.getRight()-2.f);
+    g.setColour(Colour(0xff080807));g.drawHorizontalLine(780,railLeft+4.f,1248.f);
     paintScrew(g,25,802,5.f,.8f);paintScrew(g,1235,802,5.f,1.4f);
 }
 
