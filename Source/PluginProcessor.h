@@ -113,6 +113,8 @@ public:
     bool copySlotControls(int slot,int expectedType);
     bool canPasteSlotControls(int slot,int expectedType) const;
     bool pasteSlotControls(int slot,int expectedType);
+    int copiedEffectType() const;
+    bool pasteCopiedEffect(int emptySlot,int expectedType);
     void moveSlot(int,int,bool);
     void clearRack();
     void applyFactory(int);
@@ -225,7 +227,9 @@ private:
     std::array<std::atomic<int>,skl::kNumSlots> meterType{};
     std::array<std::atomic<float>,skl::kNumSlots> rackReduction{};
     std::array<std::array<std::atomic<float>,8>,skl::kNumSlots> bandReduction{};
-    SlotValues clipboard; // message-thread only; not persisted or exported
+    // UI-only shared clipboard; never accessed from the audio callback.
+    struct EffectClipboard { std::mutex lock; SlotValues value; };
+    static EffectClipboard& effectClipboard();
     std::vector<juce::String> undoStack,redoStack;
     juce::String snaps[2];
     int curSnap=0;

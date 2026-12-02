@@ -369,6 +369,11 @@ inline void processorRegression() {
     require(p.copySlotControls(0,skl::Resonance)&&p.canPasteSlotControls(1,skl::Resonance)&&!p.canPasteSlotControls(2,skl::Trim),"Clipboard type safety");
     require(p.pasteSlotControls(1,skl::Resonance)&&!p.slotOn(1)&&p.artworkChoices[1].load()==2&&p.apvts.getRawParameterValue(p.knobId(1,0))->load()==.83f&&p.apvts.getRawParameterValue(p.advancedId(1,skl::advMode))->load()==1,"Clipboard preserves receiving power/finish, transfers controls");
     p.undo();require(p.apvts.getRawParameterValue(p.advancedId(1,skl::advMode))->load()==0,"Clipboard undo");
+    {auto other=std::make_unique<SkellierProcessor>();other->clearRack();
+     require(other->copiedEffectType()==skl::Resonance&&other->pasteCopiedEffect(5,skl::Resonance),"Cross-instance clipboard insert");
+     require(other->slotType(5)==skl::Resonance&&other->apvts.getRawParameterValue(other->knobId(5,0))->load()==.83f&&other->apvts.getRawParameterValue(other->advancedId(5,skl::advMode))->load()==1,"Cross-instance copied values");
+     require(!other->pasteCopiedEffect(5,skl::Resonance)&&!other->pasteCopiedEffect(-1,skl::Resonance)&&!other->pasteCopiedEffect(6,skl::Trim),"No overwrite / invalid insert");
+     other->undo();require(other->slotType(5)==skl::Empty&&p.slotType(0)==skl::Resonance,"Cross-instance undo isolation");}
     require(p.resetSlotControls(0,skl::Resonance)&&p.apvts.getRawParameterValue(p.advancedId(0,skl::advMode))->load()==0,"Reset effect controls");p.undo();require(p.apvts.getRawParameterValue(p.advancedId(0,skl::advMode))->load()==1,"Reset undo");
     require(p.toggleSlotPower(0,skl::Resonance)&&!p.slotOn(0),"Context power action");p.undo();require(p.slotOn(0),"Context power undo");
     p.applyFactory(0);require(p.matchingFactoryPreset()==0,"Factory preset identity");set(p.knobId(0,0),.42f);require(p.matchingFactoryPreset()==-1,"Edited preset should be custom");p.applyFactory(0);require(p.matchingFactoryPreset()==0,"Factory reload identity");

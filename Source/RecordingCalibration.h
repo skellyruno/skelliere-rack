@@ -52,6 +52,7 @@ public:
     // the existing output guard, not inside the preset's compressor/limiter.
     float output() const noexcept {return float(1.+std::min(.122018454,trim*outputSlope));}
     float gain() const noexcept {return float(1.+trim);}
+    bool idle() const noexcept {return trim==0.&&count==0&&active==0&&held==0.;}
 private:
     static constexpr double outputSlope=.015;
     // (1+t)(1+s*t) = 1+t*(1+s*(1+t)); using the old t

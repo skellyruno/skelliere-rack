@@ -353,12 +353,15 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce:
         // Match the per-sample portable reference, even if the host gives us
         // more samples than prepareToPlay promised. Scratch was preallocated.
         auto* calL=chunk.getWritePointer(0);auto* calR=ch>1?chunk.getWritePointer(1):nullptr;
+        const bool useCalibration=calibrate||!recordingCalibration.idle();
         for(int i=0;i<len;++i){
             const float manual=inputGain.getNextValue();
-            for(int c=0;c<ch;++c)chunk.getWritePointer(c)[i]*=manual;
-            const float gain=recordingCalibration.input(calL[i],calR?calR[i]:calL[i],calibrate);
-            if(gain!=1.f)for(int c=0;c<ch;++c)chunk.getWritePointer(c)[i]*=gain;
-            calibrationOutput[size_t(i)]=recordingCalibration.output();
+            calL[i]*=manual;if(calR)calR[i]*=manual;
+            if(useCalibration){
+                const float gain=recordingCalibration.input(calL[i],calR?calR[i]:calL[i],calibrate);
+                if(gain!=1.f){calL[i]*=gain;if(calR)calR[i]*=gain;}
+                calibrationOutput[size_t(i)]=recordingCalibration.output();
+            }
         }
         calibratedInputPeak=std::max(calibratedInputPeak,chunk.getMagnitude(0,len));
         for (int s = 0; s < kNumSlots; ++s) {
@@ -437,8 +440,9 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce:
             // allocations or locking; the existing buffer is read once.
             if(hasOutputPeak(type)&&active)measuredJet[s]=juce::jmax(measuredJet[s],chunk.getMagnitude(0,len));
         }
-        for(int i=0;i<len;++i)if(calibrationOutput[size_t(i)]!=1.f)
-            for(int c=0;c<ch;++c)chunk.getWritePointer(c)[i]*=calibrationOutput[size_t(i)];
+        if(useCalibration)for(int i=0;i<len;++i)if(calibrationOutput[size_t(i)]!=1.f){
+            calL[i]*=calibrationOutput[size_t(i)];if(calR)calR[i]*=calibrationOutput[size_t(i)];
+        }
     }
     if(probeSlot>=0&&slotRevision(probeSlot)==probeRevision)cryptProbe.finish(probeToken,probeRevision,sampleRate_,probeIn,probeOut);
     else {cryptProbe.reset();spectrum.reset();}
@@ -467,12 +471,12 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce:
                 if(peak.compare_exchange_strong(old,measuredJet[s],std::memory_order_relaxed))break;
         }
     }
+    auto* left=buffer.getWritePointer(0);auto* right=ch>1?buffer.getWritePointer(1):nullptr;
     for(int i=0;i<total;++i) {
         const float gain=outputGain.getNextValue();
-        for(int c=0;c<ch;++c) buffer.getWritePointer(c)[i]*=gain;
+        left[i]*=gain;if(right)right[i]*=gain;
     }
     const bool protect=guardRaw->load(std::memory_order_relaxed)>.5f;
-    auto* left=buffer.getWritePointer(0);auto* right=ch>1?buffer.getWritePointer(1):nullptr;
     for(int i=0;i<total;++i){float l=juce::jlimit(-16.f,16.f,sane(left[i])),r=right?juce::jlimit(-16.f,16.f,sane(right[i])):l;outputGuard.process(l,r,protect);left[i]=l;if(right)right[i]=r;}
     outPeak.store(juce::jmax(outPeak.load(), stereoPeak()));
 }
@@ -629,16 +633,30 @@ bool SkellierProcessor::toggleSlotPower(int slot,int expectedType){
     if(slot<0||slot>=kNumSlots||expectedType<=Empty||slotType(slot)!=expectedType)return false;
     pushUndo();auto* p=apvts.getParameter(onId(slot));p->beginChangeGesture();p->setValueNotifyingHost(slotOn(slot)?0.f:1.f);p->endChangeGesture();return true;
 }
+SkellierProcessor::EffectClipboard& SkellierProcessor::effectClipboard(){static EffectClipboard clipboard;return clipboard;}
 bool SkellierProcessor::copySlotControls(int slot,int expectedType){
     if(slot<0||slot>=kNumSlots||expectedType<=Empty||slotType(slot)!=expectedType)return false;
-    clipboard=readSlot(slot);return true;
+    auto value=readSlot(slot);if(value.type!=expectedType)return false;
+    auto& clipboard=effectClipboard();const std::lock_guard<std::mutex> guard(clipboard.lock);clipboard.value=value;return true;
+}
+int SkellierProcessor::copiedEffectType() const{
+    auto& clipboard=effectClipboard();const std::lock_guard<std::mutex> guard(clipboard.lock);return clipboard.value.type;
 }
 bool SkellierProcessor::canPasteSlotControls(int slot,int expectedType) const{
-    return slot>=0&&slot<kNumSlots&&expectedType>Empty&&clipboard.type==expectedType&&slotType(slot)==expectedType;
+    return slot>=0&&slot<kNumSlots&&expectedType>Empty&&copiedEffectType()==expectedType&&slotType(slot)==expectedType;
 }
 bool SkellierProcessor::pasteSlotControls(int slot,int expectedType){
     if(!canPasteSlotControls(slot,expectedType))return false;
-    auto value=clipboard;value.on=slotOn(slot);value.artwork=artworkChoices[size_t(slot)].load();pushUndo();writeSlot(slot,value);return true;
+    SlotValues value;{auto& clipboard=effectClipboard();const std::lock_guard<std::mutex> guard(clipboard.lock);value=clipboard.value;}
+    if(value.type!=expectedType||slotType(slot)!=expectedType)return false;
+    value.on=slotOn(slot);value.artwork=artworkChoices[size_t(slot)].load();pushUndo();writeSlot(slot,value);return true;
+}
+bool SkellierProcessor::pasteCopiedEffect(int slot,int expectedType){
+    if(slot<0||slot>=kNumSlots||slotType(slot)!=Empty)return false;
+    SlotValues value;{auto& clipboard=effectClipboard();const std::lock_guard<std::mutex> guard(clipboard.lock);value=clipboard.value;}
+    if(value.type!=expectedType||value.type<=Empty||value.type>=kNumRackTypes||!importedAvailable(value.type))return false;
+    // Host sidechain routing belongs to the destination track.
+    value.externalKey=false;pushUndo();writeSlot(slot,value);return true;
 }
 
 void SkellierProcessor::removeSlot(int slot) {

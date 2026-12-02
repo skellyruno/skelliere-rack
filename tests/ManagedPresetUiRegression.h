@@ -51,7 +51,17 @@ inline int managedPresetUiRegression(const char* capturePath){
             if(!submit(name+"-stale","Save")){finish(false,"stale dialog submit failed");return;}++phase;
         }else if(phase==5){
             if(alert())return;
-            finish(!effects.getChildFile(name+"-stale.skelleffect").exists(),"rack save, duplicate protection, effect save, cancel and stale revision checks finished");
+            if(effects.getChildFile(name+"-stale.skelleffect").exists()){finish(false,"stale save wrote file");return;}
+            selector->setSelectedId(1003,juce::sendNotificationSync);auto* w=alert();
+            if(!w||!w->getTextEditor("bank")){finish(false,"bank field missing");return;}
+            w->getTextEditor("bank")->setText(name);if(!submit(name+"-bank","Save")){finish(false,"bank submit");return;}++phase;
+        }else if(phase==6){
+            if(alert())return;
+            auto bank=racks.getChildFile(name);auto file=bank.getChildFile(name+"-bank.skellrack");
+            bool ok=file.existsAsFile()&&file.loadFileAsString()==p.rackPresetSignature();
+            selector->showPopup();bool found=false;for(int i=0;i<selector->getNumItems();++i)found|=selector->getItemText(i)==name+"-bank";
+            selector->hidePopup();file.deleteFile();bank.deleteFile();
+            finish(ok&&found,"rack save, duplicate protection, effect save, cancel, stale revision and bank checks finished");
         }
     };
     driver.startTimer(50);juce::MessageManager::getInstance()->runDispatchLoop();driver.stopTimer();return result;

@@ -8,6 +8,19 @@ using skl::RecordingCalibration;
 int main(){
     for(double sr:{32000.,44100.,48000.,88200.,96000.,192000.}){
         RecordingCalibration cal;cal.prepare(sr);
+        // Match the optimized rack path: skip disabled settled blocks, but
+        // keep detector and output gain active throughout disable transitions.
+        RecordingCalibration scalar,fast;scalar.prepare(sr);fast.prepare(sr);
+        for(int cycle=0;cycle<6;++cycle){
+            const bool enabled=cycle%2==0;
+            const int n=int(sr*1.5);
+            for(int at=0;at<n;at+=257){const bool use=enabled||!fast.idle();
+                for(int i=at;i<std::min(n,at+257);++i){const float x=(cycle==2?.9f:.06f)*std::sin(float(i*.037));
+                    const auto a=scalar.input(x,-x*.8f,enabled),b=use?fast.input(x,-x*.8f,enabled):1.f;
+                    assert(a==b&&scalar.output()==(use?fast.output():1.f));}
+                assert(fast.idle()==scalar.idle());
+            }
+        }
         for(int i=0;i<int(sr*2);++i)assert(cal.input(0,0,true)==1.f);
         for(int i=0;i<int(sr);++i)assert(cal.input(.0001f,-.0001f,true)==1.f);
         for(int i=0;i<int(sr*6);++i){const auto g=cal.input(.08f,-.04f,true);assert(g>=1.f&&g<=3.981072f);assert(cal.output()>=1.f&&cal.output()<=1.122019f);}

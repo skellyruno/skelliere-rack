@@ -6,6 +6,7 @@
 #include "CoffinBay.h"
 #include "SignatureEffects.h"
 #include "KeyFileAnalysis.h"
+#include <map>
 
 using namespace skl;
 using namespace skl::ui;
@@ -31,9 +32,11 @@ static juce::File presetStartFile(bool save, bool effect){
 static std::vector<juce::File> userPresetFiles(int effectType=Empty){
     const bool effect=effectType!=Empty;
     std::vector<juce::File> files;
-    for(const auto& entry:juce::RangedDirectoryIterator(presetFolder(effect),false,effect?"*.skelleffect":"*.skellrack",juce::File::findFiles|juce::File::ignoreHiddenFiles)){
+    const auto rootFolder=presetFolder(effect);
+    auto scan=[&](const juce::File& folder){
+    for(const auto& entry:juce::RangedDirectoryIterator(folder,false,effect?"*.skelleffect":"*.skellrack",juce::File::findFiles|juce::File::ignoreHiddenFiles)){
         const auto file=entry.getFile();const auto size=file.getSize();
-        if(size<=0||size>262144)continue;
+        if(file.isSymbolicLink()||size<=0||size>262144)continue;
         // Read the root only; ignore incompatible effects and unrelated files.
         juce::XmlDocument doc(file);auto root=doc.getDocumentElement(true);
         if(!root)continue;
@@ -41,12 +44,28 @@ static std::vector<juce::File> userPresetFiles(int effectType=Empty){
         else if(!root->hasTagName("RACK"))continue;
         files.push_back(file);
     }
-    std::sort(files.begin(),files.end(),[](const auto& a,const auto& b){return a.getFileName().compareNatural(b.getFileName())<0;});
+    };
+    scan(rootFolder);
+    for(const auto& entry:juce::RangedDirectoryIterator(rootFolder,false,"*",juce::File::findDirectories|juce::File::ignoreHiddenFiles)){
+        const auto bank=entry.getFile();if(!bank.isSymbolicLink())scan(bank);
+    }
+    std::sort(files.begin(),files.end(),[&](const auto& a,const auto& b){return a.getRelativePathFrom(rootFolder).compareNatural(b.getRelativePathFrom(rootFolder))<0;});
     return files;
 }
 static constexpr int userPresetFirst=2000, saveNamedPresetId=1003;
+// Bank folders preserve the existing file format. Menu IDs refer to the exact snapshot.
+static juce::PopupMenu userPresetMenu(const std::vector<juce::File>& files,bool effect){
+    juce::PopupMenu menu;const auto root=presetFolder(effect);
+    std::map<juce::String,juce::PopupMenu> banks;
+    for(size_t j=0;j<files.size();++j){const auto& file=files[j];const int id=userPresetFirst+int(j);
+        if(file.getParentDirectory()==root)menu.addItem(id,file.getFileNameWithoutExtension());
+        else banks[file.getParentDirectory().getFileName()].addItem(id,file.getFileNameWithoutExtension());
+    }
+    for(auto& bank:banks)menu.addSubMenu(bank.first,bank.second);
+    return menu;
+}
 // A duplicate name creates a distinct file; never silently replace a preset.
-static juce::File namedPresetFile(juce::String name,bool effect){
+static juce::File namedPresetFile(juce::String name,bool effect,juce::String bank={}){
     name=juce::File::createLegalFileName(name.trim()).trim();
     const juce::String ext=effect?".skelleffect":".skellrack";
     if(name.endsWithIgnoreCase(ext))name=name.dropLastCharacters(ext.length()).trim();
@@ -56,6 +75,12 @@ static juce::File namedPresetFile(juce::String name,bool effect){
     if(device=="CON"||device=="PRN"||device=="AUX"||device=="NUL"
        ||((device.startsWith("COM")||device.startsWith("LPT"))&&device.length()==4&&device.substring(3).containsOnly("123456789")))return {};
     auto dir=presetFolder(effect);if(dir.createDirectory().failed())return {};
+    bank=bank.trim();if(bank.isNotEmpty()){
+        if(bank!=juce::File::createLegalFileName(bank)||bank.containsAnyOf("/\\:")||bank.startsWithChar('.')||bank.endsWithChar('.')||bank.length()>80)return {};
+        const auto reserved=bank.upToFirstOccurrenceOf(".",false,false).toUpperCase();
+        if(reserved=="CON"||reserved=="PRN"||reserved=="AUX"||reserved=="NUL"||((reserved.startsWith("COM")||reserved.startsWith("LPT"))&&reserved.length()==4&&reserved.substring(3).containsOnly("123456789")))return {};
+        dir=dir.getChildFile(bank);if(dir.isSymbolicLink()||dir.createDirectory().failed())return {};
+    }
     return dir.getNonexistentChildFile(name.substring(0,100),ext,true);
 }
 static void preparePresetNameDialog(juce::AlertWindow& dialog,juce::Component& parent,const juce::String& initial){
@@ -63,6 +88,7 @@ static void preparePresetNameDialog(juce::AlertWindow& dialog,juce::Component& p
     dialog.setColour(juce::AlertWindow::textColourId,Colour(0xffe5d9bf));
     dialog.setColour(juce::AlertWindow::outlineColourId,Colour(0xff746348));
     dialog.addTextEditor("name",initial,"Name");
+    dialog.addTextEditor("bank",{},"Bank (optional; e.g. Favorites)");
     dialog.addButton("Save",1,juce::KeyPress(juce::KeyPress::returnKey));
     dialog.addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
     parent.addAndMakeVisible(dialog);dialog.centreWithSize(dialog.getWidth(),dialog.getHeight());
@@ -1062,8 +1088,7 @@ void SlotComponent::showModulePresetMenu(){
     }
     const auto saved=userPresetFiles(originalType);
     if(!saved.empty()){
-        juce::PopupMenu user;for(size_t j=0;j<saved.size();++j)user.addItem(userPresetFirst+int(j),saved[j].getFileNameWithoutExtension());
-        menu.addSeparator();menu.addSubMenu("User presets",user);
+        menu.addSeparator();menu.addSubMenu("User presets",userPresetMenu(saved,true));
     }
     menu.addSeparator();menu.addItem(saveNamedPresetId,"Save to User presets...");menu.addItem(1001,"Save effect preset...");menu.addItem(1002,"Load effect preset...");
     auto options=juce::PopupMenu::Options().withTargetComponent(&modulePresetButton).withMinimumWidth(208).withStandardItemHeight(24).withMaximumNumColumns(1);
@@ -1092,7 +1117,7 @@ void SlotComponent::saveNamedEffectPreset(){
     namedEffectDialog->enterModalState(true,juce::ModalCallbackFunction::create([safe,originalType,revision](int result){
         if(safe==nullptr||!safe->namedEffectDialog)return;
         if(result==1&&safe->actionStillValid(originalType,revision)){
-            const auto file=namedPresetFile(safe->namedEffectDialog->getTextEditorContents("name"),true);
+            const auto file=namedPresetFile(safe->namedEffectDialog->getTextEditorContents("name"),true,safe->namedEffectDialog->getTextEditorContents("bank"));
             const bool ok=file!=juce::File{}&&safe->proc.saveEffectPreset(safe->index,originalType,file);
             if(safe->onNotice)safe->onNotice(ok?"Effect preset saved: "+file.getFileNameWithoutExtension():"Could not save effect preset");
         }
@@ -1119,7 +1144,11 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
     // Empty slots can add effects without opening the module library.
     // Popups are asynchronous; do not retain an unsafe editor pointer.
     juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
+    const int copied=proc.copiedEffectType();
     if(type==Empty){
+        if(copied>Empty&&copied<kNumRackTypes&&importedAvailable(copied)){
+            menu.addItem(25,"Paste "+juce::String(displayName(copied)));menu.addSeparator();
+        }
         const int cats[]={CatDynamics,CatTone,CatSpace,CatUtility};
         const char* labels[]={"Dynamics","Tone / EQ","Modulation / Space","Utility"};
         for(int i=0;i<4;++i){
@@ -1181,7 +1210,7 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
     const auto screen=localPointToGlobal(anchor);
     auto options=juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({screen.x,screen.y,1,1}).withMinimumWidth(230).withStandardItemHeight(29);
     if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
-    menu.showMenuAsync(options,[safe,originalType,revision](int choice){
+    menu.showMenuAsync(options,[safe,originalType,revision,copied](int choice){
         if(safe==nullptr||choice==0||!safe->actionStillValid(originalType,revision))return;
         auto& p=safe->proc;const int slot=safe->index;
         if(choice>=101&&choice<100+kNumRackTypes){
@@ -1200,6 +1229,8 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
             p.setResonanceEngine(slot,originalType,choice-19);
         }else if((choice==23||choice==24)&&originalType==EchoUnified){
             p.setEchoRightFirst(slot,originalType,choice==24);
+        }else if(choice==25&&originalType==Empty){
+            if(p.pasteCopiedEffect(slot,copied)){if(safe->onSelected)safe->onSelected(slot);if(safe->onNotice)safe->onNotice("Effect copied into Crypt "+slotLetter(slot));}
         }else if(choice==22&&originalType==Tune){
             safe->chooseKeyAnalysisFile();
         }else if(choice==15){
@@ -1808,8 +1839,7 @@ void RackUI::rebuildRackPresetMenu(bool scan){
     presetBox.addSectionHeading("MIX BUS");
     for(int i:{2,6})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
     if(!savedRackPresets.empty()){
-        juce::PopupMenu user;for(size_t j=0;j<savedRackPresets.size();++j)user.addItem(userPresetFirst+int(j),savedRackPresets[j].getFileNameWithoutExtension());
-        presetBox.addSeparator();presetBox.getRootMenu()->addSubMenu("User presets",user);
+        presetBox.addSeparator();presetBox.getRootMenu()->addSubMenu("User presets",userPresetMenu(savedRackPresets,false));
     }
     presetBox.addSeparator();
     presetBox.addItem("Save to User presets...",saveNamedPresetId);
@@ -1825,7 +1855,7 @@ void RackUI::saveNamedRackPreset(){
     namedRackDialog->enterModalState(true,juce::ModalCallbackFunction::create([safe](int result){
         if(safe==nullptr||!safe->namedRackDialog)return;
         if(result==1){
-            const auto file=namedPresetFile(safe->namedRackDialog->getTextEditorContents("name"),false);
+            const auto file=namedPresetFile(safe->namedRackDialog->getTextEditorContents("name"),false,safe->namedRackDialog->getTextEditorContents("bank"));
             if(file!=juce::File{}&&safe->proc.saveRackPreset(file)){
                 safe->activeRackPreset=file;safe->activeRackIdentity=safe->proc.rackPresetIdentity();safe->rebuildRackPresetMenu();
                 safe->say("Rack preset saved: "+file.getFileNameWithoutExtension());
