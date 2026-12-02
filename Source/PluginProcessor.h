@@ -10,6 +10,7 @@
 #include "RackModuleFactory.h"
 #include <SkellCore/WorldTuning.h>
 #include <SkellCore/PresetWriteWorker.h>
+#include <SkellCore/PresetIndexWorker.h>
 #include <memory>
 namespace skellcore::world { class LocalTuningBus; }
 #include <mutex>
@@ -130,6 +131,8 @@ public:
     juce::String effectPresetSignature(int slot,int expectedType) const;
     // Non-realtime only; processor outlives editor so accepted saves survive editor close.
     skellcore::presets::PresetWriteWorker presetWriter;
+    skellcore::presets::PresetIndexWorker presetIndex;
+    void refreshPresetIndex();
     bool loadEffectPreset(int slot,int expectedType,const juce::File&);
     int matchingFactoryPreset() const;
     // Message-thread only, for the selected user preset label (no filesystem access).

@@ -2,6 +2,12 @@
 #include "../SkellCore/tests/PresetWorkflowRegression.h"
 // Run the real message loop, not a direct call to preset serialization. The
 // temporary names are unique so this cannot overwrite the owner's presets.
+inline bool waitForPresetIndex(SkellierProcessor& p){
+    for(int i=0;i<2500&&p.presetIndex.busy();++i)juce::Thread::sleep(2);
+    p.refreshPresetIndex();
+    for(int i=0;i<2500&&p.presetIndex.busy();++i)juce::Thread::sleep(2);
+    p.presetIndex.poll();return !p.presetIndex.busy()&&!p.presetIndex.failed();
+}
 inline int managedPresetUiRegression(const char* capturePath){
     juce::ScopedJuceInitialiser_GUI gui;
     const auto sharedTargets=skellcore::presets::tests::testTargets();
@@ -71,9 +77,11 @@ inline int managedPresetUiRegression(const char* capturePath){
             if(!ok||!found){finish(false,"bank discovery failed");return;}
             const auto data=file.loadFileAsString();
             if(!file.replaceWithText("<NOT_A_RACK/>")){finish(false,"cache mutation fixture failed");return;}
+            if(!waitForPresetIndex(p)){finish(false,"index scan timeout");return;}
             selector->showPopup();found=false;for(int i=0;i<selector->getNumItems();++i)found|=selector->getItemText(i)==name+"-bank";
             selector->hidePopup();if(found){finish(false,"stale preset index after external edit");return;}
             if(!file.replaceWithText(data)){finish(false,"cache restore fixture failed");return;}
+            if(!waitForPresetIndex(p)){finish(false,"index scan timeout");return;}
             selector->showPopup();found=false;for(int i=0;i<selector->getNumItems();++i)found|=selector->getItemText(i)==name+"-bank";
             selector->hidePopup();file.deleteFile();bank.deleteFile();
             if(!found){finish(false,"preset restoration failed");return;}

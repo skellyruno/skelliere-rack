@@ -231,6 +231,7 @@ int main(int argc, char** argv) {
             struct Fixture{juce::File file;~Fixture(){file.deleteFile();}} fixture{dir.getNonexistentChildFile("Quick4 User Rack", ".skellrack",false)};
             processor.applyFactory(7);if(!processor.saveRackPreset(fixture.file))return 1;
             auto expected=processor.rackPresetSignature();processor.applyFactory(3);
+            if(!waitForPresetIndex(processor))return 1;
             preset->showPopup();int userId=0;for(int i=0;i<preset->getNumItems();++i)if(preset->getItemText(i)==fixture.file.getFileNameWithoutExtension())userId=preset->getItemId(i);
             if(userId<2000||!save("main_preset_menu.png"))return 1;
             preset->hidePopup();preset->setSelectedId(userId,juce::sendNotificationSync);
@@ -238,7 +239,7 @@ int main(int argc, char** argv) {
             processor.apvts.getParameter(processor.knobId(2,0))->setValueNotifyingHost(.01f);
             visit(editor,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))for(int i=0;i<9;++i)ui->refreshLiveState();});
             if(preset->getSelectedId()!=0)return 1;
-            fixture.file.deleteFile();preset->showPopup();if(preset->getNumItems()!=24)return 1;preset->hidePopup();
+            fixture.file.deleteFile();if(!waitForPresetIndex(processor))return 1;preset->showPopup();if(preset->getNumItems()!=24)return 1;preset->hidePopup();
             processor.applyFactory(0);
             std::puts("Managed rack preset discovery, actual selection, edited identity and removal passed");
         }
@@ -416,6 +417,7 @@ int main(int argc, char** argv) {
         if(userEffectDir.createDirectory().failed())return 1;
         struct EffectFixtures{juce::File a,b;~EffectFixtures(){a.deleteFile();b.deleteFile();}} effectFiles{userEffectDir.getNonexistentChildFile("Quick4 Echo", ".skelleffect",false),userEffectDir.getNonexistentChildFile("Quick4 Wrong Module", ".skelleffect",false)};
         if(!processor.saveEffectPreset(1,skl::EchoUnified,effectFiles.a)||!effectFiles.b.replaceWithText("<SKELL_EFFECT version=\"1\" type=\"1\"/>"))return 1;
+        if(!waitForPresetIndex(processor))return 1;
         effect.showModulePresetMenu();bool effectMenu=false;
         visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=3&&c.getWidth()<290)effectMenu=true;});
         if(!effectMenu||!save("effect_preset_menu.png")){std::fprintf(stderr,"Compact effect preset popup missing\n");return 1;}

@@ -158,6 +158,7 @@ public:
     void saveNamedEffectPreset();
     void pollPresetWrite();
     skellcore::presets::PresetWriteWorker::Ticket pendingEffectWrite;
+    int pendingEffectType=skl::Empty;
     std::unique_ptr<juce::AlertWindow> namedEffectDialog;
     bool beginKeyAnalysis(const juce::File& file); // shared file-picker and native QA entrypoint
     std::unique_ptr<juce::FileChooser> effectPresetChooser;

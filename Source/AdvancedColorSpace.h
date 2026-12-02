@@ -103,6 +103,8 @@ public:
         if(!settled){wet=blend(wet,targetWet,slew);bool done=wet==targetWet;
             for(int j=0;j<2;++j){auto& c=current[j];const auto& t=target[j];c.base=blend(c.base,t.base,slew);c.span=blend(c.span,t.span,slew);c.slope=blend(c.slope,t.slope,slew,preserveEnvelope?1e-8:1e-4);c.pan=blend(c.pan,t.pan,slew);c.gain=blend(c.gain,t.gain,slew);
                 step[j]=c.slope/c.span;panL[j]=float((1-c.pan)*.5);panR[j]=float((1+c.pan)*.5);gainL[j]=float(c.gain*(1-c.pan)*.5);gainR[j]=float(c.gain*(1+c.pan)*.5);done=done&&c.base==t.base&&c.span==t.span&&c.slope==t.slope&&c.pan==t.pan&&c.gain==t.gain;}
+            normalizer=1/std::max(1.f,std::max(gainL[0]+gainL[1],gainR[0]+gainR[1]));
+            if(preserveEnvelope)for(int j=0;j<2;++j){float a=std::clamp(1.f-float(std::abs(current[j].slope))*10000.f,0.f,1.f);straightMix[j]=a*a*(3-2*a);}
             settled=done;
         }
         if(preserveEnvelope){
@@ -123,7 +125,7 @@ public:
         // No added transport delay: only the spacing of the wet read heads
         // changes, slowly, when a confident pitch can align the handoff.
         const bool hop=tracker&&tracker->push(channels==1?x:pitchRouter.push(x,y),estimate);
-        float l=0,r=0,lg=0,rg=0;
+        float l=0,r=0;
         for(int j=0;j<2;++j){const auto& c=current[j];
             double span=c.span;
             if(preserveEnvelope){
@@ -139,7 +141,7 @@ public:
                 if(p<=.2||p>=.8)w=0;else if(p>=.3&&p<=.7)w=1;else {const float a=float(.5-.5*std::cos(2*kPi*p));w=std::clamp((a-.5f)*4.f+.5f,0.f,1.f);w=w*w*(3-2*w);}
                 // At zero detune use the requested stationary delay rather
                 // than mixing two frozen heads. Smoothly approach it near zero.
-                float straight=std::clamp(1.f-float(std::abs(c.slope))*10000.f,0.f,1.f);straight=straight*straight*(3-2*straight);
+                const float straight=straightMix[j];
                 if(straight==1.f)voice=readCubic(lines[j],float(c.base));
                 else {voice=w==0.f?readCubic(lines[j],float(c.base+span*q)):w==1.f?readCubic(lines[j],float(c.base+span*p)):w*readCubic(lines[j],float(c.base+span*p))+(1-w)*readCubic(lines[j],float(c.base+span*q));
                     if(straight>0)voice+=straight*(readCubic(lines[j],float(c.base))-voice);}
@@ -147,8 +149,8 @@ public:
             }else {const float a=float(.5-.5*std::cos(2*kPi*p));voice=(a*readCubic(lines[j],float(c.base+span*p))+(1-a)*readCubic(lines[j],float(c.base+span*q)))*float(c.gain);}
             if(preserveEnvelope)for(auto& f:correction[j])voice=f.process(0,voice);
             phase[j]+=preserveEnvelope?c.slope/span:step[j];// The bounded cents and minimum delay span make each increment < 1.
-            if(phase[j]<0.)phase[j]+=1.;else if(phase[j]>=1.)phase[j]-=1.;l+=voice*panL[j];r+=voice*panR[j];lg+=gainL[j];rg+=gainR[j];}
-        const float normalizer=1/std::max(1.f,std::max(lg,rg));l*=normalizer;r*=normalizer;
+            if(phase[j]<0.)phase[j]+=1.;else if(phase[j]>=1.)phase[j]-=1.;l+=voice*panL[j];r+=voice*panR[j];}
+        l*=normalizer;r*=normalizer;
         if(preserveEnvelope){
             // Link wet-only protection before the mono fold. No change to dry
             // or quiet wet signals, no lookahead and no added latency.
@@ -180,6 +182,6 @@ private:
     struct State {double base=864,span=768,slope=0,pan=0,gain=1;};
     static float bounded(float v,float lo,float hi,float def) noexcept{return std::clamp(std::isfinite(v)?v:def,lo,hi);}
     template<class T>static T blend(T old,T want,float p,double epsilon=1e-4) noexcept{return std::abs(old-want)<T(epsilon)?want:want+T(p)*(old-want);}
-    std::unique_ptr<skelly::CausalPitchTracker> tracker;skelly::StereoPitchRouter pitchRouter;float spanAlpha=0;std::array<double,2> syncSpan{},wantSpan{};const bool preserveEnvelope;unsigned envelopeTick=0;float envelopeCoeff=0,envelopeFollow=0,wetRelease=0,wetSafety=1;std::array<float,5>frequency{};std::array<double,5>correctionAlpha{},correctionCos{};std::array<std::array<float,5>,2>envelope{},correctionDb{};std::array<std::array<Biquad,5>,2>analysis{},correction{};double rate=48000;float wet=.25f,targetWet=.25f,slew=0;bool seeded=false,settled=false;std::array<double,2>phase{},step{};std::array<float,2>panL{},panR{},gainL{},gainR{};std::array<State,2> target{},current{};std::array<DelayLine,2> lines;
+    std::unique_ptr<skelly::CausalPitchTracker> tracker;skelly::StereoPitchRouter pitchRouter;float spanAlpha=0;std::array<double,2> syncSpan{},wantSpan{};const bool preserveEnvelope;unsigned envelopeTick=0;float envelopeCoeff=0,envelopeFollow=0,wetRelease=0,wetSafety=1;std::array<float,5>frequency{};std::array<double,5>correctionAlpha{},correctionCos{};std::array<std::array<float,5>,2>envelope{},correctionDb{};std::array<std::array<Biquad,5>,2>analysis{},correction{};double rate=48000;float wet=.25f,targetWet=.25f,slew=0;bool seeded=false,settled=false;std::array<double,2>phase{},step{};float normalizer=1.f;std::array<float,2>straightMix{},panL{},panR{},gainL{},gainR{};std::array<State,2> target{},current{};std::array<DelayLine,2> lines;
 };
 }

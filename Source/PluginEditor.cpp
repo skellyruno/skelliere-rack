@@ -28,43 +28,14 @@ static juce::File presetStartFile(bool save, bool effect){
     if(dir.createDirectory().failed())return juce::File::getSpecialLocation(juce::File::tempDirectory);
     return save?dir.getNonexistentChildFile(effect?"New effect":"New rack",effect?".skelleffect":".skellrack",false):dir;
 }
-// Index only on menu open/save, never in the audio callback or UI timer.
-// Cache root metadata across instances on the message thread. Always enumerate
-// folders (new/deleted/renamed files appear) and validate fully on load.
-struct PresetHeaderEntry {juce::int64 size=0,modified=0;int type=-1;};
-static int readPresetHeader(const juce::File& file,bool effect){
-    const auto size=file.getSize();if(size<=0||size>262144)return -1;
-    static std::map<juce::String,PresetHeaderEntry> cache;
-    constexpr size_t maxEntries=4096;
-    const auto path=file.getFullPathName();const auto modified=file.getLastModificationTime().toMilliseconds();
-    if(const auto it=cache.find(path);it!=cache.end()&&it->second.size==size&&it->second.modified==modified)return it->second.type;
-    juce::XmlDocument doc(file);auto root=doc.getDocumentElement(true);int type=-1;
-    if(root){
-        if(!effect&&root->hasTagName("RACK"))type=Empty;
-        else if(effect&&root->hasTagName("SKELL_EFFECT")&&root->getIntAttribute("version")==1){
-            const int t=root->getIntAttribute("type",-1);if(t>Empty&&t<kNumRackTypes)type=t;
-        }
-    }
-    if(cache.size()>=maxEntries&&cache.find(path)==cache.end())cache.clear();
-    cache[path]={size,modified,type};return type;
+// Menu opens use a completed snapshot and request the next scan. All disk
+// enumeration and XML metadata reads happen on the processor-owned worker.
+void SkellierProcessor::refreshPresetIndex(){
+    presetIndex.request({{presetFolder(false),"*.skellrack","RACK",Empty,Empty+1,-1},
+        {presetFolder(true),"*.skelleffect","SKELL_EFFECT",Empty+1,kNumRackTypes,1}});
 }
-static std::vector<juce::File> userPresetFiles(int effectType=Empty){
-    const bool effect=effectType!=Empty;
-    std::vector<juce::File> files;
-    const auto rootFolder=presetFolder(effect);
-    auto scan=[&](const juce::File& folder){
-    for(const auto& entry:juce::RangedDirectoryIterator(folder,false,effect?"*.skelleffect":"*.skellrack",juce::File::findFiles|juce::File::ignoreHiddenFiles)){
-        const auto file=entry.getFile();
-        if(file.isSymbolicLink()||readPresetHeader(file,effect)!=effectType)continue;
-        files.push_back(file);
-    }
-    };
-    scan(rootFolder);
-    for(const auto& entry:juce::RangedDirectoryIterator(rootFolder,false,"*",juce::File::findDirectories|juce::File::ignoreHiddenFiles)){
-        const auto bank=entry.getFile();if(!bank.isSymbolicLink())scan(bank);
-    }
-    std::sort(files.begin(),files.end(),[&](const auto& a,const auto& b){return a.getRelativePathFrom(rootFolder).compareNatural(b.getRelativePathFrom(rootFolder))<0;});
-    return files;
+static std::vector<juce::File> userPresetFiles(SkellierProcessor& proc,int type=Empty){
+    proc.refreshPresetIndex();return proc.presetIndex.files(type,presetFolder(type!=Empty));
 }
 static constexpr int userPresetFirst=2000, saveNamedPresetId=1003;
 // Bank folders preserve the existing file format. Menu IDs refer to the exact snapshot.
@@ -1077,10 +1048,11 @@ void SlotComponent::showModulePresetMenu(){
         for(int k=0;matches&&k<info(originalType).numKnobs;++k)matches=std::abs(proc.apvts.getRawParameterValue(SkellierProcessor::knobId(index,k))->load()-toNorm(info(originalType).knobs[k],preset.values[size_t(k)]))<1e-5f;
         menu.addItem(j+1,preset.name,true,matches);
     }
-    const auto saved=userPresetFiles(originalType);
+    const auto saved=userPresetFiles(proc,originalType);
     if(!saved.empty()){
         menu.addSeparator();menu.addSubMenu("User presets",userPresetMenu(saved,true));
-    }
+    }else if(!proc.presetIndex.hasSnapshot())menu.addSectionHeader("Scanning user presets - reopen menu");
+    if(proc.presetIndex.limited())menu.addSectionHeader("Library limit reached");
     menu.addSeparator();menu.addItem(saveNamedPresetId,"Save to User presets...");menu.addItem(1001,"Export effect preset...");menu.addItem(1002,"Import effect preset...");
     auto options=juce::PopupMenu::Options().withTargetComponent(&modulePresetButton).withMinimumWidth(208).withStandardItemHeight(24).withMaximumNumColumns(1);
     if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
@@ -1110,6 +1082,7 @@ void SlotComponent::saveNamedEffectPreset(){
         if(safe==nullptr||!safe->namedEffectDialog)return;
         if(result==1&&safe->actionStillValid(originalType,revision)){
             safe->pendingEffectWrite=safe->proc.presetWriter.submit(presetFolder(true),safe->namedEffectDialog->getTextEditorContents("name"),".skelleffect",safe->namedEffectDialog->getTextEditorContents("bank"),safe->proc.effectPresetSignature(safe->index,originalType));
+            if(safe->pendingEffectWrite)safe->pendingEffectType=originalType;
             if(safe->onNotice)safe->onNotice(safe->pendingEffectWrite?"Saving effect preset...":"Could not start preset save");
         }
         juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->namedEffectDialog.reset();});
@@ -1118,6 +1091,7 @@ void SlotComponent::saveNamedEffectPreset(){
 void SlotComponent::pollPresetWrite(){
     if(!pendingEffectWrite||!pendingEffectWrite->ready())return;
     const auto file=pendingEffectWrite->file;pendingEffectWrite.reset();
+    if(file!=juce::File{}){proc.presetIndex.remember(file,pendingEffectType);proc.refreshPresetIndex();}
     if(onNotice)onNotice(file!=juce::File{}?"Effect preset saved: "+file.getFileNameWithoutExtension():"Could not save effect preset");
 }
 void SlotComponent::chooseEffectPresetFile(bool save){
@@ -1619,6 +1593,7 @@ RackUI::RackUI(SkellierProcessor& p)
     for (auto* b : {&prevPreset, &nextPreset, &snapA, &snapB, &snapCopy, &undoBtn, &redoBtn, &clearBtn, &bypassBtn}) addAndMakeVisible(*b);
     // Keep factory IDs stable while showing the empty default first.
     presetBox.getProperties().set("rackPresetMenu",true);
+    proc.refreshPresetIndex();
     rebuildRackPresetMenu(false);
     presetBox.setTextWhenNothingSelected("Custom Rack");
     presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
@@ -1823,7 +1798,7 @@ void RackUI::closeStripDrawer(){stripsToggle.setToggleState(false,juce::dontSend
 void RackUI::saveNamedStrip(const juce::String& name){if(proc.saveStrip(name)){stripName.clear();rebuildStripButtons();say("Saved dream strip: "+name);}else say("Could not save strip. Check folder permissions.");}
 void RackUI::rebuildRackPresetMenu(bool scan){
     // JUCE marks the combo popup active before dispatching mouse-triggered showPopup.
-    if(scan)savedRackPresets=userPresetFiles();
+    if(scan)savedRackPresets=userPresetFiles(proc);
     presetBox.clear(juce::dontSendNotification);
     presetBox.addSectionHeading("LEAD VOCALS");
     for(int i=7;i<14;++i)presetBox.addItem(SkellierProcessor::factoryName(i).replace("Record - ","").replace("Wide Adlibs","Wide Melodic"),i+1);
@@ -1839,7 +1814,8 @@ void RackUI::rebuildRackPresetMenu(bool scan){
     for(int i:{2,6})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
     if(!savedRackPresets.empty()){
         presetBox.addSeparator();presetBox.getRootMenu()->addSubMenu("User presets",userPresetMenu(savedRackPresets,false));
-    }
+    }else if(!proc.presetIndex.hasSnapshot())presetBox.getRootMenu()->addSectionHeader("Scanning user presets - reopen menu");
+    if(proc.presetIndex.limited())presetBox.getRootMenu()->addSectionHeader("Library limit reached");
     presetBox.addSeparator();
     presetBox.addItem("Save to User presets...",saveNamedPresetId);
     presetBox.addItem("Export rack preset...",1001);
@@ -1870,6 +1846,7 @@ void RackUI::pollRackPresetWrite(){
         // Do not mislabel edits made while the write was in flight. Update the
         // known file list without a synchronous full directory scan.
         if(proc.rackPresetSignature()==pendingRackSnapshot){activeRackPreset=file;activeRackIdentity=proc.rackPresetIdentity();}
+        proc.presetIndex.remember(file,Empty);proc.refreshPresetIndex();
         if(std::find(savedRackPresets.begin(),savedRackPresets.end(),file)==savedRackPresets.end())savedRackPresets.push_back(file);
         const auto root=presetFolder(false);
         std::sort(savedRackPresets.begin(),savedRackPresets.end(),[&](const auto& a,const auto& b){return a.getRelativePathFrom(root).compareNatural(b.getRelativePathFrom(root))<0;});
