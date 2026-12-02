@@ -7,6 +7,7 @@
 #include "SignatureEffects.h"
 #include "KeyFileAnalysis.h"
 #include <map>
+#include <SkellCore/PresetWorkflow.h>
 
 using namespace skl;
 using namespace skl::ui;
@@ -77,34 +78,15 @@ static juce::PopupMenu userPresetMenu(const std::vector<juce::File>& files,bool 
     for(auto& bank:banks)menu.addSubMenu(bank.first,bank.second);
     return menu;
 }
-// A duplicate name creates a distinct file; never silently replace a preset.
+// The shared core owns path validation and the non-native dialog policy.
 static juce::File namedPresetFile(juce::String name,bool effect,juce::String bank={}){
-    name=juce::File::createLegalFileName(name.trim()).trim();
-    const juce::String ext=effect?".skelleffect":".skellrack";
-    if(name.endsWithIgnoreCase(ext))name=name.dropLastCharacters(ext.length()).trim();
-    name=name.trimCharactersAtStart(". ").trimCharactersAtEnd(". ");
-    if(name.isEmpty())return {};
-    const auto device=name.upToFirstOccurrenceOf(".",false,false).toUpperCase();
-    if(device=="CON"||device=="PRN"||device=="AUX"||device=="NUL"
-       ||((device.startsWith("COM")||device.startsWith("LPT"))&&device.length()==4&&device.substring(3).containsOnly("123456789")))return {};
-    auto dir=presetFolder(effect);if(dir.createDirectory().failed())return {};
-    bank=bank.trim();if(bank.isNotEmpty()){
-        if(bank!=juce::File::createLegalFileName(bank)||bank.containsAnyOf("/\\:")||bank.startsWithChar('.')||bank.endsWithChar('.')||bank.length()>80)return {};
-        const auto reserved=bank.upToFirstOccurrenceOf(".",false,false).toUpperCase();
-        if(reserved=="CON"||reserved=="PRN"||reserved=="AUX"||reserved=="NUL"||((reserved.startsWith("COM")||reserved.startsWith("LPT"))&&reserved.length()==4&&reserved.substring(3).containsOnly("123456789")))return {};
-        dir=dir.getChildFile(bank);if(dir.isSymbolicLink()||dir.createDirectory().failed())return {};
-    }
-    return dir.getNonexistentChildFile(name.substring(0,100),ext,true);
+    return skellcore::presets::namedSaveTarget(presetFolder(effect),name,effect?".skelleffect":".skellrack",bank);
 }
 static void preparePresetNameDialog(juce::AlertWindow& dialog,juce::Component& parent,const juce::String& initial){
     dialog.setColour(juce::AlertWindow::backgroundColourId,Colour(0xff211e19));
     dialog.setColour(juce::AlertWindow::textColourId,Colour(0xffe5d9bf));
     dialog.setColour(juce::AlertWindow::outlineColourId,Colour(0xff746348));
-    dialog.addTextEditor("name",initial,"Name");
-    dialog.addTextEditor("bank",{},"Bank (optional; e.g. Favorites)");
-    dialog.addButton("Save",1,juce::KeyPress(juce::KeyPress::returnKey));
-    dialog.addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
-    parent.addAndMakeVisible(dialog);dialog.centreWithSize(dialog.getWidth(),dialog.getHeight());
+    skellcore::presets::prepareNamedDialog(dialog,parent,initial,true);
 }
 
 // A single measured aggregate output peak, not invented stereo channels.
@@ -1103,7 +1085,7 @@ void SlotComponent::showModulePresetMenu(){
     if(!saved.empty()){
         menu.addSeparator();menu.addSubMenu("User presets",userPresetMenu(saved,true));
     }
-    menu.addSeparator();menu.addItem(saveNamedPresetId,"Save to User presets...");menu.addItem(1001,"Save effect preset...");menu.addItem(1002,"Load effect preset...");
+    menu.addSeparator();menu.addItem(saveNamedPresetId,"Save to User presets...");menu.addItem(1001,"Export effect preset...");menu.addItem(1002,"Import effect preset...");
     auto options=juce::PopupMenu::Options().withTargetComponent(&modulePresetButton).withMinimumWidth(208).withStandardItemHeight(24).withMaximumNumColumns(1);
     if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
     juce::Component::SafePointer<SlotComponent> safe(this);
@@ -1140,17 +1122,19 @@ void SlotComponent::saveNamedEffectPreset(){
 void SlotComponent::chooseEffectPresetFile(bool save){
     const int originalType=type;const auto revision=proc.slotRevision(index);
     if(effectPresetChooser||namedEffectDialog)return;
-    effectPresetChooser=std::make_unique<juce::FileChooser>(save?"Save effect preset":"Load effect preset",presetStartFile(save,true),"*.skelleffect",false,false,findParentComponentOfClass<RackUI>());
+    auto* parent=findParentComponentOfClass<RackUI>();if(!parent)return;
+    effectPresetChooser=skellcore::presets::embeddedChooser(*parent,save?"Export effect preset":"Import effect preset",presetStartFile(save,true),"*.skelleffect");
     juce::Component::SafePointer<SlotComponent> safe(this);
-    effectPresetChooser->launchAsync((save?juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::warnAboutOverwriting:juce::FileBrowserComponent::openMode)|juce::FileBrowserComponent::canSelectFiles,[safe,save,originalType,revision](const juce::FileChooser& chooser){
+    effectPresetChooser->launchAsync(skellcore::presets::chooserFlags(save),[safe,save,originalType,revision](const juce::FileChooser& chooser){
         if(safe==nullptr)return;auto file=chooser.getResult();if(file!=juce::File{}&&safe->actionStillValid(originalType,revision)){
-            if(save&&!file.hasFileExtension("skelleffect"))file=file.withFileExtension("skelleffect");
-            const bool ok=save?safe->proc.saveEffectPreset(safe->index,originalType,file):safe->proc.loadEffectPreset(safe->index,originalType,file);
-            if(safe->onNotice)safe->onNotice(ok?(save?"Effect preset saved":"Effect preset loaded"):"Invalid effect preset or file error");safe->repaint();
+            if(save)file=skellcore::presets::selectedSaveTarget(file,".skelleffect");
+            const bool ok=file!=juce::File{}&&(save?safe->proc.saveEffectPreset(safe->index,originalType,file):safe->proc.loadEffectPreset(safe->index,originalType,file));
+            if(safe->onNotice)safe->onNotice(ok?(save?"Effect preset saved":"Effect preset loaded"):(file==juce::File{}?"Choose a different file name or confirm the exact extension":"Invalid effect preset or file error"));safe->repaint();
         }
         // Dispose after the chooser's callback returns.
         juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->effectPresetChooser.reset();});
     });
+    skellcore::presets::styleEmbeddedChooser(*parent,Colour(0xff211e19));
 }
 void SlotComponent::showSlotMenu(juce::Point<int> anchor){
     if(proc.slotType(index)!=type)rebuild();
@@ -1856,8 +1840,8 @@ void RackUI::rebuildRackPresetMenu(bool scan){
     }
     presetBox.addSeparator();
     presetBox.addItem("Save to User presets...",saveNamedPresetId);
-    presetBox.addItem("Save rack preset...",1001);
-    presetBox.addItem("Load rack preset...",1002);
+    presetBox.addItem("Export rack preset...",1001);
+    presetBox.addItem("Import rack preset...",1002);
     refreshPresetDisplay(true);
 }
 void RackUI::saveNamedRackPreset(){
@@ -1879,17 +1863,18 @@ void RackUI::saveNamedRackPreset(){
 }
 void RackUI::chooseRackPresetFile(bool save){
     if(rackPresetChooser||namedRackDialog)return;
-    rackPresetChooser=std::make_unique<juce::FileChooser>(save?"Save rack preset":"Load rack preset",presetStartFile(save,false),"*.skellrack",false,false,this);
+    rackPresetChooser=skellcore::presets::embeddedChooser(*this,save?"Export rack preset":"Import rack preset",presetStartFile(save,false),"*.skellrack");
     juce::Component::SafePointer<RackUI> safe(this);
-    rackPresetChooser->launchAsync((save?juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::warnAboutOverwriting:juce::FileBrowserComponent::openMode)|juce::FileBrowserComponent::canSelectFiles,[safe,save](const juce::FileChooser& chooser){
+    rackPresetChooser->launchAsync(skellcore::presets::chooserFlags(save),[safe,save](const juce::FileChooser& chooser){
         if(safe==nullptr)return;auto file=chooser.getResult();if(file!=juce::File{}){
-            if(save&&!file.hasFileExtension("skellrack"))file=file.withFileExtension("skellrack");
-            const bool ok=save?safe->proc.saveRackPreset(file):safe->proc.loadRackPreset(file);
+            if(save)file=skellcore::presets::selectedSaveTarget(file,".skellrack");
+            const bool ok=file!=juce::File{}&&(save?safe->proc.saveRackPreset(file):safe->proc.loadRackPreset(file));
             if(ok){safe->activeRackPreset=file;safe->activeRackIdentity=safe->proc.rackPresetIdentity();safe->rebuildRackPresetMenu();}
-            safe->say(ok?(save?"Rack preset saved: ":"Rack preset loaded: ")+file.getFileNameWithoutExtension():"Invalid rack preset or file error");safe->refreshPresetDisplay();
+            safe->say(ok?(save?"Rack preset saved: ":"Rack preset loaded: ")+file.getFileNameWithoutExtension():(file==juce::File{}?"Choose a different file name or confirm the exact extension":"Invalid rack preset or file error"));safe->refreshPresetDisplay();
         }
         juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->rackPresetChooser.reset();});
     });
+    skellcore::presets::styleEmbeddedChooser(*this,Colour(0xff211e19));
 }
 void RackUI::refreshPresetDisplay(bool force){
     if(!force&&presetBox.isPopupActive())return;

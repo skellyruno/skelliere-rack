@@ -63,7 +63,7 @@ int main(){
     const float attack=onePole(sr,30),release=onePole(sr,160),rider=onePole(sr,realOf(LevelUnified,4,controls));
     const float angle=(realOf(LevelUnified,1,controls)+1.f)*float(kPi*.25);
     const float leftPan=std::cos(angle),rightPan=std::sin(angle),trim=realOf(LevelUnified,0,controls);
-    float energy=0,gain=0,mode=0;int samples=0;
+    float energy=0,gain=0,mode=0;int samples=0;float maxSampleError=0,maxMeterError=0;
     const float step=float(1/(.025*sr));
     for(int block=0;block<700;++block){const int n=1+(block*71)%257;controls[5]=block>=200&&block<420?1.f:0.f;
         float l[257],r[257],expectedL[257],expectedR[257];
@@ -77,9 +77,15 @@ int main(){
             expectedL[i]=sane(x+1.f*(a-x));expectedR[i]=sane(y+1.f*(b-y));
         }
         float* pointers[]={l,r};juce::AudioBuffer<float> audio(pointers,channels,0,n);m.process(audio,controls,true);
-        for(int i=0;i<n;++i){check(l[i]==expectedL[i],"Level scalar manual/rider left mismatch");if(channels==2)check(r[i]==expectedR[i],"Level scalar manual/rider right mismatch");}
-        check(m.meter()==gain,"Level scalar meter mismatch");samples+=n;
+        // The independent reference and module may contract different operations
+        // or use constant-folded libm coefficients. Compare their numerical
+        // values within a sub-micro sample bound, not a compiler-specific bit
+        // pattern. The unchanged legacy/optimized parity and block tests are separate.
+        for(int i=0;i<n;++i){maxSampleError=std::max(maxSampleError,std::abs(l[i]-expectedL[i]));if(channels==2)maxSampleError=std::max(maxSampleError,std::abs(r[i]-expectedR[i]));}
+        maxMeterError=std::max(maxMeterError,std::abs(m.meter()-gain));samples+=n;
     }
+    std::printf("Level independent reference %d Hz / %d ch: max sample %.9g, meter %.9g dB\n",sr,channels,maxSampleError,maxMeterError);
+    check(maxSampleError<=5.e-7f&&maxMeterError<=2.e-5f,"Level scalar manual/rider numerical mismatch");
  }
  std::puts("Consolidated modes, 31 active catalog, latency/bypass and functional DSP checks passed");
 }

@@ -599,15 +599,36 @@ public:
         setColour(juce::TextEditor::outlineColourId, Colour(0xff000000));
         setColour(juce::TextEditor::focusedOutlineColourId, pal::amber);
         setColour(juce::CaretComponent::caretColourId, pal::amber);
+        setColour(juce::TextEditor::highlightColourId, Colour(0xff615039));
+        setColour(juce::TextEditor::highlightedTextColourId, pal::ink);
+        setColour(juce::DirectoryContentsDisplayComponent::textColourId, pal::ink);
+        setColour(juce::DirectoryContentsDisplayComponent::highlightColourId, Colour(0xff4b4031));
+        setColour(juce::DirectoryContentsDisplayComponent::highlightedTextColourId, pal::ink);
+        setColour(juce::ListBox::backgroundColourId, Colour(0xff1b1916));
         setColour(juce::ScrollBar::thumbColourId, Colour(0xff5b5e64));
         setColour(juce::ScrollBar::backgroundColourId, Colour(0xff0c0d0e));
     }
 
+    void drawFileBrowserRow(Graphics& g,int w,int h,const juce::File&,const juce::String& name,juce::Image* icon,
+        const juce::String& size,const juce::String& date,bool directory,bool selected,int,juce::DirectoryContentsDisplayComponent&) override {
+        if(selected){g.setColour(Colour(0xff4b4031));g.fillAll();}
+        if(icon&&icon->isValid())g.drawImageWithin(*icon,3,2,24,h-4,juce::RectanglePlacement::centred|juce::RectanglePlacement::onlyReduceInSize,false);
+        else if(auto* image=directory?getDefaultFolderImage():getDefaultDocumentFileImage())image->drawWithin(g,juce::Rectangle<float>(3.f,2.f,24.f,float(h-4)),juce::RectanglePlacement::centred,1.f);
+        const int end=(!directory&&w>450)?int(w*.66f):w-6;
+        g.setColour(pal::ink);g.setFont(font(13.f));g.drawFittedText(name,32,0,juce::jmax(1,end-34),h,juce::Justification::centredLeft,1);
+        if(!directory&&w>450){const int split=int(w*.79f);g.setColour(Colour(0xffb1a48e));g.setFont(font(10.5f));
+            g.drawFittedText(size,end,0,juce::jmax(1,split-end-5),h,juce::Justification::centredRight,1);
+            g.drawFittedText(date,split,0,juce::jmax(1,w-split-6),h,juce::Justification::centredRight,1);}
+    }
     juce::Font getTextButtonFont(juce::TextButton&, int) override { return font(13.0f, true); }
     juce::Font getComboBoxFont(juce::ComboBox& box) override { return font(box.getProperties().contains("rackPresetMenu")?15.0f:17.0f); }
     void positionComboBoxText(juce::ComboBox& box,juce::Label& label) override {
-        label.setBounds(6,1,juce::jmax(1,box.getWidth()-28),juce::jmax(1,box.getHeight()-2));
-        label.setFont(getComboBoxFont(box));label.setJustificationType(juce::Justification::centred);
+        const auto labelFont=getComboBoxFont(box);
+        // Long user preset names should remain a single readable line, not
+        // split into two tiny rows in the main rack header.
+        const int height=box.getProperties().contains("rackPresetMenu")?juce::jmin(juce::jmax(1,box.getHeight()-2),juce::roundToInt(labelFont.getHeight())+2):juce::jmax(1,box.getHeight()-2);
+        label.setBounds(6,(box.getHeight()-height)/2,juce::jmax(1,box.getWidth()-28),height);
+        label.setFont(labelFont);label.setMinimumHorizontalScale(.85f);label.setJustificationType(juce::Justification::centred);
     }
     juce::PopupMenu::Options getOptionsForComboBoxPopupMenu(juce::ComboBox& box,juce::Label& label) override {
         auto options=juce::LookAndFeel_V4::getOptionsForComboBoxPopupMenu(box,label);
@@ -625,6 +646,11 @@ public:
     static bool rackMenu(const juce::PopupMenu::Options& options){
         const auto* target=options.getTargetComponent();
         return target&&target->getProperties().contains("rackPresetMenu");
+    }
+    // The three-column engraved frame needs its own gutter, especially at the
+    // bottom. Submenus retain JUCE's compact spacing.
+    int getPopupMenuBorderSizeWithOptions(const juce::PopupMenu::Options& options) override {
+        return rackMenu(options)?10:juce::LookAndFeel_V4::getPopupMenuBorderSizeWithOptions(options);
     }
     juce::Font getPopupMenuFont() override { return font(14.0f); }
     void getIdealPopupMenuItemSize(const juce::String& name,bool separator,int standardHeight,int& w,int& h) override {
