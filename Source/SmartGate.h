@@ -19,17 +19,22 @@ public:
     }
     float meter()const override{return gr.load(std::memory_order_relaxed);}
     void process(juce::AudioBuffer<float>& b,const float* k,bool active) override {
+        processKeyed(b,k,active,nullptr,nullptr);
+    }
+    void processKeyed(juce::AudioBuffer<float>& b,const float* k,bool active,const float* keyL,const float* keyR) {
         const int ch=std::min(2,b.getNumChannels()),n=b.getNumSamples();if(!ch||!n)return;
         const int count=info(type).numKnobs;float target[6]{};for(int j=0;j<count;++j)target[j]=std::isfinite(k[j])?std::clamp(k[j],0.f,1.f):defaultNorm(type,j);
         if(!seed){std::copy(target,target+count,p);update();gainDb=-range;wet=active?1.f:0.f;seed=true;}
         const float step=float(1/(.025*rate)),fade=float(1/(.005*rate));
         float* l=b.getWritePointer(0);float* r=ch==2?b.getWritePointer(1):nullptr;
+        bool ramping=!std::equal(target,target+count,p);
         for(int i=0;i<n;++i){
-            for(int j=0;j<count;++j){const float next=p[j]+std::clamp(target[j]-p[j],-step,step);dirty|=next!=p[j];p[j]=next;}
+            if(ramping){ramping=false;for(int j=0;j<count;++j){const float next=p[j]+std::clamp(target[j]-p[j],-step,step);dirty|=next!=p[j];p[j]=next;ramping|=next!=target[j];}}
             if((updateCounter++&31)==0&&dirty){update();dirty=false;}
             const float x=sane(l[i]),y=r?sane(r[i]):x;
-            const float a=lp.process(0,hp.process(0,std::clamp(x,-8.f,8.f)));
-            const float d=r?lp.process(1,hp.process(1,std::clamp(y,-8.f,8.f))):a;
+            const float keyX=keyL?sane(keyL[i]):x,keyY=keyL?(keyR?sane(keyR[i]):keyX):y;
+            const float a=lp.process(0,hp.process(0,std::clamp(keyX,-8.f,8.f)));
+            const float d=(keyL?keyR!=nullptr:r!=nullptr)?lp.process(1,hp.process(1,std::clamp(keyY,-8.f,8.f))):a;
             const float square=std::max(a*a,d*d);
             energy=square+rmsPole*(energy-square);peak=std::max(std::max(std::abs(a),std::abs(d)),peak*peakPole);
             frameEnergy+=square;framePeak=std::max(framePeak,std::max(std::abs(a),std::abs(d)));
@@ -47,12 +52,13 @@ public:
             }
             const float detected=std::max(std::sqrt(std::max(energy,0.f)),peak*.55f);
             if(detected>=trigger){open=true;holdLeft=holdSamples;}
-            else if(open&&detected>=trigger*.70f)holdLeft=holdSamples;
+            else if(open&&detected>=trigger*(type==NoiseGateUnified?.85f:.70f))holdLeft=holdSamples;
             else if(holdLeft>0)--holdLeft;
             else open=false;
             // A short soft opening knee preserves low-level consonant onsets
             // without requiring lookahead. Fully closed noise still receives Range.
-            const float near=std::clamp((detected/trigger-.45f)/.55f,0.f,1.f);
+            const float knee=type==NoiseGateUnified?.82f:.45f;
+            const float near=std::clamp((detected/trigger-knee)/(1.f-knee),0.f,1.f);
             const float desired=open?0.f:-range*(1.f-near)*(1.f-near),coef=desired>gainDb?openPole:closePole;
             gainDb=desired+coef*(gainDb-desired);
             wet+=std::clamp((active?1.f:0.f)-wet,-fade,fade);

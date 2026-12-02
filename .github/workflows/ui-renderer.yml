@@ -2,9 +2,9 @@ name: Skelliere Rack / Real JUCE editor screenshot
 on:
   push:
     branches: [main]
-    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackCaptureArgs.h', 'tests/test_rack_capture_args.cpp', '.github/workflows/ui-renderer.yml']
+    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackRealtimeAudit.h', 'tools/analysis/rt_audit_summary.py', 'tools/analysis/test_rt_audit_summary.py', 'tools/RackCaptureArgs.h', 'tools/RackInteractionFilm.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', 'tests/ProcessorRegression.h', 'tests/ManagedPresetUiRegression.h', '.github/workflows/ui-renderer.yml']
   pull_request:
-    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackCaptureArgs.h', 'tests/test_rack_capture_args.cpp', '.github/workflows/ui-renderer.yml']
+    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackRealtimeAudit.h', 'tools/analysis/rt_audit_summary.py', 'tools/analysis/test_rt_audit_summary.py', 'tools/RackCaptureArgs.h', 'tools/RackInteractionFilm.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', 'tests/ProcessorRegression.h', 'tests/ManagedPresetUiRegression.h', '.github/workflows/ui-renderer.yml']
   workflow_dispatch:
 
 concurrency:
@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Test capture inventory validation
+        run: python -m unittest discover -s tests -p test_editor_captures.py -v
       - name: Configure real Skelliere editor screenshot renderer
         run: cmake -S . -B build -A x64 -DSKELLIERE_BUILD_UI_RENDERER=ON
       - name: Compile actual-editor renderer
@@ -35,15 +37,46 @@ jobs:
           name: Skelliere-Local-Windows-Editor-Renderer
           path: local-renderer/
           if-no-files-found: error
-      - name: Capture four real Quick4 scenes first
+      - name: Validate diagnostic timing schema (not a hardware timing gate)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build -Recurse -File -Filter SkelliereRackUIRenderer.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Missing diagnostic executable' }
+          python -m unittest discover -s tools/analysis -p test_rt_audit_summary.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic analyzer tests failed' }
+          New-Item -ItemType Directory -Force realtime-audit | Out-Null
+          & $exe.FullName --rt-audit realtime-audit/rack.csv 192000 257 2 300 burst rack 1
+          if ($LASTEXITCODE -ne 0) { throw 'Native rack timing smoke failed' }
+          & $exe.FullName --rt-audit realtime-audit/control.csv 192000 257 2 300 paced control 0
+          if ($LASTEXITCODE -ne 0) { throw 'Fixed-work timing smoke failed' }
+          python tools/analysis/rt_audit_summary.py realtime-audit/rack.csv realtime-audit/control.csv --expected 300 --output realtime-audit/summary.json
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic trace validation failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Skelliere-Realtime-Diagnostic-Smoke
+          path: realtime-audit/*
+          if-no-files-found: error
+      - name: Verify managed preset name dialogs
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build -Recurse -File -Filter SkelliereRackUIRenderer.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Missing preset regression executable' }
+          New-Item -ItemType Directory -Force preset-ui | Out-Null
+          & $exe.FullName --preset-save-test (Join-Path (Get-Location) 'preset-ui/save_dialog.png')
+          if ($LASTEXITCODE -ne 0) { throw "Managed preset dialog test failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Skelliere-Managed-Preset-UI
+          path: preset-ui/*
+          if-no-files-found: error
+      - name: Capture Quick4 scenes and actual startup preset menu
         shell: pwsh
         run: |
           $exe = Get-ChildItem build -Recurse -File -Filter SkelliereRackUIRenderer.exe | Select-Object -First 1
           & $exe.FullName --output (Join-Path (Get-Location) 'quick4')
           if ($LASTEXITCODE -ne 0) { throw "Quick4 failed: $LASTEXITCODE" }
-          $manifest = Get-Content quick4/manifest.json -Raw | ConvertFrom-Json
-          if ($manifest.count -ne 4) { throw 'Quick4 scene count mismatch' }
-          if (-not (Test-Path quick4/contact-sheet.png)) { throw 'Quick4 contact sheet missing' }
+          python tools/validate_editor_captures.py quick4 --mode quick
+          if ($LASTEXITCODE -ne 0) { throw "Quick4 evidence validation failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@v4
         with:
           name: Skelliere-Quick4-Real-UI
@@ -57,11 +90,8 @@ jobs:
           if (-not $exe) { throw 'SkelliereRackUIRenderer.exe missing' }
           & $exe.FullName --output (Join-Path (Get-Location) 'ui-screenshots') --full
           if ($LASTEXITCODE -ne 0) { throw "Renderer failed: $LASTEXITCODE" }
-          if (@(Get-ChildItem ui-screenshots -Filter *.png).Count -ne 45) { throw 'Expected forty-five real-editor screenshots' }
-          if (-not (Test-Path ui-screenshots/manifest.json)) { throw 'Screenshot manifest missing' }
-          $manifest = Get-Content ui-screenshots/manifest.json -Raw | ConvertFrom-Json
-          if ($manifest.count -ne 45) { throw 'Screenshot manifest count mismatch' }
-          if (-not (Test-Path ui-screenshots/performance.csv)) { throw 'Missing UI/processor benchmark' }
+          python tools/validate_editor_captures.py ui-screenshots --mode full
+          if ($LASTEXITCODE -ne 0) { throw "Full editor evidence validation failed: $LASTEXITCODE" }
       - name: Export actual editor evidence for connected review
         run: python tools/ci_editor_evidence.py ui-screenshots
       - uses: actions/upload-artifact@v4
@@ -71,3 +101,16 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Capture full effect identity catalog
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build -Recurse -File -Filter SkelliereRackUIRenderer.exe | Select-Object -First 1
+          & $exe.FullName --output (Join-Path (Get-Location) 'effect-catalog') --consolidated
+          if ($LASTEXITCODE -ne 0) { throw "Effect catalog failed: $LASTEXITCODE" }
+          foreach ($group in 1..8) { if (-not (Test-Path "effect-catalog/identity_$group.png")) { throw "Missing catalog group $group" } }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Skelliere-Effect-Identity-Catalog
+          path: effect-catalog/*
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,11 @@
+#include "../Source/RackModuleFactory.h"
+#include "../Source/RackPresets.h"
+#include <cassert>
+#include <cstdio>
+using namespace skl;
+static void fill(float* p,int t,const std::vector<std::pair<int,float>>& set){for(int j=0;j<info(t).numKnobs;++j)p[j]=defaultNorm(t,j);for(const auto& kv:set)p[kv.first]=toNorm(info(t).knobs[kv.first],kv.second);}
+int main(){static_assert(SKELLIERE_SHARED_FLANG&&importedAvailable(FlangNative));
+const auto& underground=factory().at(11);assert(underground.slots.at(5).type==FlangNative);assert(underground.slots.at(6).type==EchoUnified);float k[6]{};fill(k,EchoUnified,underground.slots.at(6).set);assert(realOf(EchoUnified,5,k)==4);assert(std::lround(k[0]*5)==3);
+for(double sr:{44100.,48000.,96000.,192000.})for(double bpm:{90.,120.,150.}){auto m=makeRackModule(EchoUnified);m->prepare(sr,257,2);m->setTempo(bpm);int d=int(std::lround(sr*60/bpm));std::vector<float>l(3*d+256),r(l.size());l[0]=r[0]=.5f;float*ptr[]={l.data(),r.data()};for(int i=0;i<int(l.size());i+=257){juce::AudioBuffer<float>b(ptr,2,i,std::min(257,int(l.size())-i));m->process(b,k,true);}auto peak=[&](const auto& a,int i){float p=0;for(int j=i-4;j<i+64;++j)p=std::max(p,std::abs(a[j]));return p;};float first=peak(l,d),firstR=peak(r,d),second=peak(r,d*2),secondL=peak(l,d*2),third=peak(l,d*3);assert(first>.01f&&second>.005f&&third>.001f&&firstR<1e-6f&&secondL<1e-6f);printf("%g Hz %g BPM %d samples: L %.4f R %.4f L %.4f\n",sr,bpm,d,first,second,third);}
+float fk[6]{};fill(fk,FlangNative,underground.slots.at(5).set);assert(std::abs(realOf(FlangNative,5,fk)-.12f)<1e-6f);for(double sr:{44100.,48000.,96000.,192000.})for(int mode=0;mode<4;++mode){auto m=makeRackModule(FlangNative);m->prepare(sr,257,2);fk[0]=float(mode)/3.f;std::vector<float>l(8193),r(l.size());for(size_t i=0;i<l.size();++i)l[i]=r[i]=.22f*std::sin(2*kPi*230*i/sr);auto dry=l;float*ptr[]={l.data(),r.data()};for(int i=0;i<int(l.size());i+=257){juce::AudioBuffer<float>b(ptr,2,i,std::min(257,int(l.size())-i));m->process(b,fk,true);}double error=0;for(size_t i=0;i<l.size();++i){assert(std::isfinite(l[i])&&std::isfinite(r[i]));error+=std::abs(l[i]-dry[i])+std::abs(r[i]-dry[i]);}assert(error>1);printf("%g Hz native Flang mode %d mean absolute delta %.6f\n",sr,mode,error/(2*l.size()));}
+puts("Native Flang and host-synced ping-pong checks passed");}

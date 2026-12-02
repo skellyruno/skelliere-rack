@@ -5,7 +5,7 @@ namespace skl::ui {
 // state and writes the same dedicated parameter consumed by the audio thread.
 class NativePanel final:public juce::Component,private juce::Timer {
 public:
-    NativePanel(SkellierProcessor& owner,int slot,int effect):p(owner),s(slot),type(effect){
+    NativePanel(SkellierProcessor& owner,int slot,int effect):p(owner),s(slot),type(effect),revision(owner.slotRevision(slot)){
         const int idsDelay[]={nDelayModel,nDelayBanks,nDelayTrim};
         const int idsGlitch[]={nGlitchStyle,nGlitchCount,nGlitchRate,nGlitchChaos,nGlitchSwing,nGlitchSeed,nGlitchLock,nGlitchSource,nGlitchTrim};
         if(type==DelayNative){for(int id:idsDelay)addControl(id);setSize(500,240);}
@@ -35,7 +35,7 @@ public:
     }
 private:
     struct Control {int id=0;juce::Label label;juce::ComboBox combo;juce::Slider slider;};
-    bool valid()const noexcept{return p.slotType(s)==type;}
+    bool valid()const noexcept{return p.slotType(s)==type&&p.slotRevision(s)==revision;}
     float norm(int id)const noexcept{return p.apvts.getRawParameterValue(SkellierProcessor::nativeId(s,id))->load(std::memory_order_relaxed);}
     float real(int id)const noexcept{return nativeReal(id,norm(id));}
     int stepCount()const noexcept{return int(real(nGlitchCount));}
@@ -45,10 +45,10 @@ private:
         if(spec.names){auto names=juce::StringArray::fromTokens(spec.names,",","");for(int j=0;j<names.size();++j)c->combo.addItem(names[j],j+1);addAndMakeVisible(c->combo);c->combo.setComponentID("native.control."+juce::String(id));styleCombo(c->combo);auto* control=c.get();c->combo.onChange=[this,control,spec]{if(valid()&&control->combo.getSelectedId()>0)p.editNativeControl(s,type,control->id,float(control->combo.getSelectedId()-1)/float(spec.steps-1));refresh();};}
         else {c->slider.setRange(spec.lo,spec.hi,spec.steps>1?1.:spec.unit==Unit::Db?.1:spec.unit==Unit::Pct?.01:0.);c->slider.setSliderStyle(juce::Slider::LinearHorizontal);c->slider.setTextBoxStyle(juce::Slider::TextBoxRight,false,66,25);c->slider.setChangeNotificationOnlyOnRelease(true);if(spec.unit==Unit::Pct){c->slider.textFromValueFunction=[](double x){return juce::String(x*100.,0)+" %";};c->slider.valueFromTextFunction=[](const juce::String& text){return text.getDoubleValue()*.01;};c->slider.updateText();}if(spec.unit==Unit::Db)c->slider.setTextValueSuffix(" dB");auto* control=c.get();c->slider.onValueChange=[this,control,spec]{if(valid())p.editNativeControl(s,type,control->id,float((control->slider.getValue()-spec.lo)/(spec.hi-spec.lo)));};addAndMakeVisible(c->slider);c->slider.setComponentID("native.control."+juce::String(id));styleSlider(c->slider);}
         controls.push_back(std::move(c));}
-    void refresh(){if(!valid()){setEnabled(false);return;}for(auto& c:controls){if(c->combo.isVisible())c->combo.setSelectedId(int(real(c->id))+1,juce::dontSendNotification);else if(!c->slider.isMouseButtonDown()){c->slider.setValue(real(c->id),juce::dontSendNotification);c->slider.updateText();}if(c->id==nDelayBanks)c->slider.setEnabled(int(real(nDelayModel))==2);}
+    void refresh(){if(!valid()){setEnabled(false);stopTimer();if(auto* box=findParentComponentOfClass<juce::CallOutBox>())box->dismiss();return;}for(auto& c:controls){if(c->combo.isVisible())c->combo.setSelectedId(int(real(c->id))+1,juce::dontSendNotification);else if(!c->slider.isMouseButtonDown()){c->slider.setValue(real(c->id),juce::dontSendNotification);c->slider.updateText();}if(c->id==nDelayBanks)c->slider.setEnabled(int(real(nDelayModel))==2);}
         if(type==GlitchNative){selected=std::clamp(selected,0,stepCount()-1);const char* names[]={"0","1","A","R"};const unsigned colours[]={0xff30332e,0xff496d42,0xff826437,0xff5d4b76};for(int j=0;j<32;++j){const int st=int(real(nGlitchState+j));auto& b=steps[j];b.setButtonText(juce::String(j+1).paddedLeft('0',2)+" "+names[st]+" "+juce::String(real(nGlitchProbability+j)*100,0)+"%");b.setColour(juce::TextButton::buttonColourId,juce::Colour(colours[st]).brighter(j==selected?.22f:0.f));b.setEnabled(j<stepCount());}stepSelect.setSelectedId(selected+1,juce::dontSendNotification);if(!probability.isMouseButtonDown())probability.setValue(real(nGlitchProbability+selected)*100,juce::dontSendNotification);trigger.setEnabled(int(real(nGlitchSource))==2);}
         repaint();}
     void timerCallback() override{refresh();}
-    SkellierProcessor& p;int s,type,selected=0;std::vector<std::unique_ptr<Control>> controls;std::array<juce::TextButton,32> steps;juce::ComboBox stepSelect;juce::Slider probability;juce::TextButton trigger;
+    SkellierProcessor& p;int s,type,selected=0;uint32_t revision;std::vector<std::unique_ptr<Control>> controls;std::array<juce::TextButton,32> steps;juce::ComboBox stepSelect;juce::Slider probability;juce::TextButton trigger;
 };
 }
