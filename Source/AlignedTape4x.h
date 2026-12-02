@@ -19,7 +19,7 @@ public:
         // r starts at zero and advances four entries per call, so this group
         // cannot wrap within the four stores. Preserve history for reactivation.
         if(!(amount>0)){
-            for(int j=0;j<4;++j)s.residual[s.r+j]=0;
+            for(int j=0;j<4;++j){s.residual[63-s.r-j]=0;s.residual[127-s.r-j]=0;}
             s.r=(s.r+4)&63;s.w=(s.w+1)&15;return {dry,0};
         }
         // Evaluate the four polyphase sums together: each tap reads the
@@ -28,13 +28,13 @@ public:
         float poly[4]{};
         for(int m=0;m<12;++m){const float v=s.history[(s.w-m)&15];for(int j=0;j<4;++j)poly[j]+=h[4*m+j]*v;}
         poly[0]+=h[48]*s.history[(s.w-12)&15];
-        for(int j=0;j<4;++j){const float v=poly[j]*(4*input);const float residual=hard?std::clamp(v,-1.f,1.f)-v:(std::tanh(drive*v+bias)-biasZero)/drive-v;s.residual[s.r]=residual;
-            if(j==0){for(int k=0;k<49;++k)color+=h[k]*s.residual[(s.r-k)&63];}
+        for(int j=0;j<4;++j){const float v=poly[j]*(4*input);const float residual=hard?std::clamp(v,-1.f,1.f)-v:(std::tanh(drive*v+bias)-biasZero)/drive-v;const int at=63-s.r;s.residual[at]=s.residual[at+64]=residual;
+            if(j==0){const auto* contiguous=s.residual+at;for(int k=0;k<49;++k)color+=h[k]*contiguous[k];}
             s.r=(s.r+1)&63;
         }
         s.w=(s.w+1)&15;return {dry,color};
     }
 private:
-    struct Channel {float history[16]{},residual[64]{};int w=0,r=0;};Channel channels[2];float h[49]{};
+    struct Channel {float history[16]{},residual[128]{};int w=0,r=0;};Channel channels[2];float h[49]{};
 };
 }

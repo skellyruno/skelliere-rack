@@ -25,8 +25,11 @@ public:
         for(int j=0;j<nk;++j)targets[j]=std::isfinite(knobs[j])?std::clamp(knobs[j],0.f,1.f):defaultNorm(type,j);
         if(!seed){for(int j=0;j<nk;++j)current[j]=targets[j];wet=active?1.f:0.f;seed=true;dirty=true;countdown=0;}
         float* data[2]={b.getWritePointer(0),ch==2?b.getWritePointer(1):nullptr};
+        // Once controls settle, preserve the update cadence and all DSP histories
+        // without repeatedly evaluating identical slew arithmetic.
+        bool moving=!std::equal(targets,targets+nk,current);
         for(int i=0;i<n;++i){
-            for(int j=0;j<nk;++j){const float next=current[j]+std::clamp(targets[j]-current[j],-step,step);dirty=dirty||next!=current[j];current[j]=next;}
+            if(moving){moving=false;for(int j=0;j<nk;++j){const float next=current[j]+std::clamp(targets[j]-current[j],-step,step);dirty=dirty||next!=current[j];current[j]=next;moving|=next!=targets[j];}}
             if(countdown==0){if(dirty){update();dirty=false;}countdown=16;}--countdown;
             wet+=std::clamp((active?1.f:0.f)-wet,-fade,fade);
             float x[2]={sane(data[0][i]),ch==2?sane(data[1][i]):sane(data[0][i])},y[2]={x[0],x[1]};

@@ -70,7 +70,7 @@ inline I64 qpcFrequency(){
 }
 inline I64 delta(I64 a,I64 b){return a>=0&&b>=a?b-a:-1;}
 inline bool number(const char* s,int lo,int hi,int& out){char* end=nullptr;errno=0;long n=std::strtol(s,&end,10);if(errno||end==s||*end||n<lo||n>hi)return false;out=int(n);return true;}
-struct Config{int rate=0,block=0,instances=0,windows=0,monitor=0;std::string mode,workload;};
+struct Config{int rate=0,block=0,instances=0,windows=0,monitor=0,omit=-1;std::string mode,workload;};
 struct Row{I64 start=0,scheduled=-1,wall=0,dsp=0,cpu=-1,cycle=-1,qpcStart=-1,host=-1,thread=-1;int frames=0;bool finite=true;};
 class Probe final:public juce::AudioIODeviceCallback {
 public:
@@ -79,7 +79,7 @@ public:
         if(c.workload=="control")return true;
         const int types[]={skl::Tune,skl::Eq,skl::FastComp,skl::VocalComp,skl::Resonance,skl::Multiband,skl::Doubler,skl::Exciter,skl::FlangNative,skl::RoomUnified,skl::EchoUnified,skl::SkellRubyQ,skl::SkellMixHead,skl::ClipUnified,skl::DeEsserUnified,skl::NoiseGateUnified,skl::StereoUnified,skl::LevelUnified,skl::ProgramOpto,skl::Trim,skl::Limiter};
         static_assert(std::size(types)==skl::kNumSlots,"audit chain must cover rack");
-        for(int k=0;k<c.instances;++k){auto p=std::make_unique<SkellierProcessor>();p->clearRack();for(int i=0;i<skl::kNumSlots;++i){if(!p->addModule(types[i],i))return false;if(skl::hasAdvancedEngine(types[i]))p->apvts.getParameter(p->advancedId(i,skl::advMode))->setValueNotifyingHost(1.f);}p->setCompCharacter(3,skl::VocalComp,1);p->setResonanceEngine(4,skl::Resonance,2);p->setRateAndBufferSizeDetails(c.rate,c.block);p->prepareToPlay(c.rate,c.block);if(c.monitor)p->monitorSpectrum(20);else p->monitorCrypt(-1);processors[size_t(k)]=std::move(p);}return true;
+        for(int k=0;k<c.instances;++k){auto p=std::make_unique<SkellierProcessor>();p->clearRack();for(int i=0;i<skl::kNumSlots;++i){if(i==c.omit)continue;if(!p->addModule(types[i],i))return false;if(skl::hasAdvancedEngine(types[i]))p->apvts.getParameter(p->advancedId(i,skl::advMode))->setValueNotifyingHost(1.f);}p->setCompCharacter(3,skl::VocalComp,1);p->setResonanceEngine(4,skl::Resonance,2);p->setRateAndBufferSizeDetails(c.rate,c.block);p->prepareToPlay(c.rate,c.block);if(c.monitor)p->monitorSpectrum(20);else p->monitorCrypt(-1);processors[size_t(k)]=std::move(p);}return true;
     }
     void process(int n,I64 scheduled=-1,I64 host=-1,float* const* output=nullptr,int channels=0){
         const auto start=Clock::now();const auto q=qpc(),cpu0=cpuNs(),cyc0=cycles();
@@ -103,14 +103,15 @@ public:
     void audioDeviceError(const juce::String&)override{failure.store(true,std::memory_order_release);}
     void release(){for(auto& p:processors)if(p)p->releaseResources();}
     bool save(const std::string& path,int x0,int x1){std::ofstream f(path);if(!f)return false;const auto frequency=qpcFrequency(),processId=pid();
-        f<<"mode,workload,rate,block,instances,monitor,index,start_ns,scheduled_ns,wall_ns,dsp_ns,cpu_ns,thread_cycles,qpc_start,qpc_frequency,host_time_ns,process_id,thread_id,frames,finite,device_xruns_before,device_xruns_after\n";
-        const auto count=completed.load(std::memory_order_acquire);for(size_t i=warmup;i<count;++i){const auto& r=rows[i];f<<c.mode<<','<<c.workload<<','<<c.rate<<','<<c.block<<','<<c.instances<<','<<c.monitor<<','<<i-warmup<<','<<r.start<<','<<r.scheduled<<','<<r.wall<<','<<r.dsp<<','<<r.cpu<<','<<r.cycle<<','<<r.qpcStart<<','<<frequency<<','<<r.host<<','<<processId<<','<<r.thread<<','<<r.frames<<','<<r.finite<<','<<x0<<','<<x1<<'\n';}return bool(f);}
+        f<<"mode,workload,rate,block,instances,monitor,index,start_ns,scheduled_ns,wall_ns,dsp_ns,cpu_ns,thread_cycles,qpc_start,qpc_frequency,host_time_ns,process_id,thread_id,frames,finite,device_xruns_before,device_xruns_after,omitted_slot\n";
+        const auto count=completed.load(std::memory_order_acquire);for(size_t i=warmup;i<count;++i){const auto& r=rows[i];f<<c.mode<<','<<c.workload<<','<<c.rate<<','<<c.block<<','<<c.instances<<','<<c.monitor<<','<<i-warmup<<','<<r.start<<','<<r.scheduled<<','<<r.wall<<','<<r.dsp<<','<<r.cpu<<','<<r.cycle<<','<<r.qpcStart<<','<<frequency<<','<<r.host<<','<<processId<<','<<r.thread<<','<<r.frames<<','<<r.finite<<','<<x0<<','<<x1<<','<<c.omit<<'\n';}return bool(f);}
     const Config c;std::vector<Row> rows;std::atomic<size_t> completed{0};std::atomic<bool> failure{false},started{false};std::uint32_t workState=0x4d595df4u;
 private:
     std::vector<float> signal;std::array<juce::AudioBuffer<float>,2> buffers;std::array<std::unique_ptr<SkellierProcessor>,2> processors;juce::MidiBuffer midi;
 };
 inline int run(int argc,char** argv){
-    Config c;if(argc!=10||!number(argv[3],32000,192000,c.rate)||!number(argv[4],64,1024,c.block)||!number(argv[5],1,2,c.instances)||!number(argv[6],100,100000,c.windows)||!number(argv[9],0,1,c.monitor)){std::fprintf(stderr,"Usage: --rt-audit output.csv rate block instances windows burst|paced|device rack|control monitor(0|1)\n");return 2;}
+    Config c;if((argc!=10&&argc!=11)||!number(argv[3],32000,192000,c.rate)||!number(argv[4],64,1024,c.block)||!number(argv[5],1,2,c.instances)||!number(argv[6],100,100000,c.windows)||!number(argv[9],0,1,c.monitor)){std::fprintf(stderr,"Usage: --rt-audit output.csv rate block instances windows burst|paced|device rack|control monitor(0|1) [omit zero-based slot]\n");return 2;}
+    if(argc==11&&!number(argv[10],0,skl::kNumSlots-1,c.omit)){std::fprintf(stderr,"Invalid omitted slot\n");return 2;}
     c.mode=argv[7];c.workload=argv[8];if((c.mode!="burst"&&c.mode!="paced"&&c.mode!="device")||(c.workload!="rack"&&c.workload!="control")||(c.workload=="control"&&c.monitor)){std::fprintf(stderr,"Invalid mode/workload/monitor\n");return 2;}
     juce::ScopedJuceInitialiser_GUI gui;Probe p(c);if(!p.prepare())return 3;int x0=-1,x1=-1;
     if(c.mode=="device"){
