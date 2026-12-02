@@ -53,5 +53,33 @@ int main(){
  auto level=makeRackModule(LevelUnified);level->prepare(48000,257,2);float lk[6]{};for(int j=0;j<6;++j)lk[j]=defaultNorm(LevelUnified,j);
  lk[1]=toNorm(info(LevelUnified).knobs[1],-1);juce::AudioBuffer<float> lp(2,257);for(int c=0;c<2;++c)for(int i=0;i<257;++i)lp.getWritePointer(c)[i]=.1f;level->process(lp,lk,true);
  check(std::abs(lp.getWritePointer(0)[256]-.14142136f)<1e-6&&std::abs(lp.getWritePointer(1)[256])<1e-7,"Level hard left pan incorrect");
+ // Independent scalar reference for the manual-level fast path. Keep detector
+ // updates active throughout disabled riding and compare the original math
+ // after controls change, rather than assuming that gain=0 means no state.
+ for(int sr:{8000,44100,48000,96000,192000,384000})for(int channels:{1,2}){
+    ConsolidatedModule m(LevelUnified);m.prepare(sr,257,channels);
+    float controls[6]{};for(int j=0;j<6;++j)controls[j]=defaultNorm(LevelUnified,j);
+    controls[0]=toNorm(info(LevelUnified).knobs[0],3);controls[1]=toNorm(info(LevelUnified).knobs[1],.25f);controls[5]=0;
+    const float attack=onePole(sr,30),release=onePole(sr,160),rider=onePole(sr,realOf(LevelUnified,4,controls));
+    const float angle=(realOf(LevelUnified,1,controls)+1.f)*float(kPi*.25);
+    const float leftPan=std::cos(angle),rightPan=std::sin(angle),trim=realOf(LevelUnified,0,controls);
+    float energy=0,gain=0,mode=0;int samples=0;
+    const float step=float(1/(.025*sr));
+    for(int block=0;block<700;++block){const int n=1+(block*71)%257;controls[5]=block>=200&&block<420?1.f:0.f;
+        float l[257],r[257],expectedL[257],expectedR[257];
+        for(int i=0;i<n;++i){const float x=l[i]=.19f*std::sin((samples+i)*.037f),y=channels==2?(r[i]=.11f*std::cos((samples+i)*.047f)):x;
+            mode+=std::clamp(controls[5]-mode,-step,step);
+            const float peak=std::max(std::abs(x),std::abs(y)),power=peak*peak,pole=power>energy?attack:release;energy=power+pole*(energy-power);
+            const float level=g2db(std::sqrt(energy)),eligibility=std::clamp((level+55.f)/6.f,0.f,1.f);
+            const float want=eligibility*std::clamp(realOf(LevelUnified,2,controls)-level,-realOf(LevelUnified,3,controls),realOf(LevelUnified,3,controls))*mode;
+            gain=want+rider*(gain-want);const float g=db2g(trim+gain);
+            const float a=x*g*(channels==2?leftPan*1.41421356237f:1.f),b=y*g*rightPan*1.41421356237f;
+            expectedL[i]=sane(x+1.f*(a-x));expectedR[i]=sane(y+1.f*(b-y));
+        }
+        float* pointers[]={l,r};juce::AudioBuffer<float> audio(pointers,channels,0,n);m.process(audio,controls,true);
+        for(int i=0;i<n;++i){check(l[i]==expectedL[i],"Level scalar manual/rider left mismatch");if(channels==2)check(r[i]==expectedR[i],"Level scalar manual/rider right mismatch");}
+        check(m.meter()==gain,"Level scalar meter mismatch");samples+=n;
+    }
+ }
  std::puts("Consolidated modes, 31 active catalog, latency/bypass and functional DSP checks passed");
 }

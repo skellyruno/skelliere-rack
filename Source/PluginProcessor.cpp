@@ -306,7 +306,7 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce:
     // latency remains the same when the user toggles Bypass All, avoiding a dry
     // timing jump relative to other tracks when a Tune module is present.
     const auto stereoPeak=[&](){return buffer.getMagnitude(0,total);};
-    const float rawPeak = stereoPeak();
+    const float rawPeak = bypass ? stereoPeak() : 0.f;
     inputLearn.observe(buffer.getReadPointer(0),ch>1?buffer.getReadPointer(1):nullptr,total);
     bypassDelay.process(buffer, latency, bypass);
     const auto epoch=calibrationEpoch.load(std::memory_order_acquire);

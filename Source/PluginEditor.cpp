@@ -2133,8 +2133,8 @@ void RackUI::paintChassis(Graphics& g) {
     g.setColour(Colour(0xfff4e5c8));g.drawFittedText("SKELLIERE RACK",Rectangle<int>(65,10,349,43),juce::Justification::centredLeft,1);
     g.setColour(Colour(0xffc8b99c).withAlpha(.52f));
     g.drawVerticalLine(54,14,49);g.drawVerticalLine(427,14,49);g.drawVerticalLine(754,14,49);
-    const float railLeft=libraryVisible?238.f:8.f;
-    const auto frame=Rectangle<float>(railLeft,103,1252.f-railLeft,675);
+    const float railLeft=float(rackgeo::chassisLeft(libraryVisible));
+    const auto frame=Rectangle<float>(railLeft,103,float(rackgeo::chassisRight)-railLeft,675);
     g.setColour(juce::Colours::black.withAlpha(.9f));g.fillRoundedRectangle(frame.expanded(2.f).translated(0.f,2.f),11);
     paintHardwarePlate(g,frame,Colour(0xff343029),true,8.f,4.5f);
     g.setColour(Colour(0xff070605));g.fillRoundedRectangle(frame.reduced(3.5f),6);
@@ -2142,6 +2142,20 @@ void RackUI::paintChassis(Graphics& g) {
     auto rail=frame.reduced(5.f).withHeight(6.f);
     g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff9c8a6c),rail.getY(),Colour(0xff080807),rail.getBottom()));g.fillRoundedRectangle(rail,2.f);
     g.setColour(Colour(0xff0e0c0a));g.drawRoundedRectangle(frame.reduced(4),7,1.7f);
+    // The upper rail used to have a bright reflection, while the right side
+    // was almost black. Draw matched fixed side rails outside the viewport.
+    // Inward-facing dark edges preserve the recessed chamber illusion; the
+    // same reflected metal is visible with the library open or hidden.
+    for(bool right:{false,true}){
+        const float x=float(right?rackgeo::sideRailRight:rackgeo::sideRailLeft(libraryVisible));
+        const auto side=Rectangle<float>(x,110.f,float(rackgeo::sideRailWidth),665.f);
+        const float outer=right?side.getRight():side.getX(),inner=right?side.getX():side.getRight();
+        juce::ColourGradient edge(Colour(0xffa39275),outer,side.getY(),Colour(0xff25211b),inner,side.getY(),false);
+        edge.addColour(.32,Colour(0xff786a55));edge.addColour(.72,Colour(0xff41382d));
+        g.setGradientFill(edge);g.fillRoundedRectangle(side,1.2f);
+    }
+    // A continuous, restrained outer rim joins both sides to the upper lip.
+    g.setColour(Colour(0xffa39275).withAlpha(.66f));g.drawRoundedRectangle(frame.reduced(1.4f),7.f,.85f);
     // The outer effect bay is a continuous machined border, without corner fasteners.
     const auto foot=Rectangle<float>(8,781,1244,43);
     g.setColour(juce::Colours::black.withAlpha(.72f));g.fillRoundedRectangle(foot.translated(0,2),10);

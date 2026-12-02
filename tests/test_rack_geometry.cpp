@@ -27,6 +27,9 @@ int main(){
  for(bool library:{false,true}){
   const int w=width(library),n=count(library);
   assert(end(library)==(library?1244:1242));
+  assert(sideRailLeft(library)>=chassisLeft(library));
+  assert(sideRailLeft(library)+sideRailWidth<=left(library));
+  assert(sideRailRight>=end(library)&&sideRailRight+sideRailWidth<chassisRight);
   assert(1252-(end(library)-pad)==(library?12:14));
   for(int f=-2;f<=slotCount+2;++f){
    const int start=clampFirst(f,library);

@@ -53,10 +53,17 @@ public:
             switch(type){
             case LevelUnified:{
                 // Manual trim/pan plus the same linked, floor-protected riding law.
-                energy[0]=smooth(energy[0],peak*peak,a,bp);const float level=g2db(std::sqrt(energy[0]));
-                const float eligibility=std::clamp((level+55.f)/6.f,0.f,1.f);
-                const float want=eligibility*std::clamp(v[2]-level,-v[3],v[3])*p[5];
-                gain[0]=smooth(gain[0],want,cp,cp);const float g=db2g(v[0]+gain[0]);
+                energy[0]=smooth(energy[0],peak*peak,a,bp);
+                // Keep the detector warm for rider automation. Once the rider
+                // is disabled and its gain has settled, the manual trim is
+                // independent of the detector; avoid log/sqrt/exp per sample.
+                float g=gainCache[0];
+                if(p[5]!=0.f||gain[0]!=0.f){
+                    const float level=g2db(std::sqrt(energy[0]));
+                    const float eligibility=std::clamp((level+55.f)/6.f,0.f,1.f);
+                    const float want=eligibility*std::clamp(v[2]-level,-v[3],v[3])*p[5];
+                    gain[0]=smooth(gain[0],want,cp,cp);g=db2g(v[0]+gain[0]);
+                }
                 out[0]=x*g*(ch==2?panCos*1.41421356237f:1.f);
                 out[1]=y*g*panSin*1.41421356237f;gr=gain[0];break;}
             case VoxRider:{
@@ -137,7 +144,7 @@ private:
     float bandLevel(int j,const float* in,int ch){const float x=std::abs(detect[j].process(0,in[0]));return ch==2?std::max(x,std::abs(detect[j].process(1,in[1]))):x;}
     void update(){for(int j=0;j<info(type).numKnobs;++j)v[j]=realOf(type,j,p);a=onePole(rate,5);bp=onePole(rate,80);cp=onePole(rate,100);dp=onePole(rate,10);
         switch(type){
-        case LevelUnified:{const float angle=(v[1]+1.f)*float(kPi*.25);panCos=std::cos(angle);panSin=std::sin(angle);cp=onePole(rate,v[4]);a=onePole(rate,30);bp=onePole(rate,160);break;}
+        case LevelUnified:{gainCache[0]=db2g(v[0]+0.f);const float angle=(v[1]+1.f)*float(kPi*.25);panCos=std::cos(angle);panSin=std::sin(angle);cp=onePole(rate,v[4]);a=onePole(rate,30);bp=onePole(rate,160);break;}
         case VoxRider:cp=onePole(rate,v[2]);a=onePole(rate,30);bp=onePole(rate,160);break;
         case DynamicEQ:bandpass(detect[0],v[0],v[1]);a=onePole(rate,v[4]);bp=onePole(rate,v[5]);cp=a;dp=a;break;
         case Multiband:{constexpr float hz[]={120,350,1000,3000,7500};for(int j=0;j<5;++j){filters[j].lowPass(rate,hz[j]);detect[j].lowPass(rate,hz[j]);}a=onePole(rate,v[3]);bp=onePole(rate,v[4]);cp=bp;dp=a;break;}

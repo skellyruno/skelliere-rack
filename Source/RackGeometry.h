@@ -10,6 +10,13 @@ constexpr int left(bool library){return library?244:18;}
 constexpr int extent(int n,int w){return 2*pad+n*w+(n-1)*gap;}
 constexpr int viewWidth(bool library){return extent(count(library),width(library));}
 constexpr int end(bool library){return left(library)+viewWidth(library);}
+// Fixed chassis side rails, outside the scrollable aperture in both layouts.
+constexpr int chassisLeft(bool library){return library?238:8;}
+constexpr int chassisRight=1252,sideRailWidth=4;
+constexpr int sideRailLeft(bool library){return chassisLeft(library)+1;}
+constexpr int sideRailRight=chassisRight-1-sideRailWidth;
+static_assert(sideRailLeft(true)+sideRailWidth<=left(true)&&sideRailLeft(false)+sideRailWidth<=left(false));
+static_assert(sideRailRight>=end(true)&&sideRailRight>=end(false));
 constexpr int stride(bool library){return width(library)+gap;}
 constexpr int edgeScrollDelta(int x,int width,int edge=48,int speed=28){
  if(width<=2*edge||x<-16||x>width+16)return 0;
