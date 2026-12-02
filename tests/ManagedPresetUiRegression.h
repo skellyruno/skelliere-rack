@@ -36,17 +36,17 @@ inline int managedPresetUiRegression(const char* capturePath){
             if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream)){finish(false,"dialog capture failed");return;}
             if(!submit(name,"Save")){finish(false,"rack name field missing");return;}++phase;
         }else if(phase==1){
-            if(!first.existsAsFile()||alert())return;original=first.loadFileAsString();
+            if(!first.existsAsFile()||alert()||selector->getText()!=name)return;original=first.loadFileAsString();
             if(original!=p.rackPresetSignature()||selector->getText()!=name){finish(false,"save content or selected label mismatch");return;}
             p.apvts.getParameter(p.knobId(0,0))->setValueNotifyingHost(.13f);
             selector->setSelectedId(1003,juce::sendNotificationSync);if(!submit(name,"Save")){finish(false,"duplicate dialog missing");return;}++phase;
         }else if(phase==2){
-            const auto files=racks.findChildFiles(juce::File::findFiles,false,name+"*.skellrack");if(files.size()<2||alert())return;
+            const auto files=racks.findChildFiles(juce::File::findFiles,false,name+"*.skellrack");if(files.size()<2||alert()||p.presetWriter.busy())return;
             if(files.size()!=2||first.loadFileAsString()!=original){finish(false,"existing preset overwritten");return;}
             bool found=false;for(const auto& f:files)if(f!=first)found=f.loadFileAsString()==p.rackPresetSignature();if(!found){finish(false,"duplicate content mismatch");return;}
             slot->saveNamedEffectPreset();if(!submit(name,"Save")){finish(false,"effect dialog missing");return;}++phase;
         }else if(phase==3){
-            if(!effect.existsAsFile()||alert())return;
+            if(!effect.existsAsFile()||alert()||slot->pendingEffectWrite)return;
             const auto xml=juce::XmlDocument::parse(effect);if(!xml||xml->getIntAttribute("type")!=skl::NoiseGateUnified){finish(false,"effect file type mismatch");return;}
             slot->saveNamedEffectPreset();if(!submit(name+"-cancel","Cancel")){finish(false,"cancel dialog missing");return;}++phase;
         }else if(phase==4){
@@ -64,6 +64,7 @@ inline int managedPresetUiRegression(const char* capturePath){
         }else if(phase==6){
             if(alert())return;
             auto bank=racks.getChildFile(name);auto file=bank.getChildFile(name+"-bank.skellrack");
+            if(!file.existsAsFile()||selector->getText()!=name+"-bank")return;
             bool ok=file.existsAsFile()&&file.loadFileAsString()==p.rackPresetSignature();
             selector->showPopup();bool found=false;for(int i=0;i<selector->getNumItems();++i)found|=selector->getItemText(i)==name+"-bank";
             selector->hidePopup();

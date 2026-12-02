@@ -156,6 +156,8 @@ public:
     void showModulePresetMenu();
     void chooseEffectPresetFile(bool save);
     void saveNamedEffectPreset();
+    void pollPresetWrite();
+    skellcore::presets::PresetWriteWorker::Ticket pendingEffectWrite;
     std::unique_ptr<juce::AlertWindow> namedEffectDialog;
     bool beginKeyAnalysis(const juce::File& file); // shared file-picker and native QA entrypoint
     std::unique_ptr<juce::FileChooser> effectPresetChooser;
@@ -364,6 +366,9 @@ private:
     juce::File activeRackPreset;
     std::optional<SkellierProcessor::RackPresetIdentity> activeRackIdentity;
     void saveNamedRackPreset();
+    void pollRackPresetWrite();
+    skellcore::presets::PresetWriteWorker::Ticket pendingRackWrite;
+    juce::String pendingRackSnapshot;
     std::unique_ptr<juce::AlertWindow> namedRackDialog;
     SkellierProcessor& proc;
     int shownSolo=-1,presetRefreshTicks=0;

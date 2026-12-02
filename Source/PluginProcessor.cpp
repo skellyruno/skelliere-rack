@@ -982,14 +982,17 @@ bool SkellierProcessor::loadRackPreset(const juce::File& file){
     pushUndo();restoreRack(xml->toString());return true;
 }
 bool SkellierProcessor::saveEffectPreset(int slot,int expectedType,const juce::File& file) const {
-    if(slot<0||slot>=kNumSlots||expectedType<=Empty||slotType(slot)!=expectedType)return false;
+    const auto snapshot=effectPresetSignature(slot,expectedType);return snapshot.isNotEmpty()&&file.replaceWithText(snapshot);
+}
+juce::String SkellierProcessor::effectPresetSignature(int slot,int expectedType) const {
+    if(slot<0||slot>=kNumSlots||expectedType<=Empty||slotType(slot)!=expectedType)return {};
     const auto v=readSlot(slot);juce::XmlElement e("SKELL_EFFECT");e.setAttribute("version",1);e.setAttribute("type",v.type);
     for(int k=0;k<kMaxKnobs;++k)e.setAttribute("k"+juce::String(k),double(v.k[k]));
     e.setAttribute("humanize",double(v.humanize));e.setAttribute("mix",double(v.mix));e.setAttribute("gainDb",double(v.gain));e.setAttribute("externalKey",v.externalKey?1:0);e.setAttribute("compCharacter",v.compCharacter);e.setAttribute("resPrecision",v.resonancePrecision?1:0);if(v.type==EchoUnified)e.setAttribute("echoRightFirst",v.echoRightFirst?1:0);
     for(int k=0;k<kSslExtraCount;++k)e.setAttribute("ssl"+juce::String(k),double(v.ssl[k]));
     for(int k=0;k<kAdvancedCount;++k)e.setAttribute("adv"+juce::String(k),double(v.advanced[k]));
     for(int k=0;k<kNativeControlCount;++k)e.setAttribute("native"+juce::String(k),double(v.native[k]));
-    return file.replaceWithText(e.toString());
+    return e.toString();
 }
 bool SkellierProcessor::loadEffectPreset(int slot,int expectedType,const juce::File& file){
     if(slot<0||slot>=kNumSlots||expectedType<=Empty||slotType(slot)!=expectedType||!importedAvailable(expectedType))return false;

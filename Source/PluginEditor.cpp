@@ -78,10 +78,6 @@ static juce::PopupMenu userPresetMenu(const std::vector<juce::File>& files,bool 
     for(auto& bank:banks)menu.addSubMenu(bank.first,bank.second);
     return menu;
 }
-// The shared core owns path validation and the non-native dialog policy.
-static juce::File namedPresetFile(juce::String name,bool effect,juce::String bank={}){
-    return skellcore::presets::namedSaveTarget(presetFolder(effect),name,effect?".skelleffect":".skellrack",bank);
-}
 static void preparePresetNameDialog(juce::AlertWindow& dialog,juce::Component& parent,const juce::String& initial){
     dialog.setColour(juce::AlertWindow::backgroundColourId,Colour(0xff211e19));
     dialog.setColour(juce::AlertWindow::textColourId,Colour(0xffe5d9bf));
@@ -1104,6 +1100,7 @@ void SlotComponent::showModulePresetMenu(){
 }
 void SlotComponent::saveNamedEffectPreset(){
     if(namedEffectDialog||effectPresetChooser||type==Empty||proc.slotType(index)!=type)return;
+    if(pendingEffectWrite||proc.presetWriter.busy()){if(onNotice)onNotice("Preset save in progress");return;}
     auto* parent=findParentComponentOfClass<RackUI>();if(!parent)return;
     const int originalType=type;const auto revision=proc.slotRevision(index);
     namedEffectDialog=std::make_unique<juce::AlertWindow>("Save effect preset","Duplicate names create a new copy.",juce::MessageBoxIconType::NoIcon,parent);
@@ -1112,16 +1109,21 @@ void SlotComponent::saveNamedEffectPreset(){
     namedEffectDialog->enterModalState(true,juce::ModalCallbackFunction::create([safe,originalType,revision](int result){
         if(safe==nullptr||!safe->namedEffectDialog)return;
         if(result==1&&safe->actionStillValid(originalType,revision)){
-            const auto file=namedPresetFile(safe->namedEffectDialog->getTextEditorContents("name"),true,safe->namedEffectDialog->getTextEditorContents("bank"));
-            const bool ok=file!=juce::File{}&&safe->proc.saveEffectPreset(safe->index,originalType,file);
-            if(safe->onNotice)safe->onNotice(ok?"Effect preset saved: "+file.getFileNameWithoutExtension():"Could not save effect preset");
+            safe->pendingEffectWrite=safe->proc.presetWriter.submit(presetFolder(true),safe->namedEffectDialog->getTextEditorContents("name"),".skelleffect",safe->namedEffectDialog->getTextEditorContents("bank"),safe->proc.effectPresetSignature(safe->index,originalType));
+            if(safe->onNotice)safe->onNotice(safe->pendingEffectWrite?"Saving effect preset...":"Could not start preset save");
         }
         juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->namedEffectDialog.reset();});
     }),false);
 }
+void SlotComponent::pollPresetWrite(){
+    if(!pendingEffectWrite||!pendingEffectWrite->ready())return;
+    const auto file=pendingEffectWrite->file;pendingEffectWrite.reset();
+    if(onNotice)onNotice(file!=juce::File{}?"Effect preset saved: "+file.getFileNameWithoutExtension():"Could not save effect preset");
+}
 void SlotComponent::chooseEffectPresetFile(bool save){
     const int originalType=type;const auto revision=proc.slotRevision(index);
     if(effectPresetChooser||namedEffectDialog)return;
+    if(save&&proc.presetWriter.busy()){if(onNotice)onNotice("Preset save in progress");return;}
     auto* parent=findParentComponentOfClass<RackUI>();if(!parent)return;
     effectPresetChooser=skellcore::presets::embeddedChooser(*parent,save?"Export effect preset":"Import effect preset",presetStartFile(save,true),"*.skelleffect");
     juce::Component::SafePointer<SlotComponent> safe(this);
@@ -1846,23 +1848,38 @@ void RackUI::rebuildRackPresetMenu(bool scan){
 }
 void RackUI::saveNamedRackPreset(){
     if(namedRackDialog||rackPresetChooser)return;
+    if(pendingRackWrite||proc.presetWriter.busy()){say("Preset save in progress");return;}
     namedRackDialog=std::make_unique<juce::AlertWindow>("Save rack preset","Duplicate names create a new copy.",juce::MessageBoxIconType::NoIcon,this);
     preparePresetNameDialog(*namedRackDialog,*this,presetBox.getText());
     juce::Component::SafePointer<RackUI> safe(this);
     namedRackDialog->enterModalState(true,juce::ModalCallbackFunction::create([safe](int result){
         if(safe==nullptr||!safe->namedRackDialog)return;
         if(result==1){
-            const auto file=namedPresetFile(safe->namedRackDialog->getTextEditorContents("name"),false,safe->namedRackDialog->getTextEditorContents("bank"));
-            if(file!=juce::File{}&&safe->proc.saveRackPreset(file)){
-                safe->activeRackPreset=file;safe->activeRackIdentity=safe->proc.rackPresetIdentity();safe->rebuildRackPresetMenu();
-                safe->say("Rack preset saved: "+file.getFileNameWithoutExtension());
-            }else safe->say("Could not save rack preset");
+            safe->pendingRackSnapshot=safe->proc.rackPresetSignature();
+            safe->pendingRackWrite=safe->proc.presetWriter.submit(presetFolder(false),safe->namedRackDialog->getTextEditorContents("name"),".skellrack",safe->namedRackDialog->getTextEditorContents("bank"),safe->pendingRackSnapshot);
+            if(!safe->pendingRackWrite)safe->pendingRackSnapshot.clear();
+            safe->say(safe->pendingRackWrite?"Saving rack preset...":"Could not start preset save");
         }
         juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->namedRackDialog.reset();});
     }),false);
 }
+void RackUI::pollRackPresetWrite(){
+    if(!pendingRackWrite||!pendingRackWrite->ready()||presetBox.isPopupActive())return;
+    const auto file=pendingRackWrite->file;pendingRackWrite.reset();
+    if(file!=juce::File{}){
+        // Do not mislabel edits made while the write was in flight. Update the
+        // known file list without a synchronous full directory scan.
+        if(proc.rackPresetSignature()==pendingRackSnapshot){activeRackPreset=file;activeRackIdentity=proc.rackPresetIdentity();}
+        if(std::find(savedRackPresets.begin(),savedRackPresets.end(),file)==savedRackPresets.end())savedRackPresets.push_back(file);
+        const auto root=presetFolder(false);
+        std::sort(savedRackPresets.begin(),savedRackPresets.end(),[&](const auto& a,const auto& b){return a.getRelativePathFrom(root).compareNatural(b.getRelativePathFrom(root))<0;});
+        rebuildRackPresetMenu(false);say("Rack preset saved: "+file.getFileNameWithoutExtension());
+    }else say("Could not save rack preset");
+    pendingRackSnapshot.clear();
+}
 void RackUI::chooseRackPresetFile(bool save){
     if(rackPresetChooser||namedRackDialog)return;
+    if(save&&proc.presetWriter.busy()){say("Preset save in progress");return;}
     rackPresetChooser=skellcore::presets::embeddedChooser(*this,save?"Export rack preset":"Import rack preset",presetStartFile(save,false),"*.skellrack");
     juce::Component::SafePointer<RackUI> safe(this);
     rackPresetChooser->launchAsync(skellcore::presets::chooserFlags(save),[safe,save](const juce::FileChooser& chooser){
@@ -1903,6 +1920,7 @@ void RackUI::handleAsyncUpdate() {
 }
 
 void RackUI::timerCallback() {
+    pollRackPresetWrite();
     const double artworkNow=juce::Time::getMillisecondCounterHiRes();
     const float artworkDt=lastArtworkTick>0.0?float((artworkNow-lastArtworkTick)*.001):0.f;
     lastArtworkTick=artworkNow;lcd.update(artworkNow);
@@ -1950,7 +1968,7 @@ void RackUI::timerCallback() {
         }
         strip.slots[(size_t) s]->syncSolo();
         strip.slots[(size_t) s]->syncArtwork();
-        auto& slot=*strip.slots[(size_t)s];slot.syncTransientState();
+        auto& slot=*strip.slots[(size_t)s];slot.syncTransientState();slot.pollPresetWrite();
         // Ambient light follows the existing rack input peak, not a fabricated per-effect measurement.
         const float light=juce::jlimit(0.f,1.f,(inShown+48.f)/48.f);
         const bool visible=isShowing()&&slot.isShowing()&&viewport.getViewArea().intersects(slot.getBounds()),active=!bypass&&proc.slotOn(s)&&(solo<0||solo==s);

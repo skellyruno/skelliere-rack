@@ -630,6 +630,15 @@ public:
         label.setBounds(6,(box.getHeight()-height)/2,juce::jmax(1,box.getWidth()-28),height);
         label.setFont(labelFont);label.setMinimumHorizontalScale(.85f);label.setJustificationType(juce::Justification::centred);
     }
+    void drawComboBoxTextWhenNothingSelected(Graphics& g,juce::ComboBox& box,juce::Label& label) override {
+        if(!box.getProperties().contains("rackPresetMenu")){juce::LookAndFeel_V4::drawComboBoxTextWhenNothingSelected(g,box,label);return;}
+        // JUCE draws the placeholder on the parent ComboBox graphics, not the
+        // label graphics. Use parent-relative bounds so Custom Rack sits on
+        // the same baseline and horizontal centre as a selected preset.
+        g.setColour(box.findColour(juce::ComboBox::textColourId).withMultipliedAlpha(.78f));
+        g.setFont(getLabelFont(label));
+        g.drawFittedText(box.getTextWhenNothingSelected(),getLabelBorderSize(label).subtractedFrom(label.getBounds()),label.getJustificationType(),1,label.getMinimumHorizontalScale());
+    }
     juce::PopupMenu::Options getOptionsForComboBoxPopupMenu(juce::ComboBox& box,juce::Label& label) override {
         auto options=juce::LookAndFeel_V4::getOptionsForComboBoxPopupMenu(box,label);
         // Keep the main menu inside the editor rather than opening a separate desktop peer.
