@@ -879,7 +879,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         if(type==Eq||type==SkellRubyQ){
             const auto rate=proc.quadGraphRate();float knobs[kMaxKnobs]{};for(int j=0;j<info(type).numKnobs;++j)knobs[j]=float(cells[size_t(j)]->slider.getValue());
             Biquad filters[5],ruby[3];float hp=0.f;
-            if(type==Eq)hp=configureQuadEq(filters,rate,knobs);else configureRubyEq(ruby,rate,knobs,analogAudition);
+            if(type==Eq)hp=configureQuadEq(filters,rate,knobs);else configureRubyEq(ruby,rate,knobs);
             auto a=r.reduced(8);auto plot=a.withTrimmedLeft(22).withTrimmedTop(13).withTrimmedBottom(12);
             const double top=std::min(20000.,double(rate)*.45);auto xx=[&](double f){return plot.getX()+plot.getWidth()*float(std::log(f/20.)/std::log(top/20.));};
             auto yy=[&](double db){return plot.getY()+plot.getHeight()*float((12.-std::clamp(db,-24.,12.))/36.);};

@@ -7,8 +7,6 @@
 namespace skl {
 class ProgramOptoCore final {
 public:
-    // Opt-in audition only; preserve the exact legacy release for saved chains.
-    explicit ProgramOptoCore(bool durationAware=false) noexcept : durationAware_(durationAware) {}
     void prepare(double sampleRate) noexcept {
         sr_ = std::isfinite(sampleRate) && sampleRate >= 8000.0 && sampleRate <= 384000.0
             ? sampleRate : 48000.0;
@@ -39,7 +37,6 @@ public:
         releaseCoeffFast_ = coeff(releaseMs_);
         releaseCoeffSlow_ = coeff(releaseMs_*3.0);
         memoryRelease_ = coeff(std::max(300.0, static_cast<double>(releaseMs_)*4.0));
-        memoryCharge_ = coeff(80.0);
     }
     void processPair(float left, float right, bool stereo,
                      float& wetLeft, float& wetRight) noexcept {
@@ -64,13 +61,7 @@ public:
         }
         // A slowly decaying reduction memory creates longer recovery after
         // sustained, deep compression without a feed-back/optical model claim.
-        if(durationAware_) {
-            // Optical-style charge accumulation: a short consonant must not
-            // instantly charge the slow recovery reservoir like a long vowel.
-            const double p=demanded>longMemoryDb_?memoryCharge_:memoryRelease_;
-            longMemoryDb_=demanded+p*(longMemoryDb_-demanded);
-            if(longMemoryDb_<1.e-12)longMemoryDb_=0.;
-        } else longMemoryDb_ = std::max(demanded,longMemoryDb_*memoryRelease_);
+        longMemoryDb_ = std::max(demanded,longMemoryDb_*memoryRelease_);
         const double releaseWeight = std::clamp(longMemoryDb_/18.0,0.0,1.0);
         const double releaseCoeff = releaseCoeffFast_ + releaseWeight*(releaseCoeffSlow_-releaseCoeffFast_);
         const double gainCoeff = demanded > reductionDb_ ? gainAttack_ : releaseCoeff;
@@ -96,8 +87,6 @@ private:
         s.lastY=std::fabs(y)<1.0e-25 ? 0.0 : y;
         return s.lastY;
     }
-    const bool durationAware_;
-    double memoryCharge_=0.;
     double belowKneePower_=0.,slope_=0.,makeupGain_=1.;
     double sr_=48000.0,detectorPower_=0.0,reductionDb_=0.0,longMemoryDb_=0.0;
     double hpCoeff_=0.0,detectorAttack_=0.0,detectorRelease_=0.0,gainAttack_=0.0,memoryRelease_=0.0,releaseCoeffFast_=0.0,releaseCoeffSlow_=0.0;

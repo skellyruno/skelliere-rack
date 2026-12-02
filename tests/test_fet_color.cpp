@@ -12,13 +12,13 @@ static std::vector<float> renderModule(double hz,int revision){
     float* pp[]={l.data(),r.data()};for(int i=0;i<int(l.size());i+=257){juce::AudioBuffer<float>b(pp,2,i,std::min(257,int(l.size())-i));m.process(b,k,true);}
     check(m.latency()==0,"FET latency changed");for(size_t i=0;i<l.size();++i)check(std::isfinite(l[i])&&std::abs(l[i]+r[i])<1e-6f,"Production FET stereo link");return l;
 }
-static std::vector<float> auditionRender(int sr,int block){
-    FetCompressor m(true);m.prepare(sr,block,2);std::vector<float> l(sr),r(sr);
+static std::vector<float> automationRender(int sr,int block){
+    FetCompressor m;m.prepare(sr,block,2);std::vector<float> l(sr),r(sr);
     for(int i=0;i<sr;++i){const float amp=i<sr/3?.0001f:i<2*sr/3?.02f:.6f;l[i]=amp*std::sin(.071f*i);r[i]=amp*.8f*std::cos(.053f*i);}
     float k[6];for(int j=0;j<6;++j)k[j]=defaultNorm(FastComp,j);
     for(int start=0;start<sr;){const int section=start/(sr/4),end=std::min(sr,(section+1)*(sr/4));const int count=std::min(block,end-start);if(count<=0)break;
         k[0]=toNorm(info(FastComp).knobs[0],float(section*5));k[5]=float(section%2);float* pp[]={l.data(),r.data()};juce::AudioBuffer<float> buf(pp,2,start,count);m.process(buf,k,section!=2);start+=count;}
-    check(m.latency()==0,"Audition FET latency changed");for(int i=0;i<sr;++i){check(std::isfinite(l[i])&&std::isfinite(r[i]),"Audition FET nonfinite");}l.insert(l.end(),r.begin(),r.end());return l;
+    check(m.latency()==0,"Production FET latency changed");for(int i=0;i<sr;++i){check(std::isfinite(l[i])&&std::isfinite(r[i]),"Production FET nonfinite");}l.insert(l.end(),r.begin(),r.end());return l;
 }
 int main(){
     // Independent long-double Simpson integral of tanh(x)-x, including
@@ -44,6 +44,6 @@ int main(){
         printf("Production FET rev %d desired third %.3f dBc; folded third %.3f dBc\n",rev,desired,alias);
         check(alias<desired-8.,"Full-module alias reduction insufficient");
         check(std::abs(desired-(rev?-67.322:-63.277))<.5,"Desired harmonic changed from measured baseline");}
-    for(int sr:{8000,44100,48000,96000,192000,384000})check(auditionRender(sr,31)==auditionRender(sr,257),"Audition FET block partition mismatch");
-    puts("FET antialiased color checks passed (including audition automation and block partition)");
+    for(int sr:{8000,44100,48000,96000,192000,384000})check(automationRender(sr,31)==automationRender(sr,257),"Production FET block partition mismatch");
+    puts("FET antialiased color checks passed (including production automation and block partition)");
 }

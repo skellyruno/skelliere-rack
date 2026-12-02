@@ -1,4 +1,3 @@
-#define SKELL_IR_REVERB_RESEARCH 1
 #include "../Source/RackModuleFactory.h"
 #include <cassert>
 #include <cmath>

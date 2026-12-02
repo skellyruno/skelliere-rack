@@ -16,7 +16,7 @@ The standard build exposes 38 effects and 21 factory rack presets, including sev
 
 Search and filter the library, double-click to add, drag to insert or replace, drag headers to reorder, and use per-Crypt power, mix and gain. Named rack/effect presets, Dream Strips, undo/redo, A/B snapshots, scalable UI, sidechain controls and live monitoring are retained. The editor defaults to 70%; saved scale is recalled. Managed presets have a name-only save dialog with distinct names for duplicates and continued discovery of old bank folders. See the user guide for exact controls and current limits.
 
-The VST3 manufacturer and plugin identifiers (`SkAu` / `SkRk`), existing parameter IDs and factory identities must be preserved. Latency depends on the selected chain; Bypass All preserves the reported rack latency. The standard build keeps research-only DSP switches disabled. A successful build or renderer snapshot alone is not evidence of real-time or listening approval.
+The VST3 manufacturer and plugin identifiers (`SkAu` / `SkRk`), existing parameter IDs and factory identities must be preserved. Latency depends on the selected chain; Bypass All preserves the reported rack latency. The standard build has retired the four obsolete DSP experiment switches; historical alternatives remain recoverable from Git. A successful build or renderer snapshot alone is not evidence of real-time or listening approval.
 
 ## Build and test
 

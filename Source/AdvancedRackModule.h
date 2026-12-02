@@ -9,7 +9,7 @@ namespace skl {
 // advanced engine. During a mode switch both paths crossfade over 20 ms.
 class AdvancedRackModule final:public ModuleBase {
 public:
-    explicit AdvancedRackModule(int t,bool audition=analogAudition):type(t),legacy(t),multiband(audition),doubler(audition),exciter(audition){}
+    explicit AdvancedRackModule(int t):type(t),legacy(t){}
     void prepare(double sr,int maxBlock,int channels) override {
         rate=std::clamp(std::isfinite(sr)?sr:48000.,8000.,384000.);maxLen=std::max(1,maxBlock);for(auto& s:scratch)s.resize(size_t(maxLen));
         legacy.prepare(rate,maxLen,channels);if(type==Multiband)multiband.prepare(rate);if(type==Resonance)resonance.prepare(rate);if(type==Doubler)doubler.prepare(rate);if(type==Exciter)exciter.prepare(rate);reset();

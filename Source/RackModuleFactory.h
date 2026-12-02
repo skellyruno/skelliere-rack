@@ -159,13 +159,7 @@ inline std::unique_ptr<ModuleBase> makeRackModule(int type) {
     if(hasAdvancedEngine(type))return std::make_unique<AdvancedRackModule>(type);
     if(type>=VoxRider&&type<kNumRackTypes)return std::make_unique<ConsolidatedModule>(type);
     if(type==SkellNoise)return std::make_unique<RackNoiseReducer>();
-    if(type==SkellDope){
-#if defined(SKELLIERE_CORRECTED_DOPE) && SKELLIERE_CORRECTED_DOPE
-        return std::make_unique<NewColorModule>(type,true);
-#else
-        return std::make_unique<NewColorModule>(type);
-#endif
-    }
+    if(type==SkellDope)return std::make_unique<NewColorModule>(type);
     if(type==SkellMixHead||type==SkellRubyQ)return std::make_unique<NewColorModule>(type);
     if(type==SkellDeEsserFX)return std::make_unique<SkellClassicDeEsserModule>();
     if(type==SkellAirFX)return std::make_unique<SkellAirModule>();
@@ -173,7 +167,7 @@ inline std::unique_ptr<ModuleBase> makeRackModule(int type) {
     if(type==Tilt || type==Stereo) return std::make_unique<ExtraRackModule>(type);
     if(type==FastComp) return std::make_unique<FetCompressor>();
     if(type==BusComp) return std::make_unique<RackCompressor>(type);
-    if(type==ProgramOpto) return std::make_unique<RackProgramOpto>(analogAudition);
+    if(type==ProgramOpto) return std::make_unique<RackProgramOpto>();
     if(type>=Gate && type<kNumRackTypes) return std::make_unique<AnalogRackModule>(type);
     return makeModule(type);
 }

@@ -7,7 +7,6 @@ namespace skl {
 // Existing Opto C and legacy slot parameters remain untouched.
 class RackProgramOpto final : public ModuleBase {
 public:
-    explicit RackProgramOpto(bool durationAware=false) : core_(durationAware) {}
     void prepare(double sampleRate, int, int) override {
         sampleRate_ = std::isfinite(sampleRate) && sampleRate >= 8000.0 ? sampleRate : 48000.0;
         core_.prepare(sampleRate_);
