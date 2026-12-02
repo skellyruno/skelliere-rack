@@ -149,10 +149,14 @@ public:
     void focusGained(FocusChangeType) override { repaint(); }
     void focusLost(FocusChangeType) override { repaint(); }
     void clearDragFeedback();
+    int insertionBoundary() const noexcept;
+    int dragPreviewType() const noexcept { return draggedModule; }
     void syncTransientState();
     juce::String rackDragDescription() const;
     bool acceptsDrop(const SourceDetails&,bool copy) const;
-    void showSlotMenu(juce::Point<int> anchor={-1,-1});
+    void showSlotMenu(juce::Point<int> anchor={-1,-1},bool context=false);
+    void setSelectedCrypt(bool selected){if(selectedCrypt!=selected){selectedCrypt=selected;repaint();}}
+    std::function<void(int)> onRemoveCrypt;
     void showModulePresetMenu();
     void chooseEffectPresetFile(bool save);
     void saveNamedEffectPreset();
@@ -196,6 +200,7 @@ private:
     DropAction libraryDropAction(juce::Point<int>) const;
     DropAction dropAction=DropAction::none;
     int shownKeyState=0;
+    bool selectedCrypt=false;
     bool dragOver = false, dragging = false, shownPower=true, editing=false;
     uint32_t observedRevision=0, calloutRevision=0;
     juce::Component::SafePointer<juce::CallOutBox> activeCallout;
@@ -224,6 +229,7 @@ private:
         }
     };
     std::array<ModeHitButton,4> flangModes;
+    std::array<ModeHitButton,2> skellayModes;
     PowerButton powerBtn;
     std::unique_ptr<juce::ButtonParameterAttachment> powerAtt;
     juce::TextButton leftBtn{"<"}, rightBtn{">"}, removeBtn{"x"}, soloBtn{"S"};
@@ -235,6 +241,7 @@ public:
     static constexpr int kGap = rackgeo::gap, kPad = rackgeo::pad;
     void setLibraryMode(bool visible){if(libraryMode!=visible){libraryMode=visible;resized();}}
     void resized() override;
+    void paintOverChildren(juce::Graphics&) override;
     rackgeo::PackedRack geometry() const;
     int displayedCount=4;
     void expose(int slot){displayedCount=std::clamp(std::max(displayedCount,slot+1),4,skl::kNumSlots);resized();}
@@ -347,6 +354,9 @@ public:
     void snapRackScroll();
 private:
     void refreshRackNavigation();
+    void selectCrypt(int);
+    void removeCryptAt(int);
+    int selectedSlot=-1;
     void scrollBarMoved(juce::ScrollBar*,double start) override;
     void pageRack(int direction);
     void paintChassis(juce::Graphics&);

@@ -52,12 +52,13 @@ public:
             }
             const float detected=std::max(std::sqrt(std::max(energy,0.f)),peak*.55f);
             if(detected>=trigger){open=true;holdLeft=holdSamples;}
-            else if(open&&detected>=trigger*.70f)holdLeft=holdSamples;
+            else if(open&&detected>=trigger*(type==NoiseGateUnified?.85f:.70f))holdLeft=holdSamples;
             else if(holdLeft>0)--holdLeft;
             else open=false;
             // A short soft opening knee preserves low-level consonant onsets
             // without requiring lookahead. Fully closed noise still receives Range.
-            const float near=std::clamp((detected/trigger-.45f)/.55f,0.f,1.f);
+            const float knee=type==NoiseGateUnified?.82f:.45f;
+            const float near=std::clamp((detected/trigger-knee)/(1.f-knee),0.f,1.f);
             const float desired=open?0.f:-range*(1.f-near)*(1.f-near),coef=desired>gainDb?openPole:closePole;
             gainDb=desired+coef*(gainDb-desired);
             wet+=std::clamp((active?1.f:0.f)-wet,-fade,fade);

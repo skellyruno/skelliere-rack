@@ -11,7 +11,7 @@ struct FPreset { const char* name; std::vector<FSlot> slots; };
 inline const std::vector<FPreset>& factory() {
     // Factory revision: role-specific vocal/beat screening on four private takes.
     // Program indices and names are unchanged; saved projects retain explicit slot values.
-    // Vocal chains use manual trim and conventional compression, never automatic riders.
+    // Vocal chains use conventional compression, never automatic riders. Trim is optional.
     static const std::vector<FPreset> list = {
         { "Silk Lead", {
             {Tune,{{0,25.0f}}},
@@ -36,7 +36,6 @@ inline const std::vector<FPreset>& factory() {
             {SkellRubyQ,{{0,-1.5f},{1,180.0f},{2,-1.0f},{3,450.0f},{4,7.0f},{5,5500.0f}}},
             {Limiter,{{0,0.0f},{1,-1.5f},{2,90.0f}}} } },
         { "Glue Bus", {
-            {Trim,{{0,0.0f}}},
             {Eq,{{0,30.0f},{1,0.0f},{4,0.5f}}},
             {Sat,{{0,4.0f},{2,0.300000012f}}},
             {Comp,{{0,-8.0f},{1,1.60000002f},{2,40.0f},{3,140.0f},{4,0.0f}}},
@@ -53,7 +52,6 @@ inline const std::vector<FPreset>& factory() {
             {AirUnified,{{0,0.0799999982f},{1,0.239999995f},{2,1.0f},{3,-0.5f},{4,10000.0f},{5,1.0f}}},
             {LevelUnified,{{0,14.0f},{1,0.0f},{5,0.0f}}},
             {SkellRubyQ,{{0,-1.5f},{1,180.0f},{2,-1.0f},{3,450.0f},{4,7.0f},{5,5500.0f}}},
-            {Trim,{{0,0.0f},{1,0.0f}}},
             {Limiter,{{0,0.0f},{1,-1.5f}}} } },
         { "Front Row", {
             {DualFilter,{{0,85.0f},{1,19000.0f}}},
@@ -78,19 +76,18 @@ inline const std::vector<FPreset>& factory() {
         { "Record - Clean Studio", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.699999988f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
-            {Eq,{{0,115.0f},{1,-4.0f},{2,-5.54999971f},{3,3.6500001f},{4,7.69999981f}}},
+            {Eq,{{0,115.0f},{1,-4.0f},{2,-5.54999971f},{3,3.5f},{4,4.5f}}},
             {LevelUnified,{{0,0.0f},{1,0.0f},{2,-18.0f},{3,3.0f},{4,310.0f},{5,0.0f}}},
             {FastComp,{{0,-5.0f},{1,0.0f},{2,0.699999988f},{3,65.0f},{4,6.5f},{5,1.0f}}},
             {ProgramOpto,{{0,-21.0f},{1,2.2f},{2,14.4000006f},{3,100.0f},{4,100.0f},{5,4.0f}}},
             {DeEsserUnified,{{0,6800.0f},{1,-32.0f},{2,2.5f},{3,95.0f},{4,0.0f},{5,1.0f}}},
             {SkellRubyQ,{{0,-3.5f},{1,220.0f},{2,-1.5f},{3,350.0f},{4,9.5f},{5,4800.0f}}},
             {AirUnified,{{0,0.0799999982f},{1,0.239999995f},{2,1.0f},{3,-0.5f},{4,10000.0f},{5,1.0f}}},
-            {Trim,{{0,8.0f},{1,0.0f}}},
-            {Limiter,{{0,3.0f},{1,-1.5f},{2,35.0f}}} } },
+            {Limiter,{{0,11.0f},{1,-1.5f},{2,35.0f}}} } },
         { "Record - Forward Rap", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.699999988f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
-            {Eq,{{0,140.0f},{1,-4.5999999f},{2,-7.29999971f},{3,6.0999999f},{4,7.89999962f}}},
+            {Eq,{{0,140.0f},{1,-4.5999999f},{2,-7.29999971f},{3,3.5f},{4,4.5f}}},
             {LevelUnified,{{0,0.0f},{1,0.0f},{2,-18.0f},{3,3.0f},{4,170.0f},{5,0.0f}}},
             {FastComp,{{0,-2.0f},{1,0.0f},{2,0.400000006f},{3,65.0f},{4,6.5f},{5,0.0f}}},
             {ProgramOpto,{{0,-25.0f},{1,1.89999998f},{2,6.60000038f},{3,100.0f},{4,110.0f},{5,4.0f}}},
@@ -98,24 +95,22 @@ inline const std::vector<FPreset>& factory() {
             {DeEsserUnified,{{0,6800.0f},{1,-32.0f},{2,4.0f},{3,65.0f},{4,0.0f},{5,1.0f}}},
             {SkellRubyQ,{{0,-3.5f},{1,220.0f},{2,-1.5f},{3,350.0f},{4,6.5f},{5,4800.0f}}},
             {AirUnified,{{0,0.0799999982f},{1,0.239999995f},{2,1.0f},{3,-0.5f},{4,10000.0f},{5,1.0f}}},
-            {Trim,{{0,8.0f},{1,0.0f}}},
-            {Limiter,{{0,3.0f},{1,-1.5f},{2,35.0f}}} } },
+            {Limiter,{{0,11.0f},{1,-1.5f},{2,35.0f}}} } },
         { "Record - Bright Pop", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.699999988f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
-            {Eq,{{0,130.0f},{1,-4.27999973f},{2,-6.32000017f},{3,4.73999977f},{4,9.88000011f}}},
+            {Eq,{{0,130.0f},{1,-4.27999973f},{2,-6.32000017f},{3,3.5f},{4,4.5f}}},
             {ProgramOpto,{{0,-25.0f},{1,1.89999998f},{2,10.500001f},{3,100.0f},{4,100.0f},{5,8.19999981f}}},
             {LevelUnified,{{0,0.0f},{1,0.0f},{2,-18.0f},{3,3.0f},{4,280.0f},{5,0.0f}}},
             {AirUnified,{{0,0.109999999f},{1,0.230000004f},{2,1.0f},{3,-0.5f},{4,12000.0f},{5,1.0f}}},
             {DeEsserUnified,{{0,7300.0f},{1,-33.0f},{2,4.5f},{3,100.0f},{4,0.0f},{5,1.0f}}},
             {RoomUnified,{{0,1.04999995f},{1,30.0f},{2,10500.0f},{3,0.0617499985f},{4,0.449999988f},{5,0.0f}}},
             {SkellRubyQ,{{0,-2.70000005f},{1,220.0f},{2,-1.29999995f},{3,350.0f},{4,6.10000038f},{5,4800.0f}}},
-            {Trim,{{0,0.0f},{1,0.0f}}},
             {Limiter,{{0,1.79999995f},{1,-1.5f},{2,35.0f}}} } },
         { "Record - Velvet RnB", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.699999988f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
-            {Eq,{{0,115.0f},{1,-2.95000005f},{2,-5.89999962f},{3,3.45000005f},{4,8.0f}}},
+            {Eq,{{0,115.0f},{1,-2.95000005f},{2,-5.89999962f},{3,3.45000005f},{4,4.5f}}},
             {ProgramOpto,{{0,-21.0f},{1,1.89999998f},{2,16.2000008f},{3,100.0f},{4,80.0f},{5,7.0f}}},
             {DriveUnified,{{0,5.0f},{1,11000.0f},{2,0.159999996f},{3,0.0f}}},
             {DeEsserUnified,{{0,6400.0f},{1,-32.0f},{2,3.0f},{3,110.0f},{4,0.0f},{5,1.0f}}},
@@ -127,31 +122,29 @@ inline const std::vector<FPreset>& factory() {
         { "Record - Underground Rap", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.699999988f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
-            {Eq,{{0,135.0f},{1,-4.5999999f},{2,-6.79999971f},{3,4.80000019f},{4,10.1999998f}}},
+            {Eq,{{0,135.0f},{1,-4.5999999f},{2,-6.79999971f},{3,3.5f},{4,4.5f}}},
             {ProgramOpto,{{0,-25.0f},{1,1.89999998f},{2,7.20000029f},{3,100.0f},{4,100.0f},{5,7.0f}}},
             {DeEsserUnified,{{0,6900.0f},{1,-33.0f},{2,4.0f},{3,90.0f},{4,0.0f},{5,1.0f}}},
             {FlangNative,{{0,2.0f},{1,0.479999989f},{2,0.270000011f},{3,0.430000007f},{4,0.839999974f},{5,0.119999997f}}},
             {EchoUnified,{{0,229.0f},{1,0.430000007f},{2,6800.0f},{3,0.319999993f},{4,0.230000004f},{5,4.0f}}},
             {RoomUnified,{{0,0.949999988f},{1,24.0f},{2,7200.0f},{3,0.0259999987f},{4,0.5f},{5,0.0f}}},
             {SkellRubyQ,{{0,-3.5f},{1,220.0f},{2,-1.5f},{3,350.0f},{4,8.5f},{5,4800.0f}}},
-            {Trim,{{0,8.0f},{1,0.0f}}},
-            {Limiter,{{0,1.0f},{1,-1.5f},{2,35.0f}}} } },
+            {Limiter,{{0,9.0f},{1,-1.5f},{2,35.0f}}} } },
         { "Record - Intimate Vocal", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.699999988f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
-            {Eq,{{0,113.0f},{1,-2.98000002f},{2,-5.51999998f},{3,4.19000006f},{4,8.9800005f}}},
+            {Eq,{{0,113.0f},{1,-2.98000002f},{2,-5.51999998f},{3,3.5f},{4,4.5f}}},
             {LevelUnified,{{0,0.0f},{1,0.0f},{2,-18.0f},{3,3.0f},{4,340.0f},{5,0.0f}}},
             {ProgramOpto,{{0,-25.0f},{1,1.6f},{2,18.2000008f},{3,100.0f},{4,85.0f},{5,6.19999981f}}},
             {DriveUnified,{{0,3.0f},{1,15000.0f},{2,0.0700000003f},{3,0.0f}}},
             {AirUnified,{{0,0.0799999982f},{1,0.159999996f},{2,1.0f},{3,-0.400000006f},{4,13000.0f},{5,1.0f}}},
             {DeEsserUnified,{{0,6800.0f},{1,-33.0f},{2,3.5f},{3,105.0f},{4,0.0f},{5,1.0f}}},
             {SkellRubyQ,{{0,-2.70000005f},{1,220.0f},{2,-1.29999995f},{3,350.0f},{4,8.10000038f},{5,4800.0f}}},
-            {Trim,{{0,2.0f},{1,0.0f}}},
-            {Limiter,{{0,2.79999995f},{1,-1.5f},{2,35.0f}}} } },
+            {Limiter,{{0,4.79999995f},{1,-1.5f},{2,35.0f}}} } },
         { "Record - Wide Adlibs", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.699999988f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
-            {Eq,{{0,145.0f},{1,-4.70000029f},{2,-6.5f},{3,4.19999981f},{4,8.19999981f}}},
+            {Eq,{{0,145.0f},{1,-4.70000029f},{2,-6.5f},{3,3.5f},{4,4.5f}}},
             {ProgramOpto,{{0,-21.0f},{1,1.89999998f},{2,9.60000038f},{3,100.0f},{4,100.0f},{5,8.0f}}},
             {DeEsserUnified,{{0,6900.0f},{1,-32.0f},{2,3.5f},{3,90.0f},{4,0.0f},{5,1.0f}}},
             {Doubler,{{0,18.0f},{1,5.0f},{2,0.400000006f},{3,0.779999971f},{4,0.151999995f}}},
@@ -185,7 +178,7 @@ inline const std::vector<FPreset>& factory() {
         { "Adlib - Pop Sparkle", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.699999988f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
-            {Eq,{{0,150.0f},{1,-2.29999995f},{2,-2.9000001f},{3,1.89999998f},{4,5.0f}}},
+            {Eq,{{0,150.0f},{1,-2.29999995f},{2,-2.9000001f},{3,1.89999998f},{4,4.5f}}},
             {ProgramOpto,{{0,-28.0f},{1,3.0f},{2,7.20000029f},{3,185.0f},{4,120.0f},{5,3.0f}}},
             {AirUnified,{{0,0.119999997f},{1,0.239999995f},{2,1.0f},{3,-1.0f},{4,11500.0f},{5,1.0f}}},
             {DeEsserUnified,{{0,7400.0f},{1,-34.0f},{2,6.0f},{3,95.0f},{4,0.0f},{5,1.0f}}},
@@ -256,6 +249,7 @@ inline const std::vector<ModulePreset>& baseModulePresets(int type) {
     static const std::vector<ModulePreset> air={{"Soft Lift",{.08f,.12f,1,-.5f,12000,1}}, {"Open Vocal",{.14f,.24f,1,-1,10000,1}}, {"Static Silk",{.06f,.12f,1,-.5f,14000,0}}};
     static const std::vector<ModulePreset> mixhead={{"Nickel Tape",{0,.15f,0,-.5f,1,0}}, {"Slow Warmth",{1,.25f,-1,-1.5f,0,0}}, {"Bright Edge",{0,.3f,1,-1,1,1}}};
     static const std::vector<ModulePreset> flang={{"Velvet Chorus",{0,.32f,.4f,.42f,.6f,.23f}}, {"Slow Flange",{1,.48f,.3f,.38f,.5f,.28f}}, {"Wide Dimension",{3,.3f,.3f,.5f,.75f,.25f}}};
+    static const std::vector<ModulePreset> skellay={{"Classic Echo",{0,.75f,.32f,.75f,0,.22f}}, {"Modern Stereo",{1,1.f,.38f,.70f,.25f,.25f}}, {"Dark Dotted",{0,1.5f,.42f,.40f,0,.19f}}};
     static const std::vector<ModulePreset> delay={{"Short Slap",{48,.12f,.65f,0,0,.13f}}, {"Quarter Ping",{192,.3f,.65f,0,2,.2f}}, {"Dotted Echo",{144,.32f,.7f,.12f,0,.18f}}};
     static const std::vector<ModulePreset> glitch={{"Soft Gate",{1,2,.5f,.35f,0,.5f}}, {"Reverse Accent",{2,2,.65f,.3f,0,.45f}}, {"Octave Fragments",{0,1,.6f,.4f,-12,.4f}}};
     static const std::vector<ModulePreset> lookahead={{"Vocal Peak Catch",{3,-2.5f,65}}, {"Transparent Safety",{0,-1.5f,90}}, {"Dense Bus",{4,-2,120}}};
@@ -263,7 +257,7 @@ inline const std::vector<ModulePreset>& baseModulePresets(int type) {
     static const std::vector<ModulePreset> eq={{"Low Mid Cleanup",{90,-1,-3,1,1}}, {"Close Presence",{100,-1,-1.5f,2,2}}, {"Soft Air",{75,0,-1,0,3}}};
     static const std::vector<ModulePreset> vocal={{"Open Lead",{-24,2.5f,15,160,100,3}}, {"Gentle Level",{-21,1.8f,25,220,120,2}}, {"Tight Rap",{-26,3.2f,6,105,120,4}}};
     static const std::vector<ModulePreset> empty;
-    switch(type){case VocalComp:return vocal;case LookaheadLimit:return lookahead;case Limiter:return limiter;case Eq:return eq;case EchoUnified:return echo;case RoomUnified:return room;case DriveUnified:return drive;case FastComp:return fast;case BusComp:return bus;case ProgramOpto:return opto;case SkellRubyQ:return ruby;case Resonance:return soothe;case AirUnified:return air;case SkellMixHead:return mixhead;case FlangNative:return flang;case DelayNative:return delay;case GlitchNative:return glitch;default:return empty;}
+    switch(type){case VocalComp:return vocal;case LookaheadLimit:return lookahead;case Limiter:return limiter;case Eq:return eq;case EchoUnified:return echo;case RoomUnified:return room;case DriveUnified:return drive;case FastComp:return fast;case BusComp:return bus;case ProgramOpto:return opto;case SkellRubyQ:return ruby;case Resonance:return soothe;case AirUnified:return air;case SkellMixHead:return mixhead;case FlangNative:return flang;case Skellay:return skellay;case DelayNative:return delay;case GlitchNative:return glitch;default:return empty;}
 }
 // Derive the effect versions from the exact factory chains, not duplicated recipes.
 // Old effect presets remain in their original order; new entries append.

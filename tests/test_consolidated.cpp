@@ -18,7 +18,7 @@ static std::vector<float> tone(float hz,float amp){std::vector<float>x(96000);fo
 static double rms(const std::vector<float>& x,int a=48000,int b=96000){double sum=0;for(int i=a;i<b;++i)sum+=x[i]*x[i];return std::sqrt(sum/(b-a));}
 static double diff(const std::vector<float>& a,const std::vector<float>& b){double sum=0;for(size_t i=0;i<a.size();++i)sum+=(a[i]-b[i])*(a[i]-b[i]);return std::sqrt(sum/a.size());}
 int main(){
- static_assert(activeCatalogCount()==(SKELLIERE_NATIVE_IMPORTS?38:35)&&VoxRider==35&&StereoUnified==48&&SmartGate==34,"Catalog migration");
+ static_assert(activeCatalogCount()==(SKELLIERE_NATIVE_IMPORTS?40:37)&&VoxRider==35&&StereoUnified==48&&SmartGate==34,"Catalog migration");
  const auto low=tone(200,.03f), high=tone(6500,.2f), loud=tone(3000,.3f), quiet=tone(3000,.0002f);
  for(int t=VoxRider;t<kNumRackTypes;++t){check(run(t,loud,{},120,false)==loud,"Bypass mismatch");}
  check(rms(run(VoxRider,low,{{0,-20}}))>rms(low)*1.7,"Rider not lifting quiet voice");
@@ -34,6 +34,9 @@ int main(){
  for(int mode:{0,1})check(rms(run(AirUnified,high,{{0,.6f},{1,.6f},{5,float(mode)}}))>rms(high)*1.1,"Air mode inactive");
  for(int mode:{0,1})check(rms(run(DeEsserUnified,high,{{0,4000},{1,-45},{2,12},{5,float(mode)}}))<rms(high)*.95,"De-Esser mode inactive");
  for(int mode:{0,1}){check(rms(run(NoiseGateUnified,quiet,{{5,float(mode)}}))<rms(quiet)*.02,"Gate leaks quiet noise");check(rms(run(NoiseGateUnified,loud,{{5,float(mode)}}))>rms(loud)*.99,"Gate cuts loud voice");}
+ // A stationary tone just below threshold must close decisively in Manual mode.
+ const auto nearGate=tone(1000,db2g(-41.f));const auto closed=run(NoiseGateUnified,nearGate,{{0,-40},{1,36},{5,0}});
+ const double gateReduction=20*std::log10(rms(closed)/rms(nearGate));check(gateReduction<-25,"Near-threshold noise leaks");std::printf("Manual Noise Gate near-threshold attenuation %.2f dB\n",gateReduction);
  std::vector<float> impulse(96000);impulse[0]=.5f;
  const auto slap=run(EchoUnified,impulse,{{0,50},{3,1},{5,2}});check(rms(slap,2390,2450)>.001,"Slapback missing");check(rms(slap,4800,4900)<1e-8,"Slapback has feedback");
  const auto synced=run(EchoUnified,impulse,{{0,1000},{3,1},{5,3}},120);check(rms(synced,47990,48050)>.001,"Tempo delay timing wrong");
@@ -45,7 +48,7 @@ int main(){
  auto stereo=makeRackModule(StereoUnified);stereo->prepare(48000,257,2);juce::AudioBuffer<float> b(2,48000);float k[6]{};for(int j=0;j<4;++j)k[j]=defaultNorm(StereoUnified,j);for(int i=0;i<48000;++i)b.getWritePointer(0)[i]=b.getWritePointer(1)[i]=loud[i];stereo->process(b,k,true);check(stereo->meter()>.99f,"Correlation not live");
  auto ping=makeRackModule(EchoUnified);ping->prepare(48000,257,2);float pk[6]{};for(int j=0;j<6;++j)pk[j]=defaultNorm(EchoUnified,j);pk[0]=toNorm(info(EchoUnified).knobs[0],50);pk[3]=1;pk[5]=toNorm(info(EchoUnified).knobs[5],1);juce::AudioBuffer<float> pb(2,10000);pb.getWritePointer(1)[0]=.5f;ping->process(pb,pk,true);check(std::abs(pb.getWritePointer(0)[2400])>.01f,"Ping-pong loses right input");
  // The old IDs still restore their original DSP; only catalog visibility changes.
- static_assert(!catalogVisible(Trim)&&!catalogVisible(VoxRider)&&catalogVisible(LevelUnified)&&LevelUnified==49);
+ static_assert(catalogVisible(Trim)&&!catalogVisible(VoxRider)&&catalogVisible(LevelUnified)&&LevelUnified==49);
  check(diff(run(LevelUnified,loud),loud)<1e-6,"Level default not neutral");
  check(rms(run(LevelUnified,low,{{0,6}}))>rms(low)*1.9,"Level manual gain missing");
  check(rms(run(LevelUnified,low,{{2,-20},{5,1}}))>rms(low)*1.7,"Level rider not lifting quiet voice");

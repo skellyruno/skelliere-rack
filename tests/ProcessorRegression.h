@@ -157,7 +157,20 @@ inline void gainPathRegression(){
         std::printf("Gain path scalar parity: %d Hz %d channels max abs error %.9g\n",sr,channels,maxError);p.releaseResources();
     }
 }
+inline void cryptEditingRegression(){
+    auto p=std::make_unique<SkellierProcessor>();auto check=[](bool ok){if(!ok)throw std::runtime_error("Crypt edit/state regression");};
+    check(p->addModule(skl::Skellay,0)&&p->addModule(skl::EchoUnified,1)&&p->addModule(skl::Trim,2));
+    p->apvts.getParameter(p->knobId(0,0))->setValueNotifyingHost(1.f);
+    check(p->insertEmptyCrypt(1)&&p->slotType(1)==skl::Empty&&p->slotType(2)==skl::EchoUnified&&p->slotType(3)==skl::Trim);
+    check(p->reorderCrypt(0,3)&&p->slotType(0)==skl::Empty&&p->slotType(1)==skl::EchoUnified&&p->slotType(2)==skl::Skellay);
+    check(p->apvts.getRawParameterValue(p->knobId(2,0))->load()==1.f);
+    check(p->removeCrypt(0)&&p->slotType(0)==skl::EchoUnified&&p->slotType(1)==skl::Skellay);p->undo();check(p->slotType(0)==skl::Empty&&p->slotType(2)==skl::Skellay);p->redo();
+    juce::MemoryBlock state;p->getStateInformation(state);p->clearRack();p->setStateInformation(state.getData(),int(state.getSize()));
+    check(p->slotType(1)==skl::Skellay&&p->apvts.getRawParameterValue(p->knobId(1,0))->load()==1.f&&p->slotType(0)==skl::EchoUnified&&p->slotType(2)==skl::Trim);
+    std::puts("Separate Skellay ID and mode recall, selected Crypt insertion, reorder, removal and undo/redo passed");
+}
 inline void processorRegression() {
+    cryptEditingRegression();
     gainPathRegression();
     echoDirectionRegression();
     suggestedKeyRegression();
@@ -167,7 +180,7 @@ inline void processorRegression() {
     static_assert(sizeof(SkellierProcessor)<128*1024,"Unexpected large processor stack footprint");
     auto processorStorage=std::make_unique<SkellierProcessor>();auto& p=*processorStorage;
     require(p.getParameters().size()==5+skl::kNumSlots*(15+skl::kSslExtraCount+skl::kAdvancedCount+1+skl::kNativeControlCount),"Parameter count changed unexpectedly");
-    require(skl::kNumRackTypes==57 && skl::ProgramOpto==16 && skl::Gate==17 && skl::Slap==25 && skl::SkellAirFX==26 && skl::SkellDeEsserFX==27 && skl::SkellDope==28 && skl::SkellMixHead==29 && skl::SkellRubyQ==30 && skl::SkellDemon==31 && skl::SkellSSL==32 && skl::SkellNoise==33,"Catalog identities changed");
+    require(skl::kNumRackTypes==58 && skl::ProgramOpto==16 && skl::Gate==17 && skl::Slap==25 && skl::SkellAirFX==26 && skl::SkellDeEsserFX==27 && skl::SkellDope==28 && skl::SkellMixHead==29 && skl::SkellRubyQ==30 && skl::SkellDemon==31 && skl::SkellSSL==32 && skl::SkellNoise==33,"Catalog identities changed");
     for(int s=0;s<skl::kNumSlots;++s)require(p.slotType(s)==skl::Empty,"New instance must be empty");
     require(p.matchingFactoryPreset()==3&&!p.canUndo(),"Empty factory default and clean undo history");
     p.prepareToPlay(48000,7);

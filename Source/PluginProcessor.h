@@ -110,6 +110,9 @@ public:
     bool addModule(int,int slot=-1);
     bool replaceModule(int type,int slot);
     void removeSlot(int);
+    bool insertEmptyCrypt(int);
+    bool removeCrypt(int);
+    bool reorderCrypt(int from,int boundary);
     bool resetSlotControls(int slot,int expectedType);
     bool toggleSlotPower(int slot,int expectedType);
     bool copySlotControls(int slot,int expectedType);

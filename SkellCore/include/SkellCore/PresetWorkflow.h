@@ -1,6 +1,9 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <memory>
+#include <set>
+#include <map>
+#include <vector>
 
 // Shared opt-in preset UI policy for JUCE plugins. Message thread only.
 // The caller retains its preset serializer, file format and destination folder.
@@ -37,6 +40,25 @@ inline juce::File selectedSaveTarget(const juce::File& selected,const juce::Stri
     if(selected.hasFileExtension(ext))return selected.isSymbolicLink()?juce::File{}:selected;
     auto adjusted=selected.withFileExtension(ext);
     return adjusted.exists()||adjusted.isSymbolicLink()?juce::File{}:adjusted;
+}
+// The caller holds the exact file snapshot; labels never serve as identifiers.
+// Flatten legacy banks without giving two different files the same display name.
+// Reserve literal names before assigning suffixes so an existing "Voice (2)"
+// never gets displaced by a duplicate "Voice". No I/O on menu open.
+inline std::vector<juce::String> flatPresetLabels(const std::vector<juce::File>& files){
+    std::set<juce::String> literal,used;
+    std::map<juce::String,int> nextSuffix;
+    for(const auto& f:files)literal.insert(f.getFileNameWithoutExtension().toLowerCase());
+    std::vector<juce::String> labels;labels.reserve(files.size());
+    for(const auto& f:files){
+        const auto name=f.getFileNameWithoutExtension();auto label=name;
+        if(used.count(label.toLowerCase())){
+            auto& copy=nextSuffix[name.toLowerCase()];copy=std::max(2,copy);
+            for(;;){label=name+" ("+juce::String(copy++)+")";const auto key=label.toLowerCase();if(!literal.count(key)&&!used.count(key))break;}
+        }
+        used.insert(label.toLowerCase());labels.push_back(label);
+    }
+    return labels;
 }
 // Resolve named saves in the plugin's existing managed local folder. No native
 // browser required. Choose a distinct name instead of silently overwriting.

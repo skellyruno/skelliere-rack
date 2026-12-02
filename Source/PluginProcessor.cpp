@@ -402,7 +402,7 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce:
             if(type==SkellSSL){std::array<float,kSslExtraCount> ext{};for(int j=0;j<kSslExtraCount;++j)ext[j]=sslRaw[s][j]->load(std::memory_order_relaxed);static_cast<RecoveredSSL*>(m)->setExtended(ext);}
             if(hasAdvancedEngine(type)){AdvancedValues ext{};for(int j=0;j<kAdvancedCount;++j)ext[j]=advancedRaw[s][j]->load(std::memory_order_relaxed);static_cast<AdvancedRackModule*>(m)->setExtended(ext,bandSolo[size_t(s)].load(std::memory_order_relaxed));}
             if(type==Tune){auto* tune=static_cast<skl::SkellyTune*>(m);tune->setHumanize(humanizeRaw[s]->load(std::memory_order_relaxed));tune->setReferenceA(tuneReferenceHz(k[5]));}
-            if(type==EchoUnified||type==DelayNative)m->setTempo(bpm);
+            if(type==EchoUnified||type==DelayNative||type==Skellay)m->setTempo(bpm);
             if(type==GlitchNative)m->setTransport(bpm,ppq+double(start)*bpm/(60.*sampleRate_),sigNum,sigDen,validPpq);
 #if SKELLIERE_NATIVE_IMPORTS
             if(type==GlitchNative||type==DelayNative){
@@ -666,6 +666,24 @@ bool SkellierProcessor::pasteCopiedEffect(int slot,int expectedType){
     value.externalKey=false;pushUndo();writeSlot(slot,value);return true;
 }
 
+bool SkellierProcessor::insertEmptyCrypt(int slot){
+    if(slot<0||slot>=kNumSlots||slotType(kNumSlots-1)!=Empty)return false;
+    pushUndo();for(int i=kNumSlots-1;i>slot;--i)writeSlot(i,readSlot(i-1));writeEmpty(slot);
+    const int solo=soloSlot.load();if(solo>=slot)soloSlot.store(solo<kNumSlots-1?solo+1:-1);return true;
+}
+bool SkellierProcessor::removeCrypt(int slot){
+    if(slot<0||slot>=kNumSlots)return false;
+    pushUndo();for(int i=slot;i<kNumSlots-1;++i)writeSlot(i,readSlot(i+1));writeEmpty(kNumSlots-1);
+    const int solo=soloSlot.load();if(solo>=slot)soloSlot.store(solo==slot?-1:solo-1);return true;
+}
+bool SkellierProcessor::reorderCrypt(int from,int boundary){
+    if(from<0||from>=kNumSlots||boundary<0||boundary>kNumSlots||slotType(from)==Empty)return false;
+    const int to=boundary-(from<boundary?1:0);if(from==to)return true;
+    pushUndo();const auto moving=readSlot(from);const int solo=soloSlot.load();
+    if(from<to){for(int i=from;i<to;++i)writeSlot(i,readSlot(i+1));if(solo>from&&solo<=to)soloSlot.store(solo-1);}
+    else{for(int i=from;i>to;--i)writeSlot(i,readSlot(i-1));if(solo>=to&&solo<from)soloSlot.store(solo+1);}
+    writeSlot(to,moving);if(solo==from)soloSlot.store(to);return true;
+}
 void SkellierProcessor::removeSlot(int slot) {
     if (slot < 0 || slot >= kNumSlots || slotType(slot) == Empty) return;
     pushUndo();

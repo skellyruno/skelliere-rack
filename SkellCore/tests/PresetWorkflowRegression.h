@@ -50,6 +50,8 @@ inline juce::Result testTargets(){
         if(!invalid||worker.submit(root,"Empty",ext,"", ""))return juce::Result::fail("invalid request");
     }
     if(!invalid->ready()||invalid->file!=juce::File{})return juce::Result::fail("worker failure completion");
+    const auto labels=flatPresetLabels({root.getChildFile("Voice.skellrack"),root.getChildFile("A/Voice.skellrack"),root.getChildFile("B/voice.skellrack"),root.getChildFile("Voice (2).skellrack")});
+    if(labels!=std::vector<juce::String>{"Voice","Voice (3)","voice (4)","Voice (2)"})return juce::Result::fail("flat preset names must be unique and preserve literal names");
     const auto rackRoot=root.getChildFile("Racks"),fxRoot=root.getChildFile("Effects");
     const auto rackFile=rackRoot.getChildFile("Bank/A.skellrack"),fxFile=fxRoot.getChildFile("B.skelleffect");
     if(rackFile.getParentDirectory().createDirectory().failed()||fxRoot.createDirectory().failed()||

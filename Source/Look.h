@@ -644,10 +644,10 @@ public:
         // Keep the main menu inside the editor rather than opening a separate desktop peer.
         if(box.getProperties().contains("rackPresetMenu")){
             if(auto* parent=box.getParentComponent()){
-                const int width=660;
+                const int width=std::max(240,box.getWidth());
                 // Open beneath the header selector, not in the vertical middle of the rack.
                 const auto anchor=parent->localAreaToGlobal(juce::Rectangle<int>(box.getBounds().getCentreX()-width/2,box.getBottom()+4,width,1));
-                return options.withParentComponent(parent).withTargetScreenArea(anchor).withMinimumWidth(width).withStandardItemHeight(27).withMinimumNumColumns(3).withMaximumNumColumns(3).withItemThatMustBeVisible(0);
+                return options.withParentComponent(parent).withTargetScreenArea(anchor).withMinimumWidth(width).withStandardItemHeight(27).withMinimumNumColumns(1).withMaximumNumColumns(1).withItemThatMustBeVisible(0);
             }
         }
         return options;

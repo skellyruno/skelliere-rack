@@ -65,12 +65,15 @@ inline int managedPresetUiRegression(const char* capturePath){
             if(alert())return;
             if(effects.getChildFile(name+"-stale.skelleffect").exists()){finish(false,"stale save wrote file");return;}
             selector->setSelectedId(1003,juce::sendNotificationSync);auto* w=alert();
-            if(!w||!w->getTextEditor("bank")){finish(false,"bank field missing");return;}
-            w->getTextEditor("bank")->setText(name);if(!submit(name+"-bank","Save")){finish(false,"bank submit");return;}++phase;
+            if(!w||w->getTextEditor("bank")){finish(false,"name-only dialog expected");return;}
+            if(!submit(name+"-bank","Save")){finish(false,"name-only submit");return;}++phase;
         }else if(phase==6){
             if(alert())return;
             auto bank=racks.getChildFile(name);auto file=bank.getChildFile(name+"-bank.skellrack");
-            if(!file.existsAsFile()||selector->getText()!=name+"-bank")return;
+            const auto flat=racks.getChildFile(name+"-bank.skellrack");
+            if(!flat.existsAsFile()||selector->getText()!=name+"-bank")return;
+            // Emulate an existing legacy bank: the menu must discover it by name.
+            if(bank.createDirectory().failed()||!flat.moveFileTo(file)||!waitForPresetIndex(p)){finish(false,"legacy bank fixture failed");return;}
             bool ok=file.existsAsFile()&&file.loadFileAsString()==p.rackPresetSignature();
             selector->showPopup();bool found=false;for(int i=0;i<selector->getNumItems();++i)found|=selector->getItemText(i)==name+"-bank";
             selector->hidePopup();

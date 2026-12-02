@@ -5,8 +5,8 @@ namespace skl::ui {
 #include "ReferenceTapeArtwork.h"
 struct PanelSpec { Colour metal,accent,cap; bool light; const char* series; };
 inline PanelSpec originalSpec(int type,int finish) {
-    static constexpr unsigned metals[]={0x25292c,0x9eaaa6,0xe1c4a6,0x62352e,0x5d4132,0xc4c0ad,0x293640,0x34382a,0x45433e,0x323235,0x6b716e,0x242d34,0x97876e,0x425c61,0x62403b,0x344c59,0xc1aa83,0x454f3e,0x71614d,0x303e4b,0x5e6354,0x784d3e,0x3c594d,0x4e4059,0x59322e,0x706449,0x496464,0x45484a,0x3c4144,0x992c20,0x8a232a,0x461719,0x3d4549,0x292e34,0x35433d,0x354c43,0x303f52,0x3f4b57,0x533d4b,0x344950,0x6a4736,0x284251,0x45484a,0x35433d,0x34382a,0x45433e,0x5d4132,0x195139,0x425c61,0x4e5350,0x344c50,0x474436,0x412c43,0x29333b,0x343d35,0x37443b,0x414153};
-    static constexpr unsigned accents[]={0x9a9a9a,0x39534b,0xaed5bf,0xe0b88e,0xe9be7b,0x365b55,0xa4bedc,0xe7c68c,0xaed0aa,0xe2ad9f,0xb5d3c4,0x9bddb7,0x3c514b,0xa4d4df,0xe5d9bf,0xb7d8cf,0x26392f,0xc0d58e,0xf0cc9b,0x405e50,0xe1d7ab,0xf3b397,0xc1d4ab,0xd5b7de,0xa7d5e5,0xf0cd98,0xc6e8da,0xc6c7b4,0xf2b367,0xf6c06a,0xe4c27e,0xf2a470,0xd6d9d4,0x99ded6,0xb4d4ad,0xcde2b7,0xaed8ea,0xd4c2a5,0xe7b7c9,0xb6d8da,0xf4d0a0,0xc6e8da,0xc6c7b4,0xb4d4ad,0xe7c68c,0xaed0aa,0xe9be7b,0x8fe4b7,0xa4d4df,0xd4e0cb,0x98d9df,0xe2c589,0xd4a3e6,0xaed8ea,0xc8cfa9,0xe6c690,0xbcc6e5};
+    static constexpr unsigned metals[]={0x25292c,0x9eaaa6,0xe1c4a6,0x62352e,0x5d4132,0xc4c0ad,0x293640,0x34382a,0x45433e,0x323235,0x6b716e,0x242d34,0x97876e,0x425c61,0x62403b,0x344c59,0xc1aa83,0x454f3e,0x71614d,0x303e4b,0x5e6354,0x784d3e,0x3c594d,0x4e4059,0x59322e,0x706449,0x496464,0x45484a,0x3c4144,0x992c20,0x8a232a,0x461719,0x3d4549,0x292e34,0x35433d,0x354c43,0x303f52,0x3f4b57,0x533d4b,0x344950,0x6a4736,0x284251,0x45484a,0x35433d,0x34382a,0x45433e,0x5d4132,0x195139,0x425c61,0x4e5350,0x344c50,0x474436,0x412c43,0x29333b,0x343d35,0x37443b,0x414153,0x222038};
+    static constexpr unsigned accents[]={0x9a9a9a,0x39534b,0xaed5bf,0xe0b88e,0xe9be7b,0x365b55,0xa4bedc,0xe7c68c,0xaed0aa,0xe2ad9f,0xb5d3c4,0x9bddb7,0x3c514b,0xa4d4df,0xe5d9bf,0xb7d8cf,0x26392f,0xc0d58e,0xf0cc9b,0x405e50,0xe1d7ab,0xf3b397,0xc1d4ab,0xd5b7de,0xa7d5e5,0xf0cd98,0xc6e8da,0xc6c7b4,0xf2b367,0xf6c06a,0xe4c27e,0xf2a470,0xd6d9d4,0x99ded6,0xb4d4ad,0xcde2b7,0xaed8ea,0xd4c2a5,0xe7b7c9,0xb6d8da,0xf4d0a0,0xc6e8da,0xc6c7b4,0xb4d4ad,0xe7c68c,0xaed0aa,0xe9be7b,0x8fe4b7,0xa4d4df,0xd4e0cb,0x98d9df,0xe2c589,0xd4a3e6,0xaed8ea,0xc8cfa9,0xe6c690,0xbcc6e5,0xe8bd7c};
     static_assert(std::size(metals)==kNumRackTypes && std::size(accents)==kNumRackTypes,"Panel palette must cover catalog");
     type=std::clamp(type,0,static_cast<int>(kNumRackTypes)-1);
     auto metal=Colour(0xff000000u|metals[type]);const auto accent=Colour(0xff000000u|accents[type]);
@@ -69,10 +69,10 @@ inline OriginalLayout originalLayoutBase(int type,int width,bool editing=false) 
     OriginalLayout l;const auto& mi=info(type);const int n=mi.numKnobs;
     const int half=(width-24)/2,mid=width/2;
     if(mi.hasVU||hasOutputPeak(type))l.meter={15,106,width-30,120};
-    if(importedType(type)||type==EchoUnified||type==RoomUnified||type==DriveUnified||type==ClipUnified||type==AirUnified||type==Doubler||type==Exciter||type==Delay||type==Slap||type==Air||type==SkellAirFX||type==Reverb||type==Chorus||type==Sat||type==SoftClip||type==Eq||type==SkellRubyQ||type==Tremolo||type==Phaser||type==Stereo||type==Transient)l.detail={16,106,width-32,120};
+    if(importedType(type)||type==Skellay||type==EchoUnified||type==RoomUnified||type==DriveUnified||type==ClipUnified||type==AirUnified||type==Doubler||type==Exciter||type==Delay||type==Slap||type==Air||type==SkellAirFX||type==Reverb||type==Chorus||type==Sat||type==SoftClip||type==Eq||type==SkellRubyQ||type==Tremolo||type==Phaser||type==Stereo||type==Transient)l.detail={16,106,width-32,120};
     if(type==Eq||type==SkellRubyQ)l.detail.setHeight(82);
     if(type==SkellRubyQ)l.detail.setY(113);
-    if(type==FlangNative){
+    if(type==FlangNative||type==Skellay){
         const int top=245,row=(548-top)/3;
         for(int j=1;j<=5;++j)l.cells[j]={j==5?mid-half/2:12+((j-1)%2)*half,top+((j-1)/2)*row,half,row-4};
         return l;
@@ -640,6 +640,41 @@ inline const juce::Image& impactOxideSurface(){
         for(int y=0;y<h;++y)for(int x=0;x<w;++x){float u=x*.018f,v=y*.018f,n=0,amp=.52f;for(int o=0;o<6;++o){n+=amp*noise(u,v);u=u*2.04f+7;v=v*2.04f+11;amp*=.49f;}const float steel=std::clamp((n-.40f)*4.5f,0.f,1.f);const float grain=(hash(x,y)-.5f)*.12f;auto c=Colour(0xffe4d4b6).interpolatedWith(Colour(0xff788b98),steel*.92f);c=c.interpolatedWith(Colour(0xfff8f2df),std::clamp(.25f+.17f*noise(x*.13f,y*.13f)+grain,0.f,1.f));px.setPixelColour(x,y,c);}
         return im;}();return image;
 }
+// Original procedural chamber artwork: cached once, not animated on the audio thread.
+inline const juce::Image& skellayAtmosphere(){
+    static const auto image=[] {
+        constexpr int w=420,h=1080;
+        juce::Image im(juce::Image::ARGB,w,h,true,juce::SoftwareImageType());
+        auto hash=[](int x,int y){uint32_t v=uint32_t(x)*0x9e3779b9u+uint32_t(y)*0x85ebca6bu+0x63d83595u;v^=v>>16;v*=0x7feb352du;v^=v>>15;return float(v&65535u)/65535.f;};
+        auto noise=[&](float x,float y){int ix=int(std::floor(x)),iy=int(std::floor(y));float a=x-ix,b=y-iy;a=a*a*(3-2*a);b=b*b*(3-2*b);return (hash(ix,iy)*(1-a)+hash(ix+1,iy)*a)*(1-b)+(hash(ix,iy+1)*(1-a)+hash(ix+1,iy+1)*a)*b;};
+        auto fbm=[&](float x,float y){float n=0,amp=.55f;for(int o=0;o<5;++o){n+=amp*noise(x,y);x=x*2.07f+7;y=y*2.04f+11;amp*=.48f;}return n;};
+        juce::Image::BitmapData px(im,juce::Image::BitmapData::writeOnly);
+        for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+            const float u=float(x)/w,v=float(y)/h,edge=std::abs(2*u-1);
+            const float warp=fbm(u*3+6,v*6+2),cloud=fbm(u*5+2.6f*warp,v*9+1.7f*warp);
+            const float plume=std::clamp((cloud-.38f)*2.5f,0.f,1.f)*(.24f+.76f*std::max(edge,std::pow(v,4.f)));
+            const float upper=std::exp(-18.f*(v-.16f)*(v-.16f)-5.f*(u-.5f)*(u-.5f));
+            const float lower=std::exp(-115.f*(v-.96f)*(v-.96f)-6.f*(u-.5f)*(u-.5f));
+            auto c=Colour(0xff10101d).interpolatedWith(Colour(0xff30283f),.38f*upper+.30f*plume);
+            c=c.interpolatedWith(Colour(0xff71617f),plume*.41f);
+            c=c.interpolatedWith(Colour(0xffb16f46),lower*.24f);
+            c=c.interpolatedWith(Colour(0xff080a13),edge*edge*.23f);
+            c=c.interpolatedWith(Colour(0xffa59aa5),hash(x,y)*.025f);px.setPixelColour(x,y,c);
+        }return im;
+    }();return image;
+}
+inline void paintSkellayChamber(Graphics& g,juce::Rectangle<float> r){
+    juce::Graphics::ScopedSaveState save(g);juce::Path clip;clip.addRoundedRectangle(r,4.f);g.reduceClipRegion(clip);
+    g.drawImage(skellayAtmosphere(),r);
+    const auto brass=Colour(0xffd7a96a);const float cx=r.getCentreX(),cy=r.getY()+r.getHeight()*.165f;
+    for(int i=0;i<7;++i){const float rad=18.f+i*19.f;g.setColour(brass.withAlpha(.23f-i*.017f));g.drawEllipse(cx-rad,cy-rad,2*rad,2*rad,.75f);}
+    const float by=r.getBottom()-18.f;
+    for(int i=0;i<6;++i){const float rad=22.f+i*24.f;g.setColour(brass.withAlpha(.17f-i*.018f));g.drawEllipse(cx-rad,by-rad*.55f,2*rad,rad*1.1f,.65f);}
+    g.setColour(brass.withAlpha(.52f));g.drawRoundedRectangle(r.reduced(1.0f),4.f,.8f);
+    g.setColour(Colour(0xff6e4c30).withAlpha(.65f));g.drawRoundedRectangle(r.reduced(3.f),3.f,.65f);
+    const float ey=r.getY()+78.f;juce::Path crest;crest.startNewSubPath(cx,ey-8);crest.lineTo(cx+4,ey);crest.lineTo(cx,ey+12);crest.lineTo(cx-4,ey);crest.closeSubPath();
+    g.setColour(brass.withAlpha(.72f));g.strokePath(crest,juce::PathStrokeType(.8f));for(float side:{-1.f,1.f}){juce::Path wing;wing.startNewSubPath(cx+side*3,ey);wing.quadraticTo(cx+side*13,ey-5,cx+side*22,ey+1);wing.quadraticTo(cx+side*12,ey+1,cx+side*5,ey+6);g.strokePath(wing,juce::PathStrokeType(.8f));}
+}
 inline void paintOriginalSurface(Graphics& g,juce::Rectangle<float> r,int type,int finish) {
     const auto p=originalSpec(type,finish);
     // The reference's dark anodised panels are substantially darker and more
@@ -653,6 +688,7 @@ inline void paintOriginalSurface(Graphics& g,juce::Rectangle<float> r,int type,i
     g.setGradientFill(juce::ColourGradient::vertical(Colour(0xffdfc8ab).withAlpha(p.light?.32f:.15f),f.getY(),juce::Colours::transparentWhite,f.getY()+5.f));g.fillRect(f.withHeight(4.f));
     g.setGradientFill(juce::ColourGradient::vertical(juce::Colours::transparentBlack,f.getBottom()-8.f,juce::Colours::black.withAlpha(.30f),f.getBottom()));g.fillRect(f.withY(f.getBottom()-8.f).withHeight(8.f));
     paintIdentityFinish(g,f,type,p.light);
+    if(type==Skellay&&finish==1)paintSkellayChamber(g,f);
     if(type==Transient&&finish==1){juce::Graphics::ScopedSaveState st(g);juce::Path clip;clip.addRoundedRectangle(f,5.f);g.reduceClipRegion(clip);g.setOpacity(.90f);g.drawImage(impactOxideSurface(),f);g.setOpacity(1.f);g.setColour(Colour(0xfff4e8d1).withAlpha(.22f));g.fillRoundedRectangle(f,5.f);}
     paintAnalogWear(g,f,p.light,0x521d+type*179+finish*11,.50f);
     g.setColour((p.light?Colour(0xfffcf2d7):Colour(0xffc2b49a)).withAlpha(.25f));g.drawRoundedRectangle(r.reduced(3.f),5.f,.55f);
@@ -686,6 +722,7 @@ inline void paintOriginalMini(Graphics& g,juce::Rectangle<float> r,int type) {
     }
     if(type==SkellSSL){for(int i=0;i<4;++i){auto c=Rectangle<float>(f.getX()+f.getWidth()*(i%2)*.5f,f.getY()+f.getHeight()*(i/2)*.5f,f.getWidth()*.5f,f.getHeight()*.5f).reduced(1.f);g.setColour(Colour(0xff141b19));g.fillRoundedRectangle(c,1.f);g.drawImage(machinedCap(i==0?Colour(0xffb66c57):i==1?Colour(0xffb9bba9):i==2?Colour(0xff679a72):Colour(0xff588299)),c.withSizeKeepingCentre(c.getHeight(),c.getHeight()));}return;}
     if(type==SkellNoise){g.setColour(Colour(0xff101716));g.fillRoundedRectangle(f,1.f);for(int i=0;i<4;++i){auto band=f.withWidth(f.getWidth()*.25f).translated(i*f.getWidth()*.25f,0).reduced(1.f,0);g.setColour(Colour(0xff8cb5a0).withAlpha(.45f+i*.14f));g.fillRoundedRectangle(band.withTop(band.getY()+f.getHeight()*(.15f+i*.17f)),1.f);}return;}
+    if(type==Skellay){g.setColour(Colour(0xff191526));g.fillRoundedRectangle(f,2.f);for(int j=1;j<=3;++j){const float d=f.getWidth()*j*.28f;g.setColour(Colour(0xffe8bd7c).withAlpha(.90f-j*.16f));g.drawEllipse(f.getCentreX()-d*.5f,f.getCentreY()-d*.5f,d,d,.8f);}return;}
     if(type==EchoUnified){paintTapeDetail(g,f.expanded(2.f),true);return;}
     if(type==Reverb||type==Chorus){g.setColour(Colour(0xff151e25));g.fillRoundedRectangle(f,2.f);paintBoneFigure(g,f.reduced(1.f),Colour(0xffd4c8b0),type==Reverb?BonePose::stand:BonePose::mirror);return;}
     if(isAirPanel(type)){juce::Graphics::ScopedSaveState save(g);juce::Path clip;clip.addRoundedRectangle(f.getX(),f.getY(),f.getWidth(),f.getHeight(),2.f);g.reduceClipRegion(clip);g.setOpacity(1.f);g.drawImage(airAtmosphere(),f);g.setColour(Colour(0xfff2e9d0));g.drawLine(f.getX()+2,f.getBottom()-3,f.getRight()-2,f.getY()+3,.9f);return;}

@@ -1,4 +1,5 @@
 #pragma once
+#include "SkellayRack.h"
 #include "Dsp.h"
 #include "QuadResponse.h"
 #include "LookaheadLimiter.h"
@@ -139,6 +140,7 @@ public:
 private: LookaheadLimiter core;std::atomic<float> meterValue{0};
 };
 inline std::unique_ptr<ModuleBase> makeRackModule(int type) {
+    if(type==Skellay)return std::make_unique<SkellayRack>();
     if(type==UpwardComp||type==PhraseRider)return std::make_unique<DetailDynamics>(type);
     if(type==VocalComp)return std::make_unique<VocalCompressor>();
     if(type==LookaheadLimit)return std::make_unique<LookaheadBrick>();

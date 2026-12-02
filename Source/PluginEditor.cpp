@@ -38,22 +38,11 @@ static std::vector<juce::File> userPresetFiles(SkellierProcessor& proc,int type=
     proc.refreshPresetIndex();return proc.presetIndex.files(type,presetFolder(type!=Empty));
 }
 static constexpr int userPresetFirst=2000, saveNamedPresetId=1003;
-// Bank folders preserve the existing file format. Menu IDs refer to the exact snapshot.
-static juce::PopupMenu userPresetMenu(const std::vector<juce::File>& files,bool effect){
-    juce::PopupMenu menu;const auto root=presetFolder(effect);
-    std::map<juce::String,juce::PopupMenu> banks;
-    for(size_t j=0;j<files.size();++j){const auto& file=files[j];const int id=userPresetFirst+int(j);
-        if(file.getParentDirectory()==root)menu.addItem(id,file.getFileNameWithoutExtension());
-        else banks[file.getParentDirectory().getFileName()].addItem(id,file.getFileNameWithoutExtension());
-    }
-    for(auto& bank:banks)menu.addSubMenu(bank.first,bank.second);
-    return menu;
-}
 static void preparePresetNameDialog(juce::AlertWindow& dialog,juce::Component& parent,const juce::String& initial){
     dialog.setColour(juce::AlertWindow::backgroundColourId,Colour(0xff211e19));
     dialog.setColour(juce::AlertWindow::textColourId,Colour(0xffe5d9bf));
     dialog.setColour(juce::AlertWindow::outlineColourId,Colour(0xff746348));
-    skellcore::presets::prepareNamedDialog(dialog,parent,initial,true);
+    skellcore::presets::prepareNamedDialog(dialog,parent,initial,false);
 }
 
 // A single measured aggregate output peak, not invented stereo channels.
@@ -345,6 +334,7 @@ SlotComponent::SlotComponent(SkellierProcessor& p, int i) : proc(p), index(i) {
     for(int mode=0;mode<4;++mode){auto& b=flangModes[size_t(mode)];addChildComponent(b);b.setTitle(modeNames[mode]);b.setComponentID("flang.mode."+juce::String(mode));b.onClick=[this,mode]{
         if(type==FlangNative&&proc.slotType(index)==type&&!cells.empty())cells[0]->slider.setValue(double(mode)/3.,juce::sendNotificationSync);
     };}
+    for(int mode=0;mode<2;++mode){auto& b=skellayModes[size_t(mode)];addChildComponent(b);b.setTitle(mode==0?"Delay 2":"Delay 3");b.setComponentID("skellay.mode."+juce::String(mode));b.onClick=[this,mode]{if(type==Skellay&&proc.slotType(index)==type&&!cells.empty())cells[0]->slider.setValue(double(mode),juce::sendNotificationSync);};}
     addChildComponent(modulePresetButton);modulePresetButton.setTooltip("Apply a starting-point preset to this effect only");modulePresetButton.getProperties().set("plain",true);modulePresetButton.getProperties().set("quiet",true);
     modulePresetButton.onClick=[this]{showModulePresetMenu();};
     addChildComponent(setupButton);setupButton.setComponentID("crypt.setup."+juce::String(index));
@@ -386,6 +376,7 @@ void SlotComponent::rebuild() {
     appliedArtworkChoice = -1; panelCache={};alternateEditCache={};
     powerBtn.setVisible(filled);
     for(auto& b:flangModes)b.setVisible(type==FlangNative);
+    for(auto& b:skellayModes)b.setVisible(type==Skellay);
     for(auto* c:{&leftBtn,&rightBtn,&soloBtn})c->setVisible(false);removeBtn.setVisible(filled);
     if (filled) {
         const auto& mi = info(type);
@@ -466,7 +457,7 @@ void SlotComponent::rebuild() {
             if(k.unit==Unit::Db&&k.lo<0.f&&k.hi>0.f&&std::abs(k.lo+k.hi)<.001f)cell->setBipolarLegend(k.lo,k.hi);
             addAndMakeVisible(*cell);
             if(type==Tune){cell->setVisible(j==0||j==5||j==6);if(j==0)cell->slider.setTooltip("Clockwise = faster pitch correction. 100 ms at minimum, 0 ms at maximum.");if(j==5)cell->slider.setTooltip("Preserve fast pitch expression and soften correction near the target note");}
-            if(type==FlangNative&&j==0)cell->setVisible(false);
+            if((type==FlangNative||type==Skellay)&&j==0)cell->setVisible(false);
             cells.push_back(std::move(cell));
         }
     }
@@ -522,7 +513,7 @@ bool SlotComponent::artworkLayoutIsValid() const {
     if(advancedButton.isVisible()&&(!header.contains(advancedButton.getBounds())||advancedButton.getBounds().intersects(powerBtn.getBounds())||advancedButton.getBounds().intersects(removeBtn.getBounds())))return false;
     for(size_t i=0;i<cells.size();++i){
         const auto& c=*cells[i];
-        if((type==Tune&&i>=1&&i<=4)||(type==FlangNative&&i==0)){if(c.isVisible())return false;continue;}
+        if((type==Tune&&i>=1&&i<=4)||((type==FlangNative||type==Skellay)&&i==0)){if(c.isVisible())return false;continue;}
         // The central fifth compressor control may extend below the general
         // body, but not into the side fasteners or real power-button bounds.
         const bool makeupBay=!body.contains(c.getBounds())&&!editing&&i==4&&cells.size()==5&&info(type).hasVU&&!vuRect.isEmpty();
@@ -636,6 +627,7 @@ void SlotComponent::resized() {
     const auto layout=originalLayout(type,w,editing);vuRect=layout.meter;
     for(size_t i=0;i<cells.size();++i)cells[i]->setBounds(layout.cells[i]);
     if(type==FlangNative)for(int i=0;i<4;++i)flangModes[size_t(i)].setBounds(flangModeCell(layout.detail.toFloat(),i).toNearestInt());
+    if(type==Skellay)for(int i=0;i<2;++i)skellayModes[size_t(i)].setBounds(skellayModeCell(layout.detail.toFloat(),i).toNearestInt());
 }
 
 void SlotComponent::selectPanelCache(int width,int height){
@@ -647,13 +639,14 @@ void SlotComponent::selectPanelCache(int width,int height){
 // The Crypt is the permanent mounting chamber; an effect is only its insert.
 // Draw the same screwless flange in both states, within the existing cached
 // raster. It never changes component bounds, hit targets or DSP state.
-static Rectangle<float> cryptSeatBounds(Rectangle<float> b){
-    return b.reduced(.7f).withTrimmedLeft(4.f).withTrimmedRight(4.f)
+static Rectangle<float> cryptSeatBounds(Rectangle<float> b,bool flush=false){
+    const float inset=flush?1.4f:4.f;
+    return b.reduced(.7f).withTrimmedLeft(inset).withTrimmedRight(inset)
                          .withTrimmedTop(2.f).withTrimmedBottom(9.f);
 }
-static void paintCryptHousing(Graphics& g,Rectangle<float> b){
+static void paintCryptHousing(Graphics& g,Rectangle<float> b,bool flush=false){
     const auto outer=b.reduced(.7f);
-    const auto seat=cryptSeatBounds(b);
+    const auto seat=cryptSeatBounds(b,flush);
     juce::Path flange;flange.setUsingNonZeroWinding(false);
     flange.addRoundedRectangle(outer,5.f);flange.addRoundedRectangle(seat,2.f);
     juce::ColourGradient metal(Colour(0xff6c6253),outer.getX(),outer.getY(),Colour(0xff272520),outer.getRight(),outer.getBottom(),false);
@@ -738,7 +731,7 @@ juce::Rectangle<int> SlotComponent::artworkMotionBounds() const {
     if(type==DeEss&&!editing)return {16,434,38,62};
     if(type==SkellDeEsserFX)return {24,32,24,29};
     if(type==Flanger||type==BusComp)return originalLayout(type,getWidth(),editing).meter;
-    if(type==Empty||type==Eq||type==SkellRubyQ||type==Trim||type==DualFilter||importedType(type))return {};
+    if(type==Empty||type==Eq||type==SkellRubyQ||type==Trim||type==DualFilter||type==Skellay||importedType(type))return {};
     const auto detail=originalLayout(type,getWidth(),editing).detail;
     return type==Tune?tuneOrbBounds(detail.toFloat()).toNearestInt():detail;
 }
@@ -783,7 +776,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         pg.setColour(ink);pg.setFont(font(11.5f,false).withExtraKerningFactor(.20f));
         pg.drawText("SKELL",18,31,w-36,17,juce::Justification::centred,false);
         pg.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultSerifFontName(),21.f,juce::Font::bold|juce::Font::italic)).withExtraKerningFactor(.045f));
-        const auto title=juce::String(displayName(type)).fromFirstOccurrenceOf(" ",false,false).toUpperCase();
+        const auto title=type==Skellay?juce::String("SKELLAY"):juce::String(displayName(type)).fromFirstOccurrenceOf(" ",false,false).toUpperCase();
         pg.setColour(p.light?Colour(0xfff8e5c5).withAlpha(.60f):juce::Colours::black.withAlpha(.65f));
         pg.drawFittedText(title,Rectangle<int>(18,50,w-36,27),juce::Justification::centred,1);
         pg.setColour(ink);pg.drawFittedText(title,Rectangle<int>(18,49,w-36,27),juce::Justification::centred,1);
@@ -868,7 +861,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         if(editing){pg.setColour(ink.withAlpha(.24f));pg.drawHorizontalLine(h-52,20,w-20);
             pg.setColour(ink.withAlpha(.68f));pg.setFont(font(8.5f,true));
             pg.drawText(p.series,14,h-49,w-28,8,juce::Justification::centred,false);}
-        paintCryptHousing(pg,getLocalBounds().toFloat());
+        paintCryptHousing(pg,getLocalBounds().toFloat(),true);
     }
     g.setOpacity(1.f);g.drawImage(panelCache,getLocalBounds().toFloat());
     if(supportsExternalKey(type)&&proc.externalKey(index)){const auto* bus=proc.getBus(true,1);const bool enabled=bus&&bus->isEnabled();auto badge=Rectangle<float>(float(w)/2.f-44.f,80.f,88.f,14.f);g.setColour(Colour(0xff171a18));g.fillRoundedRectangle(badge,2.f);g.setColour(Colour(enabled?0xffb4e0b0:0xffeac387));g.setFont(font(9.f,true));g.drawFittedText(enabled?"EXT KEY":"EXT KEY / NO BUS",badge.toNearestInt(),juce::Justification::centred,1);}
@@ -924,7 +917,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         paintVU(g,vuRect.toFloat(),needle,false,MeterLayer::needle);
 
     }
-    if(!powerBtn.getToggleState()){g.setColour(juce::Colours::black.withAlpha(.22f));g.fillRoundedRectangle(cryptSeatBounds(getLocalBounds().toFloat()),2.f);}
+    if(!powerBtn.getToggleState()){g.setColour(juce::Colours::black.withAlpha(.22f));g.fillRoundedRectangle(cryptSeatBounds(getLocalBounds().toFloat(),true),2.f);}
 }
 
 void SlotComponent::paintFaceplate(Graphics& g,Rectangle<float>) {paintNativeFace(g);}
@@ -935,13 +928,12 @@ void SlotComponent::paint(Graphics& g) {
 }
 void SlotComponent::paintOverChildren(Graphics& g){
     const auto b=getLocalBounds().toFloat();
+    if(selectedCrypt){g.setColour(Colour(0xffc6b483).withAlpha(.72f));g.drawRoundedRectangle(b.reduced(1.2f),3.f,1.2f);}
     if (dragOver) {
         const auto ink=effectDropColour(draggedModule);
-        g.setColour(ink);g.drawRoundedRectangle(b.reduced(2.0f),4.f,1.8f);
-        if(dropAction==DropAction::insertBefore||dropAction==DropAction::insertAfter){
-            auto marker=b.withWidth(6.f);if(dropAction==DropAction::insertAfter)marker.setX(b.getRight()-6.f);g.fillRoundedRectangle(marker.reduced(1.f,3.f),2.f);
-        }
-        if(dropAction==DropAction::replace||dropAction==DropAction::swap){auto badge=b.withSizeKeepingCentre(168.f,30.f).withY(81.f);paintHardwarePlate(g,badge,Colour(0xff45382c),true,4.f,2.f);paintRecessedWindow(g,badge.reduced(3.f),3.f);g.setColour(ink);g.drawRoundedRectangle(badge.reduced(1.f),4.f,.8f);g.setFont(font(12.f,true));g.drawText(juce::String(dropAction==DropAction::replace?"REPLACE CRYPT ":"SWAP WITH CRYPT ")+slotLetter(index),badge,juce::Justification::centred);}
+        g.setColour(ink);if(dropAction!=DropAction::insertBefore&&dropAction!=DropAction::insertAfter)g.drawRoundedRectangle(b.reduced(2.0f),4.f,1.8f);
+        // RackStrip paints a single marker centered on the rail between Crypts.
+        if(dropAction==DropAction::replace||dropAction==DropAction::swap){auto badge=b.withSizeKeepingCentre(168.f,30.f).withY(81.f);paintHardwarePlate(g,badge,Colour(0xff45382c),true,4.f,2.f);paintRecessedWindow(g,badge.reduced(3.f),3.f);g.setColour(ink.interpolatedWith(juce::Colours::white,.65f));g.drawRoundedRectangle(badge.reduced(1.f),4.f,.8f);g.setFont(font(12.f,true));g.drawText(juce::String(dropAction==DropAction::replace?"REPLACE CRYPT ":"SWAP WITH CRYPT ")+slotLetter(index),badge,juce::Justification::centred);}
     }
 }
 
@@ -1032,12 +1024,13 @@ void SlotComponent::mouseDown(const juce::MouseEvent& e) {
     if(type!=Empty&&!e.mods.isPopupMenu()){
         // Only the face background: controls and drag headers keep their own gestures.
         if(e.getPosition().y>44&&proc.slotType(index)==type){
+            if(onSelected)onSelected(index);
             if(proc.monitoredCrypt()!=index)proc.monitorCrypt(index);
             if(onNotice)onNotice(juce::String(displayName(type))+" / Crypt "+slotLetter(index));
         }
         return;
     }
-    showSlotMenu(e.getPosition());
+    showSlotMenu(e.getPosition(),e.mods.isPopupMenu());
 }
 bool SlotComponent::keyPressed(const juce::KeyPress& key){if(key==juce::KeyPress::returnKey){showSlotMenu();return true;}return false;}
 void SlotComponent::showModulePresetMenu(){
@@ -1050,7 +1043,9 @@ void SlotComponent::showModulePresetMenu(){
     }
     const auto saved=userPresetFiles(proc,originalType);
     if(!saved.empty()){
-        menu.addSeparator();menu.addSubMenu("User presets",userPresetMenu(saved,true));
+        menu.addSeparator();menu.addSectionHeader("USER PRESETS");
+        const auto labels=skellcore::presets::flatPresetLabels(saved);
+        for(size_t j=0;j<saved.size();++j)menu.addItem(userPresetFirst+int(j),labels[j]);
     }else if(!proc.presetIndex.hasSnapshot())menu.addSectionHeader("Scanning user presets - reopen menu");
     if(proc.presetIndex.limited())menu.addSectionHeader("Library limit reached");
     menu.addSeparator();menu.addItem(saveNamedPresetId,"Save to User presets...");menu.addItem(1001,"Export effect preset...");menu.addItem(1002,"Import effect preset...");
@@ -1081,7 +1076,7 @@ void SlotComponent::saveNamedEffectPreset(){
     namedEffectDialog->enterModalState(true,juce::ModalCallbackFunction::create([safe,originalType,revision](int result){
         if(safe==nullptr||!safe->namedEffectDialog)return;
         if(result==1&&safe->actionStillValid(originalType,revision)){
-            safe->pendingEffectWrite=safe->proc.presetWriter.submit(presetFolder(true),safe->namedEffectDialog->getTextEditorContents("name"),".skelleffect",safe->namedEffectDialog->getTextEditorContents("bank"),safe->proc.effectPresetSignature(safe->index,originalType));
+            safe->pendingEffectWrite=safe->proc.presetWriter.submit(presetFolder(true),safe->namedEffectDialog->getTextEditorContents("name"),".skelleffect",juce::String{},safe->proc.effectPresetSignature(safe->index,originalType));
             if(safe->pendingEffectWrite)safe->pendingEffectType=originalType;
             if(safe->onNotice)safe->onNotice(safe->pendingEffectWrite?"Saving effect preset...":"Could not start preset save");
         }
@@ -1112,13 +1107,14 @@ void SlotComponent::chooseEffectPresetFile(bool save){
     });
     skellcore::presets::styleEmbeddedChooser(*parent,Colour(0xff211e19));
 }
-void SlotComponent::showSlotMenu(juce::Point<int> anchor){
+void SlotComponent::showSlotMenu(juce::Point<int> anchor,bool context){
     if(proc.slotType(index)!=type)rebuild();
     // Empty slots can add effects without opening the module library.
     // Popups are asynchronous; do not retain an unsafe editor pointer.
     juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
     const int copied=proc.copiedEffectType();
     if(type==Empty){
+        if(context){menu.addItem(26,"Remove Crypt");menu.addSeparator();}
         if(copied>Empty&&copied<kNumRackTypes&&importedAvailable(copied)){
             menu.addItem(25,"Paste "+juce::String(displayName(copied)));menu.addSeparator();
         }
@@ -1202,6 +1198,8 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor){
             p.setResonanceEngine(slot,originalType,choice-19);
         }else if((choice==23||choice==24)&&originalType==EchoUnified){
             p.setEchoRightFirst(slot,originalType,choice==24);
+        }else if(choice==26&&originalType==Empty){
+            if(safe->onRemoveCrypt)safe->onRemoveCrypt(slot);
         }else if(choice==25&&originalType==Empty){
             if(p.pasteCopiedEffect(slot,copied)){if(safe->onSelected)safe->onSelected(slot);if(safe->onNotice)safe->onNotice("Effect copied into Crypt "+slotLetter(slot));}
         }else if(choice==22&&originalType==Tune){
@@ -1236,7 +1234,10 @@ void SlotComponent::mouseDrag(const juce::MouseEvent& e) {
 }
 
 juce::String SlotComponent::rackDragDescription() const {return "slot:"+juce::String(index)+":"+juce::String(proc.slotRevision(index));}
-void SlotComponent::clearDragFeedback(){const bool dirty=dragOver||draggedModule!=0;dragOver=false;draggedModule=0;dragging=false;dropAction=DropAction::none;if(dirty)repaint();}
+int SlotComponent::insertionBoundary() const noexcept {
+    return !dragOver?-1:dropAction==DropAction::insertBefore?index:dropAction==DropAction::insertAfter?index+1:-1;
+}
+void SlotComponent::clearDragFeedback(){const bool dirty=dragOver||draggedModule!=0;dragOver=false;draggedModule=0;dragging=false;dropAction=DropAction::none;if(dirty){repaint();if(auto* parent=getParentComponent())parent->repaint(getBounds().expanded(9,0));}}
 void SlotComponent::syncTransientState(){
     pollKeyAnalysis();
     if(type==EchoUnified&&proc.slotType(index)==type&&!cells.empty())cells[0]->refreshReadout();
@@ -1270,8 +1271,9 @@ void SlotComponent::itemDragMove(const SourceDetails& d){
     const bool copy=juce::ModifierKeys::getCurrentModifiers().isAltDown();bool next=acceptsDrop(d,copy);const auto text=d.description.toString();
     int module=0;auto action=DropAction::none;
     if(next){if(text.startsWith("mod:")){module=text.substring(4).getIntValue();action=libraryDropAction(d.localPosition);next=action!=DropAction::none;}
-        else if(auto* source=dynamic_cast<SlotComponent*>(d.sourceComponent.get())){module=proc.slotType(source->index);action=copy?DropAction::copy:proc.slotType(index)==Empty?DropAction::move:DropAction::swap;}}
-    if(dragOver!=next||draggedModule!=module||dropAction!=action){dragOver=next;draggedModule=module;dropAction=action;repaint();}
+        else if(auto* source=dynamic_cast<SlotComponent*>(d.sourceComponent.get())){module=proc.slotType(source->index);const int edge=std::max(12,getWidth()/12);const bool before=d.localPosition.x<edge,after=d.localPosition.x>=getWidth()-edge;
+            action=!copy&&(before||after)?(before?DropAction::insertBefore:DropAction::insertAfter):copy?DropAction::copy:proc.slotType(index)==Empty?DropAction::move:DropAction::swap;}}
+    if(dragOver!=next||draggedModule!=module||dropAction!=action){dragOver=next;draggedModule=module;dropAction=action;repaint();if(auto* parent=getParentComponent())parent->repaint(getBounds().expanded(9,0));}
 }
 void SlotComponent::itemDragExit(const SourceDetails&){clearDragFeedback();}
 void SlotComponent::itemDropped(const SourceDetails& d) {
@@ -1284,7 +1286,9 @@ void SlotComponent::itemDropped(const SourceDetails& d) {
         const bool ok=action==DropAction::replace?proc.replaceModule(t,index):proc.addModule(t,target);
         if(ok){if(onSelected)onSelected(target);if(onNotice)onNotice(juce::String(displayName(t))+(action==DropAction::replace?" replaced crypt ":" added to crypt ")+slotLetter(target));}
     }
-    else if(auto* source=dynamic_cast<SlotComponent*>(d.sourceComponent.get())){const int from=source->index;proc.moveSlot(from,index,copy);if(onSelected)onSelected(index);if(onNotice)onNotice(juce::String(copy?"Copied":"Moved")+" crypt "+slotLetter(from)+" to "+slotLetter(index));}
+    else if(auto* source=dynamic_cast<SlotComponent*>(d.sourceComponent.get())){const int from=source->index;const int edge=std::max(12,getWidth()/12);const bool before=d.localPosition.x<edge,after=d.localPosition.x>=getWidth()-edge;int dest=index;
+        if(!copy&&(before||after)){const int boundary=index+(after?1:0);dest=boundary-(from<boundary?1:0);if(!proc.reorderCrypt(from,boundary))return;}else proc.moveSlot(from,index,copy);
+        if(onSelected)onSelected(dest);if(onNotice)onNotice(juce::String(copy?"Copied":"Moved")+" crypt "+slotLetter(from)+" to "+slotLetter(dest));}
 }
 
 RackStrip::RackStrip(SkellierProcessor& p) {
@@ -1310,6 +1314,19 @@ void RackStrip::resized() {
     }
     if(getWidth()!=geo.total||getHeight()!=SlotComponent::kHeight+4)
         setSize(geo.total,SlotComponent::kHeight+4);
+}
+
+void RackStrip::paintOverChildren(Graphics& g){
+    const auto geo=geometry();
+    for(int i=0;i<geo.used;++i){
+        const auto& slot=slots[size_t(i)];if(!slot)continue;
+        const int boundary=slot->insertionBoundary();if(boundary<0||boundary>geo.used)continue;
+        const float x=boundary==geo.used?float(geo.x[geo.used-1]+geo.w[geo.used-1])+rackgeo::gap*.5f:float(geo.x[boundary])-rackgeo::gap*.5f;
+        const auto ink=effectDropColour(slot->dragPreviewType()).interpolatedWith(juce::Colours::white,.55f);
+        const auto marker=Rectangle<float>(x-5.f,8.f,10.f,float(getHeight())-16.f);
+        g.setColour(ink.withAlpha(.24f));g.fillRoundedRectangle(marker,3.f);
+        g.setColour(ink);g.fillRoundedRectangle(marker.withSizeKeepingCentre(3.f,marker.getHeight()-8.f),1.5f);
+    }
 }
 
 // The rail gaps are drop targets too; no dead four-pixel seam.
@@ -1568,6 +1585,7 @@ void PathStrip::paint(Graphics& g) {
                 case ProgramOpto:label="OPTO";break;
                 case DeEsserUnified:label="ESS";break;
                 case FlangNative:label="FLANG";break;
+                case Skellay:label="SKELLAY";break;
                 case EchoUnified:label="ECHO";break;
                 case RoomUnified:label="VERB";break;
                 case Doubler:label="DBL";break;
@@ -1732,9 +1750,11 @@ RackUI::RackUI(SkellierProcessor& p)
     viewport.setScrollBarThickness(8);
     addAndMakeVisible(viewport);
     addAndMakeVisible(addCrypt);addCrypt.setComponentID("rack.add.crypt");addCrypt.setTooltip("Expose another empty crypt");
-    addCrypt.onClick=[this]{const int next=strip.geometry().used;if(next>=kNumSlots){say("All 21 crypts exposed");return;}strip.expose(next);revealSlot(next);say("Crypt "+juce::String(next+1)+" ready");};
+    addCrypt.onClick=[this]{const auto geo=strip.geometry();if(geo.used>=kNumSlots){say("All 21 crypts exposed");return;}const int next=selectedSlot>=0&&selectedSlot<geo.used?selectedSlot+1:geo.used;
+        if(!proc.insertEmptyCrypt(next)){say("No room to insert Crypt");return;}
+        strip.displayedCount=geo.used+1;handleUpdateNowIfNeeded();selectCrypt(next);say("Crypt "+juce::String(next+1)+" ready");};
     addAndMakeVisible(removeCrypt);removeCrypt.setComponentID("rack.remove.crypt");
-    removeCrypt.onClick=[this]{const auto geo=strip.geometry();if(geo.used<=rackgeo::count(libraryVisible)||proc.slotType(geo.used-1)!=Empty)return;strip.displayedCount=geo.used-1;strip.resized();refreshRackNavigation();say("Empty crypt hidden");};
+    removeCrypt.onClick=[this]{const auto geo=strip.geometry();removeCryptAt(selectedSlot>=0&&selectedSlot<geo.used?selectedSlot:geo.used-1);};
     rackScroll.onRelease=[this]{snapRackScroll();};
     rackScroll.setComponentID("rack.horizontal.scroll");rackScroll.setAutoHide(false);
     rackScroll.setSingleStepSize(24.0);rackScroll.addListener(this);addAndMakeVisible(rackScroll);
@@ -1745,7 +1765,7 @@ RackUI::RackUI(SkellierProcessor& p)
     rackPosition.setComponentID("rack.position");rackPosition.setFont(font(12.f,true));rackPosition.setJustificationType(juce::Justification::centred);rackPosition.setColour(juce::Label::textColourId,pal::ink);
     rackPosition.setTooltip("Fully visible crypts / exposed crypts");addAndMakeVisible(rackPosition);
     viewport.onViewChanged=[this]{refreshRackNavigation();};
-    for(auto& slot:strip.slots){slot->onSelected=[this](int i){handleUpdateNowIfNeeded();revealSlot(i);};slot->onNotice=[this](const juce::String& message){say(message);};}
+    for(auto& slot:strip.slots){slot->onSelected=[this](int i){handleUpdateNowIfNeeded();selectCrypt(i);};slot->onRemoveCrypt=[this](int i){removeCryptAt(i);};slot->onNotice=[this](const juce::String& message){say(message);};}
     stripDrawer.toFront(false);
     for (int s = 0; s < kNumSlots; ++s) { proc.apvts.addParameterListener(SkellierProcessor::typeId(s), this); proc.apvts.addParameterListener(SkellierProcessor::extraId(s), this); proc.apvts.addParameterListener(SkellierProcessor::onId(s), this); }
     proc.apvts.addParameterListener("bypass",this);
@@ -1813,7 +1833,9 @@ void RackUI::rebuildRackPresetMenu(bool scan){
     presetBox.addSectionHeading("MIX BUS");
     for(int i:{2,6})presetBox.addItem(SkellierProcessor::factoryName(i),i+1);
     if(!savedRackPresets.empty()){
-        presetBox.addSeparator();presetBox.getRootMenu()->addSubMenu("User presets",userPresetMenu(savedRackPresets,false));
+        presetBox.addSeparator();presetBox.addSectionHeading("USER PRESETS");
+        const auto labels=skellcore::presets::flatPresetLabels(savedRackPresets);
+        for(size_t j=0;j<savedRackPresets.size();++j)presetBox.addItem(labels[j],userPresetFirst+int(j));
     }else if(!proc.presetIndex.hasSnapshot())presetBox.getRootMenu()->addSectionHeader("Scanning user presets - reopen menu");
     if(proc.presetIndex.limited())presetBox.getRootMenu()->addSectionHeader("Library limit reached");
     presetBox.addSeparator();
@@ -1832,7 +1854,7 @@ void RackUI::saveNamedRackPreset(){
         if(safe==nullptr||!safe->namedRackDialog)return;
         if(result==1){
             safe->pendingRackSnapshot=safe->proc.rackPresetSignature();
-            safe->pendingRackWrite=safe->proc.presetWriter.submit(presetFolder(false),safe->namedRackDialog->getTextEditorContents("name"),".skellrack",safe->namedRackDialog->getTextEditorContents("bank"),safe->pendingRackSnapshot);
+            safe->pendingRackWrite=safe->proc.presetWriter.submit(presetFolder(false),safe->namedRackDialog->getTextEditorContents("name"),".skellrack",juce::String{},safe->pendingRackSnapshot);
             if(!safe->pendingRackWrite)safe->pendingRackSnapshot.clear();
             safe->say(safe->pendingRackWrite?"Saving rack preset...":"Could not start preset save");
         }
@@ -1985,11 +2007,29 @@ void RackUI::revealSlot(int slot){
 bool RackUI::slotIsFullyVisible(int slot) const{
     return slot>=0&&slot<strip.geometry().used&&viewport.getViewArea().contains(strip.slots[static_cast<size_t>(slot)]->getBounds());
 }
+void RackUI::selectCrypt(int slot){
+    selectedSlot=slot>=0&&slot<kNumSlots?slot:-1;
+    for(int i=0;i<kNumSlots;++i)strip.slots[size_t(i)]->setSelectedCrypt(i==selectedSlot);
+    if(selectedSlot>=0)revealSlot(selectedSlot);else refreshRackNavigation();
+}
+void RackUI::removeCryptAt(int slot){
+    const auto geo=strip.geometry();if(slot<0||slot>=geo.used)return;
+    if(proc.slotType(slot)==Empty&&geo.used<=rackgeo::count(libraryVisible)){
+        // A minimum of one page is visible; empty removal can still shift
+        // any effects to its right, but the chassis retains its blank bay.
+        bool occupied=false;for(int i=slot+1;i<geo.used;++i)occupied|=proc.slotType(i)!=Empty;
+        if(!occupied){say("Minimum visible Crypt count reached");return;}
+    }
+    if(!proc.removeCrypt(slot))return;
+    strip.displayedCount=std::max(rackgeo::count(libraryVisible),geo.used-1);
+    handleUpdateNowIfNeeded();selectCrypt(std::min(slot,strip.geometry().used-1));say("Crypt removed / Undo restores effects");
+}
 void RackUI::refreshRackNavigation(){
     const auto geo=strip.geometry();
     addCrypt.setEnabled(geo.used<kNumSlots);
-    const bool canRemove=geo.used>rackgeo::count(libraryVisible)&&proc.slotType(geo.used-1)==Empty;
-    removeCrypt.setEnabled(canRemove);removeCrypt.setTooltip(canRemove?"Remove last empty crypt":"Only trailing empty crypts can be removed (clear its effect first)");
+    const bool chosen=selectedSlot>=0&&selectedSlot<geo.used;
+    const bool canRemove=chosen?(proc.slotType(selectedSlot)!=Empty||geo.used>rackgeo::count(libraryVisible)||selectedSlot<geo.used-1):geo.used>rackgeo::count(libraryVisible)&&proc.slotType(geo.used-1)==Empty;
+    removeCrypt.setEnabled(canRemove);removeCrypt.setTooltip(chosen?"Remove selected Crypt (Undo restores effects)":"Remove last empty Crypt");
     addCrypt.setTooltip("Add crypt ("+juce::String(geo.used)+" / "+juce::String(kNumSlots)+")");
     rackScroll.setRangeLimits(0.0,double(geo.total),juce::dontSendNotification);
     rackScroll.setCurrentRange(double(viewport.getViewPositionX()),double(geo.view),juce::dontSendNotification);

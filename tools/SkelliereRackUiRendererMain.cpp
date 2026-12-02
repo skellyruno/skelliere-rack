@@ -149,7 +149,31 @@ static int keyUiTest(const char* input,const char* output){
     if(!slot.beginKeyAnalysis(file))return 1;p.removeSlot(0);slot.rebuild();slot.syncTransientState();
     std::puts("Real key analysis popup, no automatic tuning, duplicate rejection and stale result protection passed");return 0;
 }
+// Focused native screenshot path: same production editor, no unrelated QA scenes.
+static int captureSkellay(const char* directory) {
+    juce::ScopedJuceInitialiser_GUI gui;
+    auto p=std::make_unique<SkellierProcessor>();p->prepareToPlay(48000,512);p->clearRack();
+    if(!p->addModule(skl::Skellay,0)||!p->addModule(skl::EchoUnified,1)||!p->addModule(skl::NoiseGateUnified,2)||!p->addModule(skl::Trim,3))return 1;
+    SkellierEditor editor(*p);
+    skl::ui::RackUI* ui=nullptr;skl::ui::SlotComponent* slot=nullptr;
+    visit(editor,[&](juce::Component& c){if(auto* r=dynamic_cast<skl::ui::RackUI*>(&c))ui=r;if(auto* s=dynamic_cast<skl::ui::SlotComponent*>(&c);s&&s->currentType()==skl::Skellay)slot=s;});
+    if(!ui||!slot)return 2;
+    auto output=juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(directory));if(output.createDirectory().failed())return 3;
+    struct Scene{const char* filename;float scale;int mode;bool edit;};
+    for(const auto& scene:std::array<Scene,5>{{{"Skellay-Midnight-Delay2.png",1.f,0,false},{"Skellay-Midnight-Delay3.png",1.f,1,false},{"Skellay-Midnight-70.png",.7f,0,false},{"Skellay-Midnight-150.png",1.5f,1,false},{"Skellay-Midnight-Edit.png",1.f,1,true}}}){
+        ui->onScale(scene.scale);ui->setEditMode(scene.edit);ui->revealSlot(0);
+        auto* button=dynamic_cast<juce::Button*>(slot->findChildWithID("skellay.mode."+juce::String(scene.mode)));
+        if(!button||!button->onClick)return 4;button->onClick();
+        if(std::abs(p->apvts.getRawParameterValue(p->knobId(0,0))->load()-float(scene.mode))>1.e-5f)return 5;
+        ui->clearNotice();ui->refreshLiveState();if(!slot->artworkLayoutIsValid()||!ui->slotIsFullyVisible(0))return 6;
+        auto image=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);
+        if(!image.isValid()||!skellcore::ui::headless::writePng(image,output.getChildFile(scene.filename)))return 7;
+        std::printf("Captured %s %dx%d\n",scene.filename,image.getWidth(),image.getHeight());
+    }
+    p->releaseResources();return 0;
+}
 int main(int argc, char** argv) {
+    if(argc==3&&juce::String(argv[1])=="--skellay-preview")return captureSkellay(argv[2]);
     if(argc==3&&juce::String(argv[1])=="--preset-save-test")return managedPresetUiRegression(argv[2]);
     if(argc==4&&juce::String(argv[1])=="--key-ui-test")return keyUiTest(argv[2],argv[3]);
     if(argc==3&&juce::String(argv[1])=="--suggest-key"){
@@ -259,7 +283,7 @@ int main(int argc, char** argv) {
         auto* minus=dynamic_cast<juce::Button*>(rackUI->findChildWithID("rack.remove.crypt"));if(!minus||!minus->isEnabled()||!minus->onClick)return 1;
         for(int n=skl::kNumSlots-1;n>=4;--n){minus->onClick();if(rack->geometry().used!=n)return 1;}
         if(minus->isEnabled()||!plus->isEnabled())return 1;
-        plus->onClick();if(!processor.addModule(skl::Eq,4))return 1;rackUI->refreshLiveState();if(minus->isEnabled())return 1;processor.removeSlot(4);rackUI->refreshLiveState();if(!minus->isEnabled())return 1;minus->onClick();if(rack->geometry().used!=4)return 1;
+        plus->onClick();if(!processor.addModule(skl::Eq,4))return 1;rackUI->refreshLiveState();rack->slots[4]->onSelected(4);if(!minus->isEnabled())return 1;minus->onClick();if(rack->geometry().used!=4||processor.slotType(4)!=skl::Empty)return 1;processor.undo();for(auto& slot:rack->slots)slot->rebuild();rackUI->refreshLiveState();if(processor.slotType(4)!=skl::Eq)return 1;processor.clearRack();rack->displayedCount=4;rack->resized();rackUI->refreshLiveState();
         rack->displayedCount=5;rack->resized();rackUI->refreshLiveState();
         rackUI->revealSlot(0);
 
@@ -327,7 +351,7 @@ int main(int argc, char** argv) {
         const auto reclosed=target.createComponentSnapshot(target.getLocalBounds());
         for(int y=0;y<closed.getHeight();++y)for(int x=0;x<closed.getWidth();++x)if(closed.getPixelAt(x,y)!=reclosed.getPixelAt(x,y))return 1;
         std::puts("Empty coffin lid: open, settled, exact close and unchanged rack state passed");
-        target.showSlotMenu();bool slotMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=4)slotMenu=true;});if(!slotMenu||!save("empty_slot_menu.png"))return 1;juce::PopupMenu::dismissAllActiveMenus();
+        target.showSlotMenu({-1,-1},true);bool slotMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=4)slotMenu=true;});if(!slotMenu||!save("empty_slot_menu.png"))return 1;juce::PopupMenu::dismissAllActiveMenus();
         const auto baseline=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);
         if(!target.isInterestedInDragSource(details)||!tile->dragPreview().isValid())return 1;
         // Capture two distinct effect identities using actual library drag events.
@@ -362,10 +386,16 @@ int main(int argc, char** argv) {
         tile->activate();for(int s=0;s<skl::kNumSlots-1;++s)if(processor.slotType(s)!=skl::Eq)return 1;
         std::puts("Library double-click insertion, full rack rejection, no-result search, internal context menus and notice timeout passed");
         // A drop on the actual four-pixel rail seam inserts rather than vanishes.
-        processor.clearRack();processor.addModule(skl::Eq,0);processor.addModule(skl::Comp,1);sync();rackUI->revealSlot(0);
+        processor.clearRack();processor.addModule(skl::Eq,0);processor.addModule(skl::Comp,1);sync();rackUI->revealSlot(0);rackUI->clearNotice();
         const auto seam=rack->slots[0]->getBounds().getRight()+1;
         juce::DragAndDropTarget::SourceDetails gap("mod:"+juce::String(tile->type),tile,{seam,100});
-        if(!rack->isInterestedInDragSource(gap))return 1;rack->itemDragMove(gap);rack->itemDropped(gap);sync();
+        if(!rack->isInterestedInDragSource(gap))return 1;
+        const auto beforeSeam=rack->createComponentSnapshot(rack->getLocalBounds());
+        rack->itemDragMove(gap);const auto litSeam=rack->createComponentSnapshot(rack->getLocalBounds());
+        if(!beforeSeam.isValid()||!litSeam.isValid()||beforeSeam.getPixelAt(seam,100)==litSeam.getPixelAt(seam,100)||!save("rack_drag_insert_seam.png"))return 1;
+        rack->itemDragExit(gap);const auto cancelledSeam=rack->createComponentSnapshot(rack->getLocalBounds());
+        if(cancelledSeam.getPixelAt(seam,100)!=beforeSeam.getPixelAt(seam,100))return 1;
+        rack->itemDragMove(gap);rack->itemDropped(gap);sync();
         if(processor.slotType(0)!=skl::Eq||processor.slotType(1)!=tile->type||processor.slotType(2)!=skl::Comp)return 1;
         processor.undo();sync();if(processor.slotType(1)!=skl::Comp||processor.slotType(2)!=skl::Empty)return 1;
         // Capture an occupied-slot swap, and reject stale or malformed sources.
@@ -512,7 +542,7 @@ int main(int argc, char** argv) {
     if(args.engines){options.scenes={{"engine_modules",1260,842,12,1},{"engine_modules_edit",1260,842,12,1},{"engine_modules_80",1008,674,12,1},{"engine_modules_150",1890,1263,12,1}};options.mustDiffer={{"engine_modules","engine_modules_edit"}};}
     if(args.colors){options.scenes={{"color_modules",1260,842,11,1},{"color_modules_edit",1260,842,11,1},{"color_modules_80",1008,674,11,1},{"color_modules_150",1890,1263,11,1}};options.mustDiffer={{"color_modules","color_modules_edit"}};}
     if(args.gates){options.scenes={{"gate_modules",1260,842,13,1},{"gate_modules_edit",1260,842,13,1},{"gate_modules_80",1008,674,13,1},{"gate_modules_150",1890,1263,13,1}};options.mustDiffer={{"gate_modules","gate_modules_edit"}};}
-    if(args.consolidated){options.scenes={{"new_dynamics",1260,842,14,1},{"new_color",1260,842,15,1},{"new_space",1260,842,16,1},{"new_utility",1260,842,17,1},{"new_dynamics_150",1890,1263,14,1},{"new_utility_edit",1260,842,17,1}};options.mustDiffer={{"new_utility","new_utility_edit"}};for(int i=0;i<(skl::activeCatalogCount()+3)/4;++i)options.scenes.push_back({"identity_"+juce::String(i+1),1260,842,18+i,1});options.scenes.push_back({"identity_80",1008,674,18,1});options.scenes.push_back({"tune_edit",1260,842,18,1});options.scenes.push_back({"tune_150",1890,1263,18,1});options.scenes.push_back({"mixhead_switches_150",1890,1263,12,1});options.scenes.push_back({"tune_flats",1260,842,18,1});options.scenes.push_back({"fet_black",1260,842,17,1});options.mustDiffer.push_back({"new_utility","fet_black"});options.scenes.push_back({"tune_slow",1260,842,18,1});options.scenes.push_back({"tune_fast",1260,842,18,1});options.mustDiffer.push_back({"tune_slow","tune_fast"});}
+    if(args.consolidated){options.scenes={{"new_dynamics",1260,842,14,1},{"new_color",1260,842,15,1},{"new_space",1260,842,16,1},{"new_utility",1260,842,17,1},{"new_dynamics_150",1890,1263,14,1},{"new_utility_edit",1260,842,17,1}};options.mustDiffer={{"new_utility","new_utility_edit"}};for(int i=0;i<(skl::activeCatalogCount()+3)/4;++i)options.scenes.push_back({"identity_"+juce::String(i+1),1260,842,18+i,1});options.scenes.push_back({"identity_80",1008,674,18,1});options.scenes.push_back({"tune_edit",1260,842,18,1});options.scenes.push_back({"tune_150",1890,1263,18,1});options.scenes.push_back({"mixhead_switches_150",1890,1263,12,1});options.scenes.push_back({"tune_flats",1260,842,18,1});options.scenes.push_back({"fet_black",1260,842,17,1});options.mustDiffer.push_back({"new_utility","fet_black"});options.scenes.push_back({"tune_slow",1260,842,18,1});options.scenes.push_back({"tune_fast",1260,842,18,1});options.mustDiffer.push_back({"tune_slow","tune_fast"});options.scenes.push_back({"skellay_delay2",1260,842,80,1});options.scenes.push_back({"skellay_delay3",1260,842,80,1});options.mustDiffer.push_back({"skellay_delay2","skellay_delay3"});options.scenes.push_back({"skellay_delay2_70",882,589,80,1});options.scenes.push_back({"skellay_delay3_150",1890,1263,80,1});options.scenes.push_back({"skellay_delay3_edit",1260,842,80,1});}
     if(args.full&&!args.consolidated){options.scenes.push_back({"new_dynamics",1260,842,14,1});options.scenes.push_back({"new_color",1260,842,15,1});options.scenes.push_back({"new_space",1260,842,16,1});options.scenes.push_back({"new_utility",1260,842,17,1});}
     if(!args.engines&&!args.colors&&!args.gates&&!args.consolidated){options.scenes.push_back({"guard_on",1260,842,8,1});}
     if(!args.engines&&!args.colors&&!args.gates&&!args.consolidated)options.scenes.push_back({"rack_70",882,589,8,1});
@@ -522,13 +552,14 @@ int main(int argc, char** argv) {
         processor.apvts.getParameter("output_guard")->setValueNotifyingHost(scene.id=="guard_on"?1.f:0.f);
         expectedLast=scene.id=="rack_last_slots"||scene.id=="rack_last_hidden";
         expectedLibrary=!(scene.id=="library_hidden"||scene.id=="library_hidden_edit"||scene.id=="library_hidden_80"||scene.id=="library_hidden_150"||scene.id=="rack_last_hidden");
-        const bool edit=scene.id=="studio_edit"||scene.id=="library_hidden_edit"||scene.id=="color_modules_edit"||scene.id=="engine_modules_edit"||scene.id=="gate_modules_edit"||scene.id=="new_utility_edit"||scene.id=="tune_edit";
+        const bool edit=scene.id=="studio_edit"||scene.id=="library_hidden_edit"||scene.id=="color_modules_edit"||scene.id=="engine_modules_edit"||scene.id=="gate_modules_edit"||scene.id=="new_utility_edit"||scene.id=="tune_edit"||scene.id=="skellay_delay3_edit";
         if(scene.theme<7)for(int i=0;i<4;++i){const int type=1+scene.theme*4+i;if(type<skl::kNumRackTypes){processor.addModule(type,i);++expectedCount;}}
         if(scene.theme==11){const int models[]={skl::SkellDope,skl::SkellMixHead,skl::SkellRubyQ};
             for(int k=0;k<3;++k)processor.addModule(models[k],k);expectedCount=3;}
         if(scene.theme==12){const int models[]={skl::SkellDemon,skl::SkellSSL,skl::SkellNoise,skl::SkellMixHead};for(int k=0;k<4;++k)processor.addModule(models[k],k);expectedCount=4;}
         if(scene.theme==13){const int models[]={skl::SmartGate,skl::SkellNoise,skl::SkellSSL,skl::FastComp};for(int k=0;k<4;++k)processor.addModule(models[k],k);expectedCount=4;}
-        if(scene.theme>=18){int i=0;for(int t=1;t<skl::kNumRackTypes;++t)if(skl::catalogVisible(t)){if(i/4==scene.theme-18){processor.addModule(t,i%4);++expectedCount;}++i;}}
+        if(scene.theme==80){processor.addModule(skl::Skellay,0);processor.addModule(skl::EchoUnified,1);processor.addModule(skl::NoiseGateUnified,2);processor.addModule(skl::Trim,3);expectedCount=4;}
+        if(scene.theme>=18&&scene.theme<80){int i=0;for(int t=1;t<skl::kNumRackTypes;++t)if(skl::catalogVisible(t)){if(i/4==scene.theme-18){processor.addModule(t,i%4);++expectedCount;}++i;}}
         if(scene.theme>=14&&scene.theme<=17){const int models[][4]={{skl::LevelUnified,skl::DynamicEQ,skl::Multiband,skl::Resonance},{skl::Exciter,skl::AirUnified,skl::DriveUnified,skl::ClipUnified},{skl::Doubler,skl::EchoUnified,skl::RoomUnified,skl::StereoUnified},{skl::NoiseGateUnified,skl::DeEsserUnified,skl::ProgramOpto,skl::FastComp}};for(int k=0;k<4;++k)processor.addModule(models[scene.theme-14][k],k);expectedCount=4;}
         if(scene.theme==8||scene.theme==9){
             const int models[]={skl::Comp,skl::Bell,skl::Delay,skl::Flanger};
@@ -573,6 +604,7 @@ int main(int argc, char** argv) {
             processor.apvts.getParameter(SkellierProcessor::knobId(tapeSlot,4))->setValueNotifyingHost(0.f);
             processor.apvts.getParameter(SkellierProcessor::knobId(tapeSlot,5))->setValueNotifyingHost(1.f);
         }
+        if(scene.theme==80){visit(editor,[&](juce::Component& c){if(auto* slot=dynamic_cast<skl::ui::SlotComponent*>(&c);slot&&slot->currentType()==skl::Skellay){const int mode=scene.id.startsWith("skellay_delay3")?1:0;auto* b=dynamic_cast<juce::Button*>(slot->findChildWithID("skellay.mode."+juce::String(mode)));if(!b||!b->onClick||!b->isVisible())bindings=false;else{b->onClick();bindings=bindings&&std::abs(processor.apvts.getRawParameterValue(processor.knobId(0,0))->load()-float(mode))<1.e-5f;}}});}
         processor.tuneFlats.store(scene.id=="tune_flats");
         if(scene.id=="fet_black")processor.apvts.getParameter(SkellierProcessor::knobId(3,5))->setValueNotifyingHost(1.f);
         const auto tuneSlot=[&](){for(int i=0;i<skl::kNumSlots;++i)if(processor.slotType(i)==skl::Tune)return i;return -1;}();

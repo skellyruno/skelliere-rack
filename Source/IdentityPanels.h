@@ -7,13 +7,13 @@ namespace skl::ui {
 inline bool identityMeter(int t) noexcept {
     return t==DynamicEQ||t==Multiband||t==Resonance||t==NoiseGateUnified||t==SmartGate||t==Gate||t==DeEsserUnified||t==FastComp||t==BusComp||(t==Limiter||t==LookaheadLimit);
 }
-inline bool identityArt(int t) noexcept { return importedType(t)||t==Exciter||t==Doubler||t==ClipUnified||t==Trim||t==Tune||t==DualFilter; }
+inline bool identityArt(int t) noexcept { return importedType(t)||t==Skellay||t==Exciter||t==Doubler||t==ClipUnified||t==Trim||t==Tune||t==DualFilter; }
 inline Colour identityInk(int t) noexcept {
-    switch(t){case FlangNative:return Colour(0xffa4d8df);case DelayNative:return Colour(0xffe4c88e);case GlitchNative:return Colour(0xffd6a6e8);case DynamicEQ:return Colour(0xff83c6d5);case Multiband:return Colour(0xffdcbd79);case Resonance:return Colour(0xffd3a4df);case NoiseGateUnified:case Gate:case SmartGate:return Colour(0xffa6db9c);case DeEsserUnified:return Colour(0xffe5b276);case FastComp:return Colour(0xfff3aa74);case BusComp:return Colour(0xff91c6d6);case LookaheadLimit:case Limiter:return Colour(0xffe99d81);case ClipUnified:return Colour(0xff9deac0);case LevelUnified:return Colour(0xffcde2b7);case Exciter:return Colour(0xffe8cb80);case Doubler:return Colour(0xff8ec9df);case Trim:return Colour(0xffc6d2c6);case Tune:return Colour(0xffc5f694);case DualFilter:return Colour(0xffd3d79a);case VoxRider:return Colour(0xffa7d4a1);case StereoUnified:return Colour(0xff91c6d6);default:return Colour(0xffff9271);}
+    switch(t){case Skellay:return Colour(0xffe8bd7c);case FlangNative:return Colour(0xffa4d8df);case DelayNative:return Colour(0xffe4c88e);case GlitchNative:return Colour(0xffd6a6e8);case DynamicEQ:return Colour(0xff83c6d5);case Multiband:return Colour(0xffdcbd79);case Resonance:return Colour(0xffd3a4df);case NoiseGateUnified:case Gate:case SmartGate:return Colour(0xffa6db9c);case DeEsserUnified:return Colour(0xffe5b276);case FastComp:return Colour(0xfff3aa74);case BusComp:return Colour(0xff91c6d6);case LookaheadLimit:case Limiter:return Colour(0xffe99d81);case ClipUnified:return Colour(0xff9deac0);case LevelUnified:return Colour(0xffcde2b7);case Exciter:return Colour(0xffe8cb80);case Doubler:return Colour(0xff8ec9df);case Trim:return Colour(0xffc6d2c6);case Tune:return Colour(0xffc5f694);case DualFilter:return Colour(0xffd3d79a);case VoxRider:return Colour(0xffa7d4a1);case StereoUnified:return Colour(0xff91c6d6);default:return Colour(0xffff9271);}
 }
 inline void identityLabel(Graphics& g,juce::Rectangle<float> r,const juce::String& text,Colour c,float size=10.f,bool bold=true){g.setColour(c);g.setFont(font(size,bold).withExtraKerningFactor(.04f));g.drawFittedText(text,r.toNearestInt(),juce::Justification::centred,1);}
 inline void identityFrame(Graphics& g,juce::Rectangle<float> r,Colour ink,int type=Empty){
-    const auto bezel=type==FastComp||type==Exciter||type==Multiband?Colour(0xff655038):type==BusComp||type==DynamicEQ||type==Trim?Colour(0xff626b68):type==Resonance?Colour(0xff4c4059):Colour(0xff393732);
+    const auto bezel=type==Skellay?Colour(0xff81603c):type==FastComp||type==Exciter||type==Multiband?Colour(0xff655038):type==BusComp||type==DynamicEQ||type==Trim?Colour(0xff626b68):type==Resonance?Colour(0xff4c4059):Colour(0xff393732);
     paintHardwarePlate(g,r,bezel,false,5.f,2.f);paintRecessedWindow(g,r.reduced(4),3.f);
     auto glass=r.reduced(7);const bool paper=type==BusComp||type==Trim;
     g.setGradientFill(juce::ColourGradient::vertical(paper?Colour(0xffe5d9ba):ink.darker(5.f),glass.getY(),paper?Colour(0xffad9b79):Colour(0xff0b1112),glass.getBottom()));g.fillRoundedRectangle(glass,2.f);
@@ -196,11 +196,27 @@ inline juce::Rectangle<float> flangModeCell(juce::Rectangle<float> detail,int in
     const auto c=detail.reduced(10).withTrimmedTop(18).withTrimmedBottom(18);
     return {c.getX()+2+(index%2)*c.getWidth()*.5f,c.getY()+2+(index/2)*c.getHeight()*.5f,c.getWidth()*.5f-4,c.getHeight()*.5f-4};
 }
+inline juce::Rectangle<float> skellayModeCell(juce::Rectangle<float> detail,int index){
+    auto row=detail.reduced(10).withTrimmedTop(24).withHeight(40.f);
+    return {row.getX()+2+index*row.getWidth()*.5f,row.getY(),row.getWidth()*.5f-4,row.getHeight()};
+}
 inline void paintIdentityArt(Graphics& g,juce::Rectangle<float> r,int type,float phase,float level,int mode,bool frame,const std::array<float,6>& values={},int hoverNote=-1,bool flats=false,const NativeValues* native=nullptr,int delayModel=-1,bool delayBlocked=false){
     auto ink=identityInk(type);if(type==Trim)ink=Colour(0xff3d4a42);if(frame){if(type!=Tune)identityFrame(g,r,ink,type);return;}auto a=r.reduced(10);juce::Graphics::ScopedSaveState save(g);g.reduceClipRegion((type==Tune?r:a).toNearestInt());
     auto chart=a.withTrimmedTop(18).withTrimmedBottom(18);const float x=chart.getX(),y=chart.getY(),w=chart.getWidth(),h=chart.getHeight();
     identityLabel(g,a.withHeight(16),type==Exciter?"HARMONIC CELL":type==Doubler?"DUAL VOICE":type==Trim?"GAIN / PAN":type==Tune?"":type==DualFilter?"FILTER WINDOW":"PEAK SHAPER",ink,11);
-    if(importedType(type)){
+    if(type==Skellay){
+        g.setColour(Colour(0xff191420));g.fillRect(a.withHeight(17));identityLabel(g,a.withHeight(16),"DUAL ECHO CHAMBER",ink,10);
+        const int selected=std::clamp(int(std::lround(values[0])),0,1);
+        for(int j=0;j<2;++j){
+            auto cell=skellayModeCell(r,j);const bool on=selected==j;
+            paintHardwarePlate(g,cell,on?Colour(0xffad7740):Colour(0xff59452e),false,4.f,2.f);
+            auto lens=cell.reduced(4.f);g.setGradientFill(juce::ColourGradient::vertical(on?Colour(0xff79502c):Colour(0xff302623),lens.getY(),on?Colour(0xff302019):Colour(0xff14121a),lens.getBottom()));g.fillRoundedRectangle(lens,2.f);
+            if(on){const auto glow=Colour(0xffffbb55);g.setGradientFill(juce::ColourGradient::vertical(glow.withAlpha(0.f),lens.getY(),glow.withAlpha(.48f),lens.getBottom()));g.fillRoundedRectangle(lens,2.f);g.setColour(glow.withAlpha(.9f));g.drawRoundedRectangle(lens,2.f,.9f);}else{g.setColour(ink.withAlpha(.36f));g.drawRoundedRectangle(lens,2.f,.7f);}
+            identityLabel(g,cell,j==0?"DELAY 2":"DELAY 3",on?Colour(0xffffe6b6):Colour(0xffd7c6a8),11);
+        }
+        auto track=a.withY(a.getBottom()-35).withHeight(10).reduced(10,0);paintRecessedWindow(g,track,2);identityLEDs(g,track.reduced(2),ink,std::clamp(values[2],0.f,1.f),16);
+        identityLabel(g,a.withY(a.getBottom()-21).withHeight(20),juce::String(values[1],2)+" BEATS   /   "+juce::String(int(values[2]*100))+"% FB",ink,10);
+    }else if(importedType(type)){
         if(!importedAvailable(type)){identityLabel(g,chart,"SOURCE REQUIRED",ink,13);return;}
         const char* engines[]={"SKELLAY CLASSIC","SKELLAY MODERN","SKELLAY BANK"};
         const int wanted=native?int(nativeReal(nDelayModel,(*native)[nDelayModel])):0;

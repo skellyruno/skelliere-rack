@@ -44,7 +44,13 @@ target_link_libraries(SkellierRack PUBLIC SkelliereKnobArt)
 
 # Original JUCE panels; legacy asset archives are retained as reference only.
 set(SKELLIERE_FULL_ARTWORK 0)
+if(MSVC)
+  set_source_files_properties(Source/SharedSkellay/Delay.cpp PROPERTIES COMPILE_OPTIONS "/fp:strict")
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  set_source_files_properties(Source/SharedSkellay/Delay.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
 target_sources(SkellierRack PRIVATE
+  Source/SharedSkellay/Delay.cpp
   Source/Recovered/ConsoleEG.cpp Source/Recovered/VocalPitch.cpp Source/Recovered/VoiceShiftCore.cpp
   Source/Modules.h Source/Dsp.h Source/RackModuleFactory.h Source/ProgramOptoCore.h Source/RackProgramOpto.h
   Source/PluginProcessor.cpp Source/PluginProcessor.h
