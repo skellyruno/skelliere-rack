@@ -60,8 +60,16 @@ inline int managedPresetUiRegression(const char* capturePath){
             auto bank=racks.getChildFile(name);auto file=bank.getChildFile(name+"-bank.skellrack");
             bool ok=file.existsAsFile()&&file.loadFileAsString()==p.rackPresetSignature();
             selector->showPopup();bool found=false;for(int i=0;i<selector->getNumItems();++i)found|=selector->getItemText(i)==name+"-bank";
+            selector->hidePopup();
+            if(!ok||!found){finish(false,"bank discovery failed");return;}
+            const auto data=file.loadFileAsString();
+            if(!file.replaceWithText("<NOT_A_RACK/>")){finish(false,"cache mutation fixture failed");return;}
+            selector->showPopup();found=false;for(int i=0;i<selector->getNumItems();++i)found|=selector->getItemText(i)==name+"-bank";
+            selector->hidePopup();if(found){finish(false,"stale preset index after external edit");return;}
+            if(!file.replaceWithText(data)){finish(false,"cache restore fixture failed");return;}
+            selector->showPopup();found=false;for(int i=0;i<selector->getNumItems();++i)found|=selector->getItemText(i)==name+"-bank";
             selector->hidePopup();file.deleteFile();bank.deleteFile();
-            finish(ok&&found,"rack save, duplicate protection, effect save, cancel, stale revision and bank checks finished");
+            finish(found,"rack save, duplicate protection, effect save, cancel, stale revision, bank and index invalidation checks finished");
         }
     };
     driver.startTimer(50);juce::MessageManager::getInstance()->runDispatchLoop();driver.stopTimer();return result;

@@ -27,21 +27,34 @@ static juce::File presetStartFile(bool save, bool effect){
     if(dir.createDirectory().failed())return juce::File::getSpecialLocation(juce::File::tempDirectory);
     return save?dir.getNonexistentChildFile(effect?"New effect":"New rack",effect?".skelleffect":".skellrack",false):dir;
 }
-// Scan only on menu open/save, never in the audio callback or UI timer.
-// The processor still performs its complete validation before loading.
+// Index only on menu open/save, never in the audio callback or UI timer.
+// Cache root metadata across instances on the message thread. Always enumerate
+// folders (new/deleted/renamed files appear) and validate fully on load.
+struct PresetHeaderEntry {juce::int64 size=0,modified=0;int type=-1;};
+static int readPresetHeader(const juce::File& file,bool effect){
+    const auto size=file.getSize();if(size<=0||size>262144)return -1;
+    static std::map<juce::String,PresetHeaderEntry> cache;
+    constexpr size_t maxEntries=4096;
+    const auto path=file.getFullPathName();const auto modified=file.getLastModificationTime().toMilliseconds();
+    if(const auto it=cache.find(path);it!=cache.end()&&it->second.size==size&&it->second.modified==modified)return it->second.type;
+    juce::XmlDocument doc(file);auto root=doc.getDocumentElement(true);int type=-1;
+    if(root){
+        if(!effect&&root->hasTagName("RACK"))type=Empty;
+        else if(effect&&root->hasTagName("SKELL_EFFECT")&&root->getIntAttribute("version")==1){
+            const int t=root->getIntAttribute("type",-1);if(t>Empty&&t<kNumRackTypes)type=t;
+        }
+    }
+    if(cache.size()>=maxEntries&&cache.find(path)==cache.end())cache.clear();
+    cache[path]={size,modified,type};return type;
+}
 static std::vector<juce::File> userPresetFiles(int effectType=Empty){
     const bool effect=effectType!=Empty;
     std::vector<juce::File> files;
     const auto rootFolder=presetFolder(effect);
     auto scan=[&](const juce::File& folder){
     for(const auto& entry:juce::RangedDirectoryIterator(folder,false,effect?"*.skelleffect":"*.skellrack",juce::File::findFiles|juce::File::ignoreHiddenFiles)){
-        const auto file=entry.getFile();const auto size=file.getSize();
-        if(file.isSymbolicLink()||size<=0||size>262144)continue;
-        // Read the root only; ignore incompatible effects and unrelated files.
-        juce::XmlDocument doc(file);auto root=doc.getDocumentElement(true);
-        if(!root)continue;
-        if(effect){if(!root->hasTagName("SKELL_EFFECT")||root->getIntAttribute("version")!=1||root->getIntAttribute("type",-1)!=effectType)continue;}
-        else if(!root->hasTagName("RACK"))continue;
+        const auto file=entry.getFile();
+        if(file.isSymbolicLink()||readPresetHeader(file,effect)!=effectType)continue;
         files.push_back(file);
     }
     };

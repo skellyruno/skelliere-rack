@@ -354,7 +354,11 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce:
         // more samples than prepareToPlay promised. Scratch was preallocated.
         auto* calL=chunk.getWritePointer(0);auto* calR=ch>1?chunk.getWritePointer(1):nullptr;
         const bool useCalibration=calibrate||!recordingCalibration.idle();
-        for(int i=0;i<len;++i){
+        // Avoid running the smoother per sample once manual gain has settled.
+        if(!useCalibration&&!inputGain.isSmoothing()){
+            const float manual=inputGain.getCurrentValue();
+            if(manual!=1.f){for(int i=0;i<len;++i)calL[i]*=manual;if(calR)for(int i=0;i<len;++i)calR[i]*=manual;}
+        }else for(int i=0;i<len;++i){
             const float manual=inputGain.getNextValue();
             calL[i]*=manual;if(calR)calR[i]*=manual;
             if(useCalibration){
@@ -472,12 +476,15 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce:
         }
     }
     auto* left=buffer.getWritePointer(0);auto* right=ch>1?buffer.getWritePointer(1):nullptr;
-    for(int i=0;i<total;++i) {
+    if(!outputGain.isSmoothing()){
+        const float gain=outputGain.getCurrentValue();
+        if(gain!=1.f){for(int i=0;i<total;++i)left[i]*=gain;if(right)for(int i=0;i<total;++i)right[i]*=gain;}
+    }else for(int i=0;i<total;++i) {
         const float gain=outputGain.getNextValue();
         left[i]*=gain;if(right)right[i]*=gain;
     }
     const bool protect=guardRaw->load(std::memory_order_relaxed)>.5f;
-    for(int i=0;i<total;++i){float l=juce::jlimit(-16.f,16.f,sane(left[i])),r=right?juce::jlimit(-16.f,16.f,sane(right[i])):l;outputGuard.process(l,r,protect);left[i]=l;if(right)right[i]=r;}
+    outputGuard.processBlock(left,right,total,protect);
     outPeak.store(juce::jmax(outPeak.load(), stereoPeak()));
 }
 
