@@ -776,6 +776,30 @@ void SkellierProcessor::pollSkellKey(){
 }
 
 // ------------------------------------------------------------------ undo, snapshots, strips
+// Compare the exact values exported by captureRack without generating strings,
+// XML nodes or numeric text every few UI timer ticks. Unused extension values
+// are deliberately ignored, as they are absent from the portable rack file.
+SkellierProcessor::RackPresetIdentity SkellierProcessor::rackPresetIdentity() const noexcept {
+    RackPresetIdentity result{};size_t n=0;
+    result[n++]=guardRaw->load(std::memory_order_relaxed)>.5f?1.f:0.f;
+    result[n++]=calibrationRaw->load(std::memory_order_relaxed)>.5f?1.f:0.f;
+    for(int s=0;s<kNumSlots;++s){
+        const int type=slotType(s);
+        result[n++]=float(type);result[n++]=slotOn(s)?1.f:0.f;
+        result[n++]=float(artworkChoices[size_t(s)].load(std::memory_order_relaxed));
+        result[n++]=cryptMix(s);result[n++]=cryptGain(s);
+        result[n++]=externalKey(s)?1.f:0.f;result[n++]=float(compCharacter(s));
+        result[n++]=resonancePrecision(s)?1.f:0.f;
+        result[n++]=type==EchoUnified&&echoRightFirst(s)?1.f:0.f;
+        for(int k=0;k<kMaxKnobs;++k)result[n++]=kRaw[s][k]->load(std::memory_order_relaxed);
+        for(int k=0;k<kSslExtraCount;++k)result[n++]=type==SkellSSL?sslRaw[s][k]->load(std::memory_order_relaxed):0.f;
+        for(int k=0;k<kAdvancedCount;++k)result[n++]=hasAdvancedEngine(type)?advancedRaw[s][k]->load(std::memory_order_relaxed):0.f;
+        for(int k=0;k<kNativeControlCount;++k)result[n++]=importedType(type)?nativeRaw[s][k]->load(std::memory_order_relaxed):0.f;
+        result[n++]=type==Tune?humanizeRaw[s]->load(std::memory_order_relaxed):0.f;
+    }
+    jassert(n==result.size());return result;
+}
+
 juce::String SkellierProcessor::captureRack(bool includeInput) const {
     juce::XmlElement root("RACK");
     root.setAttribute("tuneControlVersion",tuneControlVersion);

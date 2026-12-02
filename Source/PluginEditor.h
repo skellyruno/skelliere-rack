@@ -8,6 +8,7 @@
 #include "ArtworkMotion.h"
 #include "TypedControl.h"
 #include "KeySuggestion.h"
+#include <optional>
 
 namespace skl::ui {
 
@@ -154,6 +155,8 @@ public:
     void showSlotMenu(juce::Point<int> anchor={-1,-1});
     void showModulePresetMenu();
     void chooseEffectPresetFile(bool save);
+    void saveNamedEffectPreset();
+    std::unique_ptr<juce::AlertWindow> namedEffectDialog;
     bool beginKeyAnalysis(const juce::File& file); // shared file-picker and native QA entrypoint
     std::unique_ptr<juce::FileChooser> effectPresetChooser;
     void mouseMove(const juce::MouseEvent&) override;
@@ -359,7 +362,9 @@ private:
     void rebuildRackPresetMenu(bool scan=true);
     std::vector<juce::File> savedRackPresets;
     juce::File activeRackPreset;
-    juce::String activeRackSignature;
+    std::optional<SkellierProcessor::RackPresetIdentity> activeRackIdentity;
+    void saveNamedRackPreset();
+    std::unique_ptr<juce::AlertWindow> namedRackDialog;
     SkellierProcessor& proc;
     int shownSolo=-1,presetRefreshTicks=0;
     float inShown = -90.0f, outShown = -90.0f;

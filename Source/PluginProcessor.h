@@ -128,6 +128,8 @@ public:
     int matchingFactoryPreset() const;
     // Message-thread only, for the selected user preset label (no filesystem access).
     juce::String rackPresetSignature() const { return captureRack(); }
+    using RackPresetIdentity=std::array<float,2+skl::kNumSlots*(10+skl::kMaxKnobs+skl::kSslExtraCount+skl::kAdvancedCount+skl::kNativeControlCount)>;
+    RackPresetIdentity rackPresetIdentity() const noexcept;
     static int numFactory();
     static juce::String factoryName(int);
     static juce::StringArray modulePresetNames(int type);

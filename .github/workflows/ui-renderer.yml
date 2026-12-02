@@ -2,9 +2,9 @@ name: Skelliere Rack / Real JUCE editor screenshot
 on:
   push:
     branches: [main]
-    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackRealtimeAudit.h', 'tools/analysis/rt_audit_summary.py', 'tools/analysis/test_rt_audit_summary.py', 'tools/RackCaptureArgs.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', '.github/workflows/ui-renderer.yml']
+    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackRealtimeAudit.h', 'tools/analysis/rt_audit_summary.py', 'tools/analysis/test_rt_audit_summary.py', 'tools/RackCaptureArgs.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', 'tests/ProcessorRegression.h', 'tests/ManagedPresetUiRegression.h', '.github/workflows/ui-renderer.yml']
   pull_request:
-    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackRealtimeAudit.h', 'tools/analysis/rt_audit_summary.py', 'tools/analysis/test_rt_audit_summary.py', 'tools/RackCaptureArgs.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', '.github/workflows/ui-renderer.yml']
+    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackRealtimeAudit.h', 'tools/analysis/rt_audit_summary.py', 'tools/analysis/test_rt_audit_summary.py', 'tools/RackCaptureArgs.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', 'tests/ProcessorRegression.h', 'tests/ManagedPresetUiRegression.h', '.github/workflows/ui-renderer.yml']
   workflow_dispatch:
 
 concurrency:
@@ -55,6 +55,19 @@ jobs:
         with:
           name: Skelliere-Realtime-Diagnostic-Smoke
           path: realtime-audit/*
+          if-no-files-found: error
+      - name: Verify managed preset name dialogs
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build -Recurse -File -Filter SkelliereRackUIRenderer.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Missing preset regression executable' }
+          New-Item -ItemType Directory -Force preset-ui | Out-Null
+          & $exe.FullName --preset-save-test (Join-Path (Get-Location) 'preset-ui/save_dialog.png')
+          if ($LASTEXITCODE -ne 0) { throw "Managed preset dialog test failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Skelliere-Managed-Preset-UI
+          path: preset-ui/*
           if-no-files-found: error
       - name: Capture Quick4 scenes and actual startup preset menu
         shell: pwsh

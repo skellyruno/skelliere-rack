@@ -14,7 +14,7 @@ Install the complete Windows x64 VST3 bundle in C:\Program Files\Common Files\VS
 - The bottom bar navigates exposed Crypts. Plus reveals another empty slot, minus hides a trailing empty slot. Hide the library for a wider rack.
 
 ## Presets
-Rack presets (.skellrack) and individual compatible effect presets (.skelleffect) use separate menus. Save or load through the embedded file chooser. Files in the managed directories appear under User presets when the menu reopens:
+Rack presets (.skellrack) and individual compatible effect presets (.skelleffect) use separate menus. Choose **Save to User presets...** for a direct in-editor name dialog; duplicate names create separate numbered copies. Use the existing Save/Load file commands for other locations. Save or load through the embedded file chooser. Files in the managed directories appear under User presets when the menu reopens:
 - %APPDATA%\Skell Audio\Skelliere Rack\Rack Presets
 - %APPDATA%\Skell Audio\Skelliere Rack\Effect Presets
 

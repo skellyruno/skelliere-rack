@@ -1,0 +1,58 @@
+#pragma once
+// Run the real message loop, not a direct call to preset serialization. The
+// temporary names are unique so this cannot overwrite the owner's presets.
+inline int managedPresetUiRegression(const char* capturePath){
+    juce::ScopedJuceInitialiser_GUI gui;
+    auto storage=std::make_unique<SkellierProcessor>();auto& p=*storage;
+    p.applyFactory(7);p.editorScale.store(1.f);SkellierEditor editor(p);
+    juce::ComboBox* selector=nullptr;skl::ui::SlotComponent* slot=nullptr;
+    visit(editor,[&](juce::Component& c){
+        if(auto* box=dynamic_cast<juce::ComboBox*>(&c))if(box->getProperties().contains("rackPresetMenu"))selector=box;
+        if(auto* sc=dynamic_cast<skl::ui::SlotComponent*>(&c))if(!slot&&sc->currentType()==skl::NoiseGateUnified)slot=sc;
+    });
+    if(!selector||!slot)return 1;
+    const auto root=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Skell Audio").getChildFile("Skelliere Rack");
+    const auto racks=root.getChildFile("Rack Presets"),effects=root.getChildFile("Effect Presets");
+    if(racks.createDirectory().failed()||effects.createDirectory().failed())return 1;
+    const juce::String name="Quick4-"+juce::Uuid().toString();
+    const auto first=racks.getChildFile(name+".skellrack"),effect=effects.getChildFile(name+".skelleffect");
+    struct Cleanup{juce::File rack,fx;juce::String name;~Cleanup(){for(const auto& dir:{rack,fx})for(const auto& file:dir.findChildFiles(juce::File::findFiles,false,name+"*"))file.deleteFile();}} cleanup{racks,effects,name};
+    juce::String original;int phase=0,result=1,ticks=0;
+    auto alert=[&](){juce::AlertWindow* found=nullptr;visit(editor,[&](juce::Component& c){if(auto* w=dynamic_cast<juce::AlertWindow*>(&c))if(w->isVisible())found=w;});return found;};
+    auto finish=[&](bool ok,const char* text){result=ok?0:1;std::printf("Named preset UI: %s\n",text);juce::MessageManager::getInstance()->stopDispatchLoop();};
+    auto submit=[&](const juce::String& text,const juce::String& button){auto* w=alert();if(!w||!w->getTextEditor("name"))return false;w->getTextEditor("name")->setText(text);w->triggerButtonClick(button);return true;};
+    struct Driver final:juce::Timer{std::function<void()> tick;void timerCallback()override{tick();}} driver;
+    driver.tick=[&]{
+        if(++ticks>600){finish(false,"timeout");return;}
+        if(phase==0){selector->setSelectedId(1003,juce::sendNotificationSync);auto* w=alert();
+            if(!w||!editor.getLocalBounds().contains(editor.getLocalArea(w,w->getLocalBounds()))){finish(false,"rack dialog not inside editor");return;}
+            auto image=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);juce::File capture(juce::String::fromUTF8(capturePath));capture.deleteFile();juce::FileOutputStream stream(capture);juce::PNGImageFormat png;
+            if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream)){finish(false,"dialog capture failed");return;}
+            if(!submit(name,"Save")){finish(false,"rack name field missing");return;}++phase;
+        }else if(phase==1){
+            if(!first.existsAsFile()||alert())return;original=first.loadFileAsString();
+            if(original!=p.rackPresetSignature()||selector->getText()!=name){finish(false,"save content or selected label mismatch");return;}
+            p.apvts.getParameter(p.knobId(0,0))->setValueNotifyingHost(.13f);
+            selector->setSelectedId(1003,juce::sendNotificationSync);if(!submit(name,"Save")){finish(false,"duplicate dialog missing");return;}++phase;
+        }else if(phase==2){
+            const auto files=racks.findChildFiles(juce::File::findFiles,false,name+"*.skellrack");if(files.size()<2||alert())return;
+            if(files.size()!=2||first.loadFileAsString()!=original){finish(false,"existing preset overwritten");return;}
+            bool found=false;for(const auto& f:files)if(f!=first)found=f.loadFileAsString()==p.rackPresetSignature();if(!found){finish(false,"duplicate content mismatch");return;}
+            slot->saveNamedEffectPreset();if(!submit(name,"Save")){finish(false,"effect dialog missing");return;}++phase;
+        }else if(phase==3){
+            if(!effect.existsAsFile()||alert())return;
+            const auto xml=juce::XmlDocument::parse(effect);if(!xml||xml->getIntAttribute("type")!=skl::NoiseGateUnified){finish(false,"effect file type mismatch");return;}
+            slot->saveNamedEffectPreset();if(!submit(name+"-cancel","Cancel")){finish(false,"cancel dialog missing");return;}++phase;
+        }else if(phase==4){
+            if(alert())return;
+            if(effects.getChildFile(name+"-cancel.skelleffect").exists()){finish(false,"cancel wrote a file");return;}
+            slot->saveNamedEffectPreset();auto* w=alert();if(!w){finish(false,"stale dialog missing");return;}
+            p.replaceModule(skl::NoiseGateUnified,0); // same type, different revision
+            if(!submit(name+"-stale","Save")){finish(false,"stale dialog submit failed");return;}++phase;
+        }else if(phase==5){
+            if(alert())return;
+            finish(!effects.getChildFile(name+"-stale.skelleffect").exists(),"rack save, duplicate protection, effect save, cancel and stale revision checks finished");
+        }
+    };
+    driver.startTimer(50);juce::MessageManager::getInstance()->runDispatchLoop();driver.stopTimer();return result;
+}

@@ -44,7 +44,29 @@ static std::vector<juce::File> userPresetFiles(int effectType=Empty){
     std::sort(files.begin(),files.end(),[](const auto& a,const auto& b){return a.getFileName().compareNatural(b.getFileName())<0;});
     return files;
 }
-static constexpr int userPresetFirst=2000;
+static constexpr int userPresetFirst=2000, saveNamedPresetId=1003;
+// A duplicate name creates a distinct file; never silently replace a preset.
+static juce::File namedPresetFile(juce::String name,bool effect){
+    name=juce::File::createLegalFileName(name.trim()).trim();
+    const juce::String ext=effect?".skelleffect":".skellrack";
+    if(name.endsWithIgnoreCase(ext))name=name.dropLastCharacters(ext.length()).trim();
+    name=name.trimCharactersAtStart(". ").trimCharactersAtEnd(". ");
+    if(name.isEmpty())return {};
+    const auto device=name.upToFirstOccurrenceOf(".",false,false).toUpperCase();
+    if(device=="CON"||device=="PRN"||device=="AUX"||device=="NUL"
+       ||((device.startsWith("COM")||device.startsWith("LPT"))&&device.length()==4&&device.substring(3).containsOnly("123456789")))return {};
+    auto dir=presetFolder(effect);if(dir.createDirectory().failed())return {};
+    return dir.getNonexistentChildFile(name.substring(0,100),ext,true);
+}
+static void preparePresetNameDialog(juce::AlertWindow& dialog,juce::Component& parent,const juce::String& initial){
+    dialog.setColour(juce::AlertWindow::backgroundColourId,Colour(0xff211e19));
+    dialog.setColour(juce::AlertWindow::textColourId,Colour(0xffe5d9bf));
+    dialog.setColour(juce::AlertWindow::outlineColourId,Colour(0xff746348));
+    dialog.addTextEditor("name",initial,"Name");
+    dialog.addButton("Save",1,juce::KeyPress(juce::KeyPress::returnKey));
+    dialog.addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
+    parent.addAndMakeVisible(dialog);dialog.centreWithSize(dialog.getWidth(),dialog.getHeight());
+}
 
 // A single measured aggregate output peak, not invented stereo channels.
 static void paintMixHeadPeak(Graphics& g,Rectangle<float> r,float db,bool plate){
@@ -1043,13 +1065,14 @@ void SlotComponent::showModulePresetMenu(){
         juce::PopupMenu user;for(size_t j=0;j<saved.size();++j)user.addItem(userPresetFirst+int(j),saved[j].getFileNameWithoutExtension());
         menu.addSeparator();menu.addSubMenu("User presets",user);
     }
-    menu.addSeparator();menu.addItem(1001,"Save effect preset...");menu.addItem(1002,"Load effect preset...");
+    menu.addSeparator();menu.addItem(saveNamedPresetId,"Save to User presets...");menu.addItem(1001,"Save effect preset...");menu.addItem(1002,"Load effect preset...");
     auto options=juce::PopupMenu::Options().withTargetComponent(&modulePresetButton).withMinimumWidth(208).withStandardItemHeight(24).withMaximumNumColumns(1);
     if(auto* parent=findParentComponentOfClass<RackUI>())options=options.withParentComponent(parent);
     juce::Component::SafePointer<SlotComponent> safe(this);
     const auto revision=proc.slotRevision(index);
     menu.showMenuAsync(options,[safe,originalType,revision,saved](int choice){
         if(safe==nullptr||choice<=0||safe->type!=originalType||!safe->actionStillValid(originalType,revision))return;
+        if(choice==saveNamedPresetId){safe->saveNamedEffectPreset();return;}
         if(choice==1001||choice==1002){safe->chooseEffectPresetFile(choice==1001);return;}
         if(choice>=userPresetFirst){
             const auto j=size_t(choice-userPresetFirst);if(j>=saved.size())return;
@@ -1059,9 +1082,26 @@ void SlotComponent::showModulePresetMenu(){
         if(safe->proc.applyModulePreset(safe->index,originalType,choice-1)){safe->repaint();if(safe->onNotice)safe->onNotice(juce::String(displayName(originalType))+" / "+rackModulePresets(originalType)[size_t(choice-1)].name);}
     });
 }
+void SlotComponent::saveNamedEffectPreset(){
+    if(namedEffectDialog||effectPresetChooser||type==Empty||proc.slotType(index)!=type)return;
+    auto* parent=findParentComponentOfClass<RackUI>();if(!parent)return;
+    const int originalType=type;const auto revision=proc.slotRevision(index);
+    namedEffectDialog=std::make_unique<juce::AlertWindow>("Save effect preset","Duplicate names create a new copy.",juce::MessageBoxIconType::NoIcon,parent);
+    preparePresetNameDialog(*namedEffectDialog,*parent,displayName(originalType));
+    juce::Component::SafePointer<SlotComponent> safe(this);
+    namedEffectDialog->enterModalState(true,juce::ModalCallbackFunction::create([safe,originalType,revision](int result){
+        if(safe==nullptr||!safe->namedEffectDialog)return;
+        if(result==1&&safe->actionStillValid(originalType,revision)){
+            const auto file=namedPresetFile(safe->namedEffectDialog->getTextEditorContents("name"),true);
+            const bool ok=file!=juce::File{}&&safe->proc.saveEffectPreset(safe->index,originalType,file);
+            if(safe->onNotice)safe->onNotice(ok?"Effect preset saved: "+file.getFileNameWithoutExtension():"Could not save effect preset");
+        }
+        juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->namedEffectDialog.reset();});
+    }),false);
+}
 void SlotComponent::chooseEffectPresetFile(bool save){
     const int originalType=type;const auto revision=proc.slotRevision(index);
-    if(effectPresetChooser)return;
+    if(effectPresetChooser||namedEffectDialog)return;
     effectPresetChooser=std::make_unique<juce::FileChooser>(save?"Save effect preset":"Load effect preset",presetStartFile(save,true),"*.skelleffect",false,false,findParentComponentOfClass<RackUI>());
     juce::Component::SafePointer<SlotComponent> safe(this);
     effectPresetChooser->launchAsync((save?juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::warnAboutOverwriting:juce::FileBrowserComponent::openMode)|juce::FileBrowserComponent::canSelectFiles,[safe,save,originalType,revision](const juce::FileChooser& chooser){
@@ -1554,16 +1594,17 @@ RackUI::RackUI(SkellierProcessor& p)
     presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
     presetBox.beforeShow=[this]{rebuildRackPresetMenu();};
     presetBox.onChange = [this] {
-        const int id=presetBox.getSelectedId();if(id==1001||id==1002){refreshPresetDisplay();chooseRackPresetFile(id==1001);return;}
+        const int id=presetBox.getSelectedId();if(id==saveNamedPresetId){refreshPresetDisplay(true);saveNamedRackPreset();return;}
+        if(id==1001||id==1002){refreshPresetDisplay(true);chooseRackPresetFile(id==1001);return;}
         if(id>=userPresetFirst){
             const auto j=size_t(id-userPresetFirst);if(j>=savedRackPresets.size())return;
             const auto file=savedRackPresets[j];
-            if(proc.loadRackPreset(file)){activeRackPreset=file;activeRackSignature=proc.rackPresetSignature();say("Rack preset: "+file.getFileNameWithoutExtension());}
+            if(proc.loadRackPreset(file)){activeRackPreset=file;activeRackIdentity=proc.rackPresetIdentity();say("Rack preset: "+file.getFileNameWithoutExtension());}
             else {say("Invalid rack preset or file error");refreshPresetDisplay();}
             return;
         }
         const int selected=id-1;if(selected<0||selected>=SkellierProcessor::numFactory())return;
-        activeRackPreset=juce::File{};activeRackSignature.clear();proc.applyFactory(selected);
+        activeRackPreset=juce::File{};activeRackIdentity.reset();proc.applyFactory(selected);
         say("Rack preset: " + SkellierProcessor::factoryName(selected));
     };
     addAndMakeVisible(presetBox);
@@ -1571,7 +1612,7 @@ RackUI::RackUI(SkellierProcessor& p)
         refreshPresetDisplay();
         // Preserve display order; include user entries but never open a file dialog
         // when using the previous/next arrows.
-        std::vector<int> ids;for(int i=0;i<presetBox.getNumItems();++i){const int id=presetBox.getItemId(i);if(id!=1001&&id!=1002)ids.push_back(id);}
+        std::vector<int> ids;for(int i=0;i<presetBox.getNumItems();++i){const int id=presetBox.getItemId(i);if(id!=1001&&id!=1002&&id!=saveNamedPresetId)ids.push_back(id);}
         const int n=int(ids.size());if(n==0)return;
         auto it=std::find(ids.begin(),ids.end(),presetBox.getSelectedId());
         const int next=it==ids.end()?(d>0?0:n-1):(int(it-ids.begin())+d+n)%n;
@@ -1771,19 +1812,37 @@ void RackUI::rebuildRackPresetMenu(bool scan){
         presetBox.addSeparator();presetBox.getRootMenu()->addSubMenu("User presets",user);
     }
     presetBox.addSeparator();
+    presetBox.addItem("Save to User presets...",saveNamedPresetId);
     presetBox.addItem("Save rack preset...",1001);
     presetBox.addItem("Load rack preset...",1002);
     refreshPresetDisplay(true);
 }
+void RackUI::saveNamedRackPreset(){
+    if(namedRackDialog||rackPresetChooser)return;
+    namedRackDialog=std::make_unique<juce::AlertWindow>("Save rack preset","Duplicate names create a new copy.",juce::MessageBoxIconType::NoIcon,this);
+    preparePresetNameDialog(*namedRackDialog,*this,presetBox.getText());
+    juce::Component::SafePointer<RackUI> safe(this);
+    namedRackDialog->enterModalState(true,juce::ModalCallbackFunction::create([safe](int result){
+        if(safe==nullptr||!safe->namedRackDialog)return;
+        if(result==1){
+            const auto file=namedPresetFile(safe->namedRackDialog->getTextEditorContents("name"),false);
+            if(file!=juce::File{}&&safe->proc.saveRackPreset(file)){
+                safe->activeRackPreset=file;safe->activeRackIdentity=safe->proc.rackPresetIdentity();safe->rebuildRackPresetMenu();
+                safe->say("Rack preset saved: "+file.getFileNameWithoutExtension());
+            }else safe->say("Could not save rack preset");
+        }
+        juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->namedRackDialog.reset();});
+    }),false);
+}
 void RackUI::chooseRackPresetFile(bool save){
-    if(rackPresetChooser)return;
+    if(rackPresetChooser||namedRackDialog)return;
     rackPresetChooser=std::make_unique<juce::FileChooser>(save?"Save rack preset":"Load rack preset",presetStartFile(save,false),"*.skellrack",false,false,this);
     juce::Component::SafePointer<RackUI> safe(this);
     rackPresetChooser->launchAsync((save?juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::warnAboutOverwriting:juce::FileBrowserComponent::openMode)|juce::FileBrowserComponent::canSelectFiles,[safe,save](const juce::FileChooser& chooser){
         if(safe==nullptr)return;auto file=chooser.getResult();if(file!=juce::File{}){
             if(save&&!file.hasFileExtension("skellrack"))file=file.withFileExtension("skellrack");
             const bool ok=save?safe->proc.saveRackPreset(file):safe->proc.loadRackPreset(file);
-            if(ok){safe->activeRackPreset=file;safe->activeRackSignature=safe->proc.rackPresetSignature();safe->rebuildRackPresetMenu();}
+            if(ok){safe->activeRackPreset=file;safe->activeRackIdentity=safe->proc.rackPresetIdentity();safe->rebuildRackPresetMenu();}
             safe->say(ok?(save?"Rack preset saved: ":"Rack preset loaded: ")+file.getFileNameWithoutExtension():"Invalid rack preset or file error");safe->refreshPresetDisplay();
         }
         juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->rackPresetChooser.reset();});
@@ -1792,11 +1851,11 @@ void RackUI::chooseRackPresetFile(bool save){
 void RackUI::refreshPresetDisplay(bool force){
     if(!force&&presetBox.isPopupActive())return;
     int id=proc.matchingFactoryPreset()+1;
-    if(activeRackSignature.isNotEmpty()){
-        if(proc.rackPresetSignature()==activeRackSignature){
+    if(activeRackIdentity){
+        if(proc.rackPresetIdentity()==*activeRackIdentity){
             const auto it=std::find(savedRackPresets.begin(),savedRackPresets.end(),activeRackPreset);
             if(it!=savedRackPresets.end())id=userPresetFirst+int(it-savedRackPresets.begin());
-        }else {activeRackPreset=juce::File{};activeRackSignature.clear();}
+        }else {activeRackPreset=juce::File{};activeRackIdentity.reset();}
     }
     if(presetBox.getSelectedId()!=id){presetBox.setSelectedId(id,juce::dontSendNotification);presetBox.resized();}
 }

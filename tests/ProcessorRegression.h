@@ -406,6 +406,19 @@ inline void processorRegression() {
     auto folder=juce::File::getSpecialLocation(juce::File::tempDirectory);
     auto rackFile=folder.getNonexistentChildFile("skelliere-test",".skellrack"),effectFile=folder.getNonexistentChildFile("skelliere-test",".skelleffect");
     p.applyFactory(7);require(p.saveRackPreset(rackFile)&&p.saveEffectPreset(0,skl::NoiseGateUnified,effectFile),"Preset export");
+    const auto identity=p.rackPresetIdentity();const auto signature=p.rackPresetSignature();
+    const auto checkIdentity=[&](const juce::String& id,float value,bool changes){
+        auto* param=p.apvts.getParameter(id);const float before=param->getValue();
+        param->setValueNotifyingHost(param->convertTo0to1(value));
+        require((p.rackPresetIdentity()!=identity)==changes,"Compact identity change mismatch");
+        require((p.rackPresetSignature()!=signature)==changes,"Portable XML change mismatch");
+        param->setValueNotifyingHost(before);require(p.rackPresetIdentity()==identity,"Compact identity restore mismatch");
+    };
+    checkIdentity("in",-4.f,false);checkIdentity("out",-4.f,false);
+    checkIdentity("output_guard",0.f,true);checkIdentity("recording_calibration",0.f,true);
+    checkIdentity(p.knobId(0,0),.91f,true);checkIdentity(p.humanizeId(1),.73f,true);
+    checkIdentity(p.advancedId(0,0),.93f,false);
+    std::puts("Compact preset identity agrees with portable XML, including global and unused controls");
     set("output_guard",0.f);
     p.clearRack();require(p.loadRackPreset(rackFile)&&p.matchingFactoryPreset()==7&&p.apvts.getRawParameterValue("output_guard")->load()>.5f&&p.apvts.getRawParameterValue("recording_calibration")->load()>.5f,"Rack import roundtrip");
     set(p.knobId(0,0),.9f);require(!p.loadEffectPreset(1,skl::Tune,effectFile)&&p.loadEffectPreset(0,skl::NoiseGateUnified,effectFile)&&p.matchingFactoryPreset()==7,"Effect import roundtrip");

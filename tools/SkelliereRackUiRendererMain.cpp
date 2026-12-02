@@ -30,6 +30,8 @@ static void visit(juce::Component& component, const std::function<void(juce::Com
         visit(*component.getChildComponent(i), action);
 }
 
+#include "../tests/ManagedPresetUiRegression.h"
+
 // Private audio audit mode for the actual native processor. Same raw format
 // and alignment as RecordingPresetRender; this is not a DAW wrapper test.
 static int renderHostVocal(const char* input,const char* output,int preset,const char* rackPath=nullptr) {
@@ -148,6 +150,7 @@ static int keyUiTest(const char* input,const char* output){
     std::puts("Real key analysis popup, no automatic tuning, duplicate rejection and stale result protection passed");return 0;
 }
 int main(int argc, char** argv) {
+    if(argc==3&&juce::String(argv[1])=="--preset-save-test")return managedPresetUiRegression(argv[2]);
     if(argc==4&&juce::String(argv[1])=="--key-ui-test")return keyUiTest(argv[2],argv[3]);
     if(argc==3&&juce::String(argv[1])=="--suggest-key"){
         const std::atomic<bool> cancelled{false};const auto r=skl::suggestKeyFromFile(juce::File(juce::String::fromUTF8(argv[2])),cancelled);
@@ -209,9 +212,9 @@ int main(int argc, char** argv) {
         juce::ComboBox* preset=nullptr;visit(editor,[&](juce::Component& c){if(auto* box=dynamic_cast<juce::ComboBox*>(&c))if(box->getProperties().contains("rackPresetMenu"))preset=box;});
         if(!preset||preset->getSelectedId()!=4||preset->getItemId(0)!=8||!save("fresh_empty.png"))return 1;
         visit(editor,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))ui->onScale(1.f);});
-        const int expectedOrder[]={8,9,10,11,12,13,14,15,16,17,18,19,20,21,4,1,2,5,6,3,7,1001,1002};
-        if(preset->getNumItems()!=23)return 1;
-        for(int i=0;i<23;++i)if(preset->getItemId(i)!=expectedOrder[i])return 1;
+        const int expectedOrder[]={8,9,10,11,12,13,14,15,16,17,18,19,20,21,4,1,2,5,6,3,7,1003,1001,1002};
+        if(preset->getNumItems()!=24)return 1;
+        for(int i=0;i<24;++i)if(preset->getItemId(i)!=expectedOrder[i])return 1;
         preset->showPopup();
         bool actualMenu=false;visit(editor,[&](juce::Component& c){if(c.getName()=="menu"&&c.isVisible()&&c.getNumChildComponents()>=10&&c.getWidth()>=376){const auto popup=editor.getLocalArea(&c,c.getLocalBounds());const auto selector=editor.getLocalArea(preset,preset->getLocalBounds());actualMenu=popup.getY()>=selector.getBottom()-2&&popup.getY()<=selector.getBottom()+20&&editor.getLocalBounds().contains(popup);}});
         if(!actualMenu||!save("main_preset_menu.png")){std::fprintf(stderr,"Actual preset popup missing\n");return 1;}
@@ -235,7 +238,7 @@ int main(int argc, char** argv) {
             processor.apvts.getParameter(processor.knobId(2,0))->setValueNotifyingHost(.01f);
             visit(editor,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))for(int i=0;i<9;++i)ui->refreshLiveState();});
             if(preset->getSelectedId()!=0)return 1;
-            fixture.file.deleteFile();preset->showPopup();if(preset->getNumItems()!=23)return 1;preset->hidePopup();
+            fixture.file.deleteFile();preset->showPopup();if(preset->getNumItems()!=24)return 1;preset->hidePopup();
             processor.applyFactory(0);
             std::puts("Managed rack preset discovery, actual selection, edited identity and removal passed");
         }
