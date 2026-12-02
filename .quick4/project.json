@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "repository": "skellyruno/skelliere-rack",
+  "quick4_commit": "e805e0724ac71ddf58d048eaf4817a8f5660dc99",
+  "inspected_commit": "614e0eb81952a92b878d83d9e42a7fcdc1983fba",
+  "inspected_cmake_blob": "ced05a4d7fed83b9028846a0bfe347d0636a34f3",
+  "mode": "native-audit",
+  "profile": "skelliere-rack",
+  "target": "SkelliereRackUIRenderer",
+  "option": "SKELLIERE_BUILD_UI_RENDERER",
+  "juce_tag": "8.0.12",
+  "verification": "preflight-only; native exact-revision checks required"
+}
