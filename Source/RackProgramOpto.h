@@ -38,11 +38,16 @@ public:
         }
         float* const left = buffer.getWritePointer(0);
         float* const right = channels > 1 ? buffer.getWritePointer(1) : nullptr;
+        bool moving=false;for(int j=0;j<6;++j)moving|=current_[j]!=targets[j];
         for(int i=0;i<n;++i) {
-            for(int j=0;j<6;++j) {
-                const float delta = std::clamp(targets[j]-current_[j],-controlStep_,controlStep_);
-                if(delta!=0.0f) dirty_=true;
-                current_[j]+=delta;
+            if(moving){
+                moving=false;
+                for(int j=0;j<6;++j) {
+                    const float delta = std::clamp(targets[j]-current_[j],-controlStep_,controlStep_);
+                    if(delta!=0.0f) dirty_=true;
+                    current_[j]+=delta;
+                    moving|=current_[j]!=targets[j];
+                }
             }
             if(countdown_==0) {
                 if(dirty_) { updateCoefficients(); dirty_=false; }

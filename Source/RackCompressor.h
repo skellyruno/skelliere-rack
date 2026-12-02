@@ -62,6 +62,16 @@ private:
 // First-order antiderivative antialiasing of the *color residual* only.
 // The unshifted compressed path remains direct. Independent of vendor code.
 inline double fetColorPrimitive(double z) noexcept {const double q=std::abs(z);return q+std::log1p(std::exp(-2*q))-std::log(2.)-.5*z*z;}
+// Quiet-signal ADAA for the audition FET. Divide the even primitive
+// polynomial analytically, avoiding cancellation at low level and at equal
+// read-head values. This evaluates the interval average, not just tanh(mid).
+inline double fetQuietInterval(double a,double b) noexcept {
+    const double q=a*a,t=b*b;
+    constexpr double c[]={0.,0.,-1./12,1./45,-17./2520,31./14175,-691./935550,10922./42567525};
+    double f=c[7], divided=0.;
+    for(int i=6;i>=0;--i){divided=f+t*divided;f=q*f+c[i];}
+    return (a+b)*divided;
+}
 inline float fetColorResidual(float v,float previous,float drive) noexcept {
     const double a=double(v)*drive,b=double(previous)*drive,d=a-b;
     const double m=.5*(a+b);
@@ -71,11 +81,12 @@ inline float fetColorResidual(float v,float previous,float drive) noexcept {
 // automation, recompute the old sample with the new drive as before.
 struct FetColorHistory {
     double primitive=0;float previous=0,drive=0;bool valid=false;
-    float process(float v,float d) noexcept {
+    float process(float v,float d,bool quietRefinement=false) noexcept {
         const double a=double(v)*d,b=double(valid?previous:v)*d,delta=a-b,m=.5*(a+b);
         const double f=fetColorPrimitive(a);
         const double old=valid&&drive==d?primitive:fetColorPrimitive(b);
         previous=v;drive=d;primitive=f;valid=true;
+        if(quietRefinement&&std::max(std::abs(a),std::abs(b))<=.125)return float(fetQuietInterval(a,b)/d);
         return float((std::abs(delta)<1e-4?std::tanh(m)-m:(f-old)/delta)/d);
     }
 };
@@ -114,7 +125,7 @@ public:
             const float recovery=rel+(slow-rel)*std::clamp(memory/24.f,0.f,1.f);
             gr=want+(want>gr?atk:recovery)*(gr-want);
             const float gain=db2g(-gr);const float m=active?1.f:0.f;mix=m+bypassSlew*(mix-m);if(std::abs(mix-m)<1e-5f)mix=m;
-            auto shape=[&](float v,int channel){v*=gain;float z=v+color*history[channel].process(v,drive);if(refined)z=fetTone.process(channel,z,.6f,evenColor);return output*z;};
+            auto shape=[&](float v,int channel){v*=gain;float z=v+color*history[channel].process(v,drive,refined);if(refined)z=fetTone.process(channel,z,.6f,evenColor);return output*z;};
             // Keep color history current even when bypassed, avoiding stale-state pops.
             const float outL=shape(a,0),outR=r?shape(bb,1):outL;if(!r){history[1]=history[0];if(refined){fetTone.previous[1]=fetTone.previous[0];fetTone.integral[1]=fetTone.integral[0];fetTone.dc[1]=fetTone.dc[0];fetTone.valid[1]=fetTone.valid[0];}}
             l[i]=mix==0?x:sane(x+mix*(outL-x));if(r)r[i]=mix==0?y:sane(y+mix*(outR-y));
