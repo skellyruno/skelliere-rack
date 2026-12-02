@@ -1,0 +1,92 @@
+name: Motion continuous native interaction proof (manual QA)
+on:
+  workflow_dispatch:
+    inputs:
+      encode:
+        description: Also create a verified H.264/AAC video from the raw take
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the actual rack editor
+        run: |
+          cmake -S . -B build -A x64 -DSKELLIERE_BUILD_UI_RENDERER=ON
+          cmake --build build --config Release --target SkelliereRackUIRenderer --parallel 2
+      - name: Capture continuous interaction and actual processor audio
+        shell: pwsh
+        run: |
+          $exe=Get-ChildItem build -Recurse -File -Filter SkelliereRackUIRenderer.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Missing editor renderer' }
+          & $exe.FullName --interaction-film --output (Join-Path (Get-Location) 'take')
+          if ($LASTEXITCODE -ne 0) { throw 'Continuous native capture failed' }
+          if (@(Get-ChildItem take -Filter 'frame-*.png').Count -ne 120) { throw 'Missing captured frames' }
+          if ((Get-Item take/processed.f32).Length -ne 1536000 -or (Get-Item take/dry.f32).Length -ne 1536000) { throw 'Audio clock mismatch' }
+          git rev-parse HEAD | Set-Content take/producer-revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Skelliere-Continuous-Raw-Capture
+          path: take/
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/cache@v4
+        if: inputs.encode
+        with:
+          path: .motion-ffmpeg/ffmpeg-9.0.2-essentials_build.zip
+          key: motion-ffmpeg-9.0.2-60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba
+      - name: Restore verified Motion FFmpeg
+        if: inputs.encode
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $expected='60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba'
+          New-Item -ItemType Directory -Force .motion-ffmpeg | Out-Null
+          $archive=Join-Path (Resolve-Path .motion-ffmpeg).Path 'ffmpeg-9.0.2-essentials_build.zip'
+          if (-not (Test-Path $archive) -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) {
+            Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip' -OutFile $archive
+          }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) { throw 'FFmpeg checksum mismatch' }
+          Expand-Archive $archive -DestinationPath .motion-ffmpeg/runtime -Force
+          $ff=Get-ChildItem .motion-ffmpeg/runtime -Recurse -File -Filter ffmpeg.exe | Select-Object -First 1
+          $fp=Get-ChildItem .motion-ffmpeg/runtime -Recurse -File -Filter ffprobe.exe | Select-Object -First 1
+          if (-not $ff -or -not $fp -or $ff.DirectoryName -ne $fp.DirectoryName) { throw 'Invalid verified media tools' }
+          Add-Content $env:GITHUB_PATH $ff.DirectoryName
+      - name: Encode and verify continuous native take
+        if: inputs.encode
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { throw 'FFmpeg unavailable after restore' }
+          ffmpeg -v error -y -framerate 30 -i take/frame-%04d.png -f f32le -ar 48000 -ac 2 -i take/processed.f32 -c:v libx264 -pix_fmt yuv420p -bf 0 -video_track_timescale 30000 -c:a aac -b:a 192k take/interaction.mp4
+          if ($LASTEXITCODE -ne 0) { throw 'Video assembly failed' }
+          ffmpeg -v error -xerror -i take/interaction.mp4 -f null -
+          if ($LASTEXITCODE -ne 0) { throw 'Export decode failed' }
+          ffprobe -v error -show_streams -of json take/interaction.mp4 | Set-Content take/streams.json
+          $s=Get-Content take/streams.json -Raw | ConvertFrom-Json
+          $v=$s.streams | Where-Object codec_type -eq video
+          $a=$s.streams | Where-Object codec_type -eq audio
+          if ([int]$v.nb_frames -ne 120 -or [double]$v.duration -ne 4 -or [double]$a.duration -ne 4) { throw 'Video clock mismatch' }
+      - uses: actions/upload-artifact@v4
+        if: success() && inputs.encode
+        with:
+          name: Skelliere-Continuous-Interaction
+          path: |
+            take/interaction.mp4
+            take/events.csv
+            take/streams.json
+            take/producer-revision.txt
+            take/dry.f32
+            take/processed.f32
+            take/frame-0000.png
+            take/frame-0060.png
+            take/frame-0080.png
+            take/frame-0119.png
+          if-no-files-found: error
+          retention-days: 14

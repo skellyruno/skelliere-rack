@@ -1,6 +1,8 @@
 name: build
 on:
   push:
+    branches-ignore: ['fix/fl-studio-rack-workflow-20261128']
+    tags: ['**']
   pull_request:
   workflow_dispatch:
 

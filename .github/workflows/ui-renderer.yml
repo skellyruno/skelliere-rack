@@ -2,9 +2,9 @@ name: Skelliere Rack / Real JUCE editor screenshot
 on:
   push:
     branches: [main]
-    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackRealtimeAudit.h', 'tools/analysis/rt_audit_summary.py', 'tools/analysis/test_rt_audit_summary.py', 'tools/RackCaptureArgs.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', 'tests/ProcessorRegression.h', 'tests/ManagedPresetUiRegression.h', '.github/workflows/ui-renderer.yml']
+    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackRealtimeAudit.h', 'tools/analysis/rt_audit_summary.py', 'tools/analysis/test_rt_audit_summary.py', 'tools/RackCaptureArgs.h', 'tools/RackInteractionFilm.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', 'tests/ProcessorRegression.h', 'tests/ManagedPresetUiRegression.h', '.github/workflows/ui-renderer.yml']
   pull_request:
-    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackRealtimeAudit.h', 'tools/analysis/rt_audit_summary.py', 'tools/analysis/test_rt_audit_summary.py', 'tools/RackCaptureArgs.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', 'tests/ProcessorRegression.h', 'tests/ManagedPresetUiRegression.h', '.github/workflows/ui-renderer.yml']
+    paths: ['Source/**', 'assets/**', 'CMakeLists.txt', 'tools/SkelliereRackUiRendererMain.cpp', 'tools/RackRealtimeAudit.h', 'tools/analysis/rt_audit_summary.py', 'tools/analysis/test_rt_audit_summary.py', 'tools/RackCaptureArgs.h', 'tools/RackInteractionFilm.h', 'tests/test_rack_capture_args.cpp', 'tools/validate_editor_captures.py', 'tests/test_editor_captures.py', 'tests/ProcessorRegression.h', 'tests/ManagedPresetUiRegression.h', '.github/workflows/ui-renderer.yml']
   workflow_dispatch:
 
 concurrency:

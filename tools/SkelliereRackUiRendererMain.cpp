@@ -31,6 +31,7 @@ static void visit(juce::Component& component, const std::function<void(juce::Com
 }
 
 #include "../tests/ManagedPresetUiRegression.h"
+#include "RackInteractionFilm.h"
 
 // Private audio audit mode for the actual native processor. Same raw format
 // and alignment as RecordingPresetRender; this is not a DAW wrapper test.
@@ -188,6 +189,7 @@ int main(int argc, char** argv) {
     if(argc==5&&juce::String(argv[1])=="--render-rack-file")return renderHostVocal(argv[2],argv[3],-1,argv[4]);
     const auto args=rackcapture::parse(std::vector<std::string>(argv+1,argv+argc));
     if(!args.error.empty()){std::fprintf(stderr,"%s\n",args.error.c_str());return 2;}
+    if(args.interactionFilm)return captureInteractionFilm(args.output.c_str());
     juce::ScopedJuceInitialiser_GUI gui;
     {
         juce::Image canvas(juce::Image::RGB,190,100,true,juce::SoftwareImageType());

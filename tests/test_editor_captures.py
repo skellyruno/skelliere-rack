@@ -31,7 +31,7 @@ class CaptureValidationTest(unittest.TestCase):
                 root=Path(tmp)
                 expected=self.fixture(root,mode)
                 self.assertEqual(validate(root,mode),len(expected))
-                self.assertEqual(len(expected),50 if mode=="quick" else 90)
+                self.assertEqual(len(expected),51 if mode=="quick" else 91)
 
     def test_missing_last_bay_and_unexpected_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -40,6 +40,15 @@ class CaptureValidationTest(unittest.TestCase):
             (root/"unrelated.png").write_bytes(PNG)
             with self.assertRaisesRegex(ValueError,"rack_twentyone_last"):
                 validate(root,"full")
+
+    def test_insertion_seam_is_required(self):
+        for mode in ("quick", "full"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);self.fixture(root,mode)
+                self.assertIn("rack_drag_insert_seam.png", INTERACTIONS)
+                (root/"rack_drag_insert_seam.png").unlink()
+                with self.assertRaisesRegex(ValueError,"rack_drag_insert_seam"):
+                    validate(root,mode)
 
     def test_truncated_image(self):
         with tempfile.TemporaryDirectory() as tmp:

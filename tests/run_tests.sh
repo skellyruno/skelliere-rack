@@ -4,6 +4,8 @@ set -eu
 cd "$(dirname "$0")/.."
 test_dir="$(mktemp -d "${TMPDIR:-/tmp}/skelliere-dsp-test.XXXXXXXX")"
 trap 'rm -rf "$test_dir"' EXIT HUP INT TERM
+"${CXX:-g++}" -std=c++17 -O2 -Wall -Wextra -Werror tests/test_rack_capture_args.cpp -o "$test_dir/rack-capture-args"
+"$test_dir/rack-capture-args"
 "${CXX:-g++}" -std=c++17 -O2 -Wall -Wextra -ffp-contract=off -c Source/SharedSkellay/Delay.cpp -o "$test_dir/SkellayDelay.o"
 for f in ConsoleEG VocalPitch VoiceShiftCore; do
   "${CXX:-g++}" -std=c++17 -O2 -Wall -Wextra -ISource/Recovered -c "Source/Recovered/$f.cpp" -o "$test_dir/$f.o"
