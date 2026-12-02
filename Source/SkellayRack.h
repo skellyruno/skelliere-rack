@@ -30,13 +30,42 @@ public:
         lastTempo=tempo;
         auto* l=b.getWritePointer(0);auto* r=b.getNumChannels()>1?b.getWritePointer(1):nullptr;
         const float modeStep=float(1./(.020*rate)),wetStep=float(1./(.005*rate));
-        for(int i=0;i<b.getNumSamples();++i){
-            const float x=sane(l[i]),y=r?sane(r[i]):x;float a=x,bv=y,cx=x,cy=y;
-            if(useClassic)classic->process(&a,&bv,1);else a=bv=0;
-            if(useModern)modern->process(&cx,&cy,1);else cx=cy=0;
-            modeMix+=std::clamp(float(mode)-modeMix,-modeStep,modeStep);
-            wet+=std::clamp((active?p[5]:0.f)-wet,-wetStep,wetStep);
-            l[i]=wet==0.f?x:sane(x+wet*(a+(cx-a)*modeMix));if(r)r[i]=wet==0.f?y:sane(y+wet*(bv+(cy-bv)*modeMix));
+        if(useModern&&!useClassic){
+            // A settled Delay 3 is block-invariant. Batch its wet path in
+            // bounded stack tiles; preserve the exact dry/wet arithmetic.
+            // Classic and mixed-mode transitions keep the original loop.
+            constexpr int tileSize=64;
+            float modernL[tileSize],modernR[tileSize];
+            const float target=active?p[5]:0.f;
+            for(int start=0;start<b.getNumSamples();){
+                const int n=std::min(tileSize,b.getNumSamples()-start);
+                for(int j=0;j<n;++j){modernL[j]=sane(l[start+j]);modernR[j]=r?sane(r[start+j]):modernL[j];}
+                modern->process(modernL,modernR,n);
+                if(wet==target){
+                    for(int j=0;j<n;++j){
+                        const int i=start+j;
+                        const float x=sane(l[i]),y=r?sane(r[i]):x;
+                        l[i]=wet==0.f?x:sane(x+wet*(0.f+modernL[j]));
+                        if(r)r[i]=wet==0.f?y:sane(y+wet*(0.f+modernR[j]));
+                    }
+                }else for(int j=0;j<n;++j){
+                    const int i=start+j;
+                    const float x=sane(l[i]),y=r?sane(r[i]):x;
+                    wet+=std::clamp(target-wet,-wetStep,wetStep);
+                    l[i]=wet==0.f?x:sane(x+wet*(0.f+modernL[j]));
+                    if(r)r[i]=wet==0.f?y:sane(y+wet*(0.f+modernR[j]));
+                }
+                start+=n;
+            }
+        }else{
+            for(int i=0;i<b.getNumSamples();++i){
+                const float x=sane(l[i]),y=r?sane(r[i]):x;float a=x,bv=y,cx=x,cy=y;
+                if(useClassic)classic->process(&a,&bv,1);else a=bv=0;
+                if(useModern)modern->process(&cx,&cy,1);else cx=cy=0;
+                modeMix+=std::clamp(float(mode)-modeMix,-modeStep,modeStep);
+                wet+=std::clamp((active?p[5]:0.f)-wet,-wetStep,wetStep);
+                l[i]=wet==0.f?x:sane(x+wet*(a+(cx-a)*modeMix));if(r)r[i]=wet==0.f?y:sane(y+wet*(bv+(cy-bv)*modeMix));
+            }
         }
         if(modeMix==1.f)classicReady=false;
         if(modeMix==0.f)modernReady=false;
