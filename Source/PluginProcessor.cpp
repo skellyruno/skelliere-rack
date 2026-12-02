@@ -357,7 +357,7 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce:
         // Avoid running the smoother per sample once manual gain has settled.
         if(!useCalibration&&!inputGain.isSmoothing()){
             const float manual=inputGain.getCurrentValue();
-            if(manual!=1.f){for(int i=0;i<len;++i)calL[i]*=manual;if(calR)for(int i=0;i<len;++i)calR[i]*=manual;}
+            if(manual!=1.f)chunk.applyGain(manual);
         }else for(int i=0;i<len;++i){
             const float manual=inputGain.getNextValue();
             calL[i]*=manual;if(calR)calR[i]*=manual;
@@ -478,7 +478,7 @@ void SkellierProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce:
     auto* left=buffer.getWritePointer(0);auto* right=ch>1?buffer.getWritePointer(1):nullptr;
     if(!outputGain.isSmoothing()){
         const float gain=outputGain.getCurrentValue();
-        if(gain!=1.f){for(int i=0;i<total;++i)left[i]*=gain;if(right)for(int i=0;i<total;++i)right[i]*=gain;}
+        if(gain!=1.f)buffer.applyGain(gain);
     }else for(int i=0;i<total;++i) {
         const float gain=outputGain.getNextValue();
         left[i]*=gain;if(right)right[i]*=gain;

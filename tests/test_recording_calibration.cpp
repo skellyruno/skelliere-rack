@@ -70,6 +70,24 @@ int main(){
                 assert(hot*remaining*cal.output()<=std::max(1.f,hot)+1.e-6f);
             }
         }
+        // Skipping a disabled, settled detector must not affect its next
+        // enabled sample, even across odd blocks and rapid toggles.
+        for(int block:{1,63,257,1024}){
+            RecordingCalibration reference,fast;reference.prepare(sr);fast.prepare(sr);
+            const int n=int(sr*4);
+            for(int start=0;start<n;start+=block){
+                const bool enabled=(start/int(sr*.7))%3==1;
+                const bool skip=!enabled&&fast.idle();
+                for(int i=start;i<std::min(n,start+block);++i){
+                    const float x=(i%1024<1000?.08f:.95f)*std::sin(float(i*.073));
+                    const float y=-.7f*x;
+                    const float old=reference.input(x,y,enabled);
+                    const float now=skip?1.f:fast.input(x,y,enabled);
+                    assert(old==now&&reference.output()==fast.output());
+                }
+            }
+            assert(reference.idle()==fast.idle());
+        }
         // Same fixed-time detector at awkward host boundaries.
         auto render=[&](int block){RecordingCalibration c;c.prepare(sr);std::vector<float> v;const int n=int(sr*2);for(int a=0;a<n;a+=block)for(int i=a;i<std::min(n,a+block);++i){float x=.07f*std::sin(float(i*6.2831853*180/sr));v.push_back(c.input(x,x*.7f,true));v.push_back(c.output());}return v;};
         assert(render(1)==render(257)&&render(257)==render(1024));

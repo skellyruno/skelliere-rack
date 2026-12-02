@@ -117,7 +117,48 @@ inline void echoDirectionRegression(){
     juce::MemoryBlock state;p->getStateInformation(state);p->setEchoRightFirst(0,EchoUnified,false);p->setStateInformation(state.getData(),int(state.getSize()));check(p->echoRightFirst(0),"Echo host recall");auto legacy=p->apvts.copyState();legacy.removeChild(legacy.getChildWithProperty("id",p->echoRightFirstId(0)),nullptr);juce::MemoryBlock old;juce::AudioProcessor::copyXmlToBinary(*legacy.createXml(),old);p->setStateInformation(old.getData(),int(old.getSize()));check(!p->echoRightFirst(0),"Echo legacy defaults left");
     auto set=[&](int j,float value){auto* a=p->apvts.getParameter(p->knobId(0,j));a->setValueNotifyingHost(toNorm(info(EchoUnified).knobs[j],value));};set(0,50);set(1,.5);set(2,10000);set(3,.5);set(4,0);set(5,1);p->setEchoRightFirst(0,EchoUnified,true);p->prepareToPlay(48000,257);juce::MidiBuffer midi;double e[2]{};for(int i=0;i<20;++i){juce::AudioBuffer<float>b(2,257);b.clear();if(!i){b.setSample(0,0,.5f);b.setSample(1,0,.5f);}p->processBlock(b,midi);for(int j=0;j<257;++j){const int at=i*257+j;if(at>2300&&at<2700)for(int c=0;c<2;++c)e[c]+=double(b.getSample(c,j))*b.getSample(c,j);}}check(e[1]>1.e-5&&e[0]<1.e-12,"Echo right-first host signal");p->releaseResources();std::puts("Echo direction host signal, undo, rack/effect state and legacy defaults passed");
 }
+// Compare the optimized host path with the original scalar gain/calibration
+// sequence. Exercise oversize blocks, re-enable, ramping, mono and stereo.
+inline void gainPathRegression(){
+    for(int sr:{48000,192000})for(int channels:{1,2}){
+        auto storage=std::make_unique<SkellierProcessor>();auto& p=*storage;
+        auto layout=p.getBusesLayout();layout.getChannelSet(true,0)=layout.getChannelSet(false,0)=channels==1?juce::AudioChannelSet::mono():juce::AudioChannelSet::stereo();
+        if(!p.setBusesLayout(layout))throw std::runtime_error("Gain fixture layout");
+        auto set=[&](const char* id,float value){auto* param=p.apvts.getParameter(id);param->setValueNotifyingHost(param->convertTo0to1(value));};
+        auto read=[&](const char* id){return p.apvts.getRawParameterValue(id)->load();};
+        p.clearRack();set("in",0);set("out",0);set("output_guard",0);set("bypass",0);
+        p.prepareToPlay(sr,257);
+        juce::SmoothedValue<float,juce::ValueSmoothingTypes::Linear> in,out;
+        in.reset(sr,.020);out.reset(sr,.020);in.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(read("in")));out.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(read("out")));
+        skl::RecordingCalibration calibration;calibration.prepare(sr);skl::OutputPeakGuard guard;guard.prepare(sr);
+        juce::MidiBuffer midi;double maxError=0.;int blockIndex=0;
+        for(int pos=0;pos<sr*4;){
+            const int n=std::min(sr*4-pos,std::array<int,4>{31,257,513,1024}[size_t(blockIndex++%4)]);
+            const bool enabled=pos>=sr&&pos<sr*2,protect=pos>=sr*3;
+            set("recording_calibration",enabled?1.f:0.f);set("output_guard",protect?1.f:0.f);
+            set("in",pos<sr/2?0.f:pos<sr*3?-3.f:3.f);set("out",pos<sr/2?0.f:pos<sr*3?2.f:-3.f);
+            in.setTargetValue(juce::Decibels::decibelsToGain(read("in")));out.setTargetValue(juce::Decibels::decibelsToGain(read("out")));
+            juce::AudioBuffer<float> b(channels,n);std::vector<float> expected(size_t(n)*size_t(channels));
+            for(int i=0;i<n;++i){
+                const float source=float((pos>=sr*3?.95:.075)*std::sin(double(pos+i)*.0321));
+                const float other=-.8f*source;b.setSample(0,i,source);if(channels==2)b.setSample(1,i,other);
+                const float manual=in.getNextValue();float l=source*manual,r=(channels==2?other:source)*manual;
+                const float g=calibration.input(l,r,enabled);if(g!=1.f){l*=g;r*=g;}
+                const float extra=calibration.output();if(extra!=1.f){l*=extra;r*=extra;}
+                const float post=out.getNextValue();l*=post;r*=post;
+                l=juce::jlimit(-16.f,16.f,skl::sane(l));r=channels==2?juce::jlimit(-16.f,16.f,skl::sane(r)):l;guard.process(l,r,protect);
+                expected[size_t(i)*channels]=l;if(channels==2)expected[size_t(i)*channels+1]=r;
+            }
+            p.processBlock(b,midi);
+            for(int i=0;i<n;++i)for(int c=0;c<channels;++c){const float v=b.getSample(c,i);if(!std::isfinite(v))throw std::runtime_error("Gain path nonfinite");maxError=std::max(maxError,std::abs(double(v)-expected[size_t(i)*channels+c]));}
+            pos+=n;
+        }
+        if(maxError>1.e-7)throw std::runtime_error("Scalar gain/calibration parity");
+        std::printf("Gain path scalar parity: %d Hz %d channels max abs error %.9g\n",sr,channels,maxError);p.releaseResources();
+    }
+}
 inline void processorRegression() {
+    gainPathRegression();
     echoDirectionRegression();
     suggestedKeyRegression();
     externalKeyHostRegression();
