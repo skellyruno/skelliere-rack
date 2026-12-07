@@ -282,7 +282,7 @@ public:
     void selectCategory(int button,bool extend);
     std::function<void(const juce::String&)> onNotice;
 private:
-    static constexpr int rowHeight=49, listTop=142;
+    static constexpr int rowHeight=54, listTop=142;
     void refresh(bool restart=false);
     void select(int type);
     void paintHardware(juce::Graphics&);

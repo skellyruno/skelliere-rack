@@ -208,7 +208,7 @@ void KnobCell::paint(Graphics& g) {
     if(!compact_&&!slider.isSwitch()&&!slider.getProperties().contains("fetRatio")&&!bool(slider.getProperties().getWithDefault("sslConsoleCap",false))&&!bool(slider.getProperties().getWithDefault("hushFader",false))&&!slider.getBounds().isEmpty()){
         juce::Graphics::ScopedSaveState save(g);
         const auto b=slider.getBounds().toFloat();
-        const float capR=b.getWidth()*(b.getWidth()<61.f?.397f:.405f);
+        const float capR=b.getWidth()*(b.getWidth()<61.f?.378f:.388f);
         const float shadowR=capR*192.f/132.f;
         g.excludeClipRegion(slider.getBounds());
         const int clipBottom=sideReadout_?getHeight():juce::jmin(getHeight(),slider.getBottom()+3);
@@ -226,14 +226,15 @@ void KnobCell::paint(Graphics& g) {
         return;
     }
     if(sideReadout_) {
-        const auto readout=getLocalBounds().withTrimmedLeft(slider.getRight()+12).reduced(5,0);
+        const auto readout=getLocalBounds().withTrimmedLeft(slider.getRight()+8).reduced(4,0);
         const int cy=getHeight()/2;
         g.setColour(lightFace_?Colour(0xff292219):pal::ink);g.setFont(font(13.5f,false).withExtraKerningFactor(.065f));
         g.drawFittedText(label_,readout.withY(cy-24).withHeight(21),juce::Justification::centred,1);
         auto pill=readout.withY(cy+1).withHeight(20).toFloat().reduced(4,0);
-        g.setGradientFill(juce::ColourGradient::vertical(lightFace_?Colour(0xff30291f).withAlpha(.22f):Colour(0xff090e12).withAlpha(.72f),pill.getY(),lightFace_?Colour(0xffe0c6a0).withAlpha(.15f):Colour(0xff414a52).withAlpha(.38f),pill.getBottom()));g.fillRoundedRectangle(pill,10);
-        g.setColour((lightFace_?Colour(0xff504638):pal::ink).withAlpha(.72f));g.drawRoundedRectangle(pill,10,.85f);
-        g.setColour(lightFace_?Colour(0xff292219):Colour(0xffeee3cc));g.setFont(font(12.0f));
+        paintRecessedWindow(g,pill,3.f);auto lens=pill.reduced(2.f);
+        g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff101819),lens.getY(),Colour(0xff27332e),lens.getBottom()));g.fillRoundedRectangle(lens,2.f);
+        paintRackLens(g,lens);
+        g.setColour(Colour(0xffe0efcc));g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(),11.8f,juce::Font::plain)));
         g.drawFittedText(text_,pill.reduced(4,1).toNearestInt(),juce::Justification::centred,1);
         // Only display genuine bipolar endpoints. Bell's sweep and Q are
         // not relabeled as the reference concept's three shelving bands.
@@ -250,7 +251,7 @@ void KnobCell::paint(Graphics& g) {
     if(bool(slider.getProperties().getWithDefault("sslAux",false))){
         auto text=getLocalBounds().withTrimmedLeft(slider.getRight()+2);const int cy=getHeight()/2;
         g.setColour(Colour(0xffe8e5d9));g.setFont(font(9.6f,true));g.drawFittedText(label_,text.withY(cy-10).withHeight(10),juce::Justification::centred,1);
-        g.setColour(Colour(0xffb4c2b9));g.setFont(font(9.4f));g.drawFittedText(text_,text.withY(cy).withHeight(11),juce::Justification::centred,1);return;
+        g.setColour(Colour(0xffe2e8db));g.setFont(font(9.4f));g.drawFittedText(text_,text.withY(cy).withHeight(11),juce::Justification::centred,1);return;
     }
     if(bool(slider.getProperties().getWithDefault("sslSwitch",false))){
         g.setColour(Colour(0xffece9dc));g.setFont(font(9.f,true));
@@ -265,12 +266,12 @@ void KnobCell::paint(Graphics& g) {
         const float fs=bool(slider.getProperties().getWithDefault("dopeRow",false))?12.f:getWidth()<40?8.9f:10.2f;
         g.setColour(lightFace_?Colour(0xff252322):Colour(0xffe3e1d9));g.setFont(font(fs,true));
         g.drawFittedText(label_,Rectangle<int>(0,yy,getWidth(),10),juce::Justification::centred,1);
-        g.setColour(lightFace_?Colour(0xff37332a):Colour(0xffb4c2b9));g.setFont(font(fs));
+        g.setColour(lightFace_?Colour(0xff37332a):Colour(0xffe2e8db));g.setFont(font(fs));
         g.drawFittedText(text_,Rectangle<int>(0,yy+10,getWidth(),9),juce::Justification::centred,1);return;
     }
     g.setColour(lightFace_?Colour(0xff211b14):Colour(0xffffecd1));g.setFont(font(13.0f,true).withExtraKerningFactor(.045f));
     g.drawFittedText(label_,Rectangle<int>(2,y,getWidth()-4,13),juce::Justification::centred,1);
-    g.setColour(lightFace_?Colour(0xff30261b):Colour(0xffeee0c8));g.setFont(font(12.0f));
+    g.setColour(lightFace_?Colour(0xff30261b):Colour(0xfffff1d9));g.setFont(font(13.0f));
     g.drawFittedText(text_,Rectangle<int>(2,y+13,getWidth()-4,13),juce::Justification::centred,1);
 }
 
@@ -307,7 +308,7 @@ void LevelMeter::paint(Graphics& g) {
 }
 
 void PowerButton::paintButton(Graphics& g, bool hover, bool down) {
-    paintModuleActuator(g,getLocalBounds().toFloat(),true,getToggleState(),hover,down,hasKeyboardFocus(false));
+    paintStatusLamp(g,getLocalBounds().toFloat().reduced(down?2.f:1.f),getToggleState(),Colour(0xffa4df65),hover||hasKeyboardFocus(false));
 }
 
 void StripButton::mouseDown(const juce::MouseEvent& e) {
@@ -454,7 +455,10 @@ void SlotComponent::rebuild() {
                 if(extIndex==SslHFBell||extIndex==SslLFBell)cell->slider.setTooltip("Shelf/bell shape in E circuit; G uses its native shelf law.");
                 if(extIndex==SslHP||extIndex==SslLP)cell->slider.setTooltip("Filter frequency; turn fully down for OFF.");
             }
-            if(k.unit==Unit::Db&&k.lo<0.f&&k.hi>0.f&&std::abs(k.lo+k.hi)<.001f)cell->setBipolarLegend(k.lo,k.hi);
+            if(k.steps==0&&!k.log&&k.lo<0.f&&k.hi>0.f){
+                cell->slider.getProperties().set("neutralPosition",double(toNorm(k,0.f)));
+                if(k.unit==Unit::Db&&std::abs(k.lo+k.hi)<.001f)cell->setBipolarLegend(k.lo,k.hi);
+            }
             addAndMakeVisible(*cell);
             if(type==Tune){cell->setVisible(j==0||j==5||j==6);if(j==0)cell->slider.setTooltip("Clockwise = faster pitch correction. 100 ms at minimum, 0 ms at maximum.");if(j==5)cell->slider.setTooltip("Preserve fast pitch expression and soften correction near the target note");}
             if((type==FlangNative||type==Skellay)&&j==0)cell->setVisible(false);
@@ -617,7 +621,7 @@ void SlotComponent::resized() {
     if(type==Empty)return;
     // Single-row utility strip. Identity is engraved once on the faceplate.
     powerBtn.setBounds(5,0,20,20);removeBtn.setBounds(w-25,0,20,20);
-    const int actionX=29,actionW=w-58;
+    const int actionX=25,actionW=w-51;
     const bool both=advancedButton.isVisible()&&modulePresetButton.isVisible();
     modulePresetButton.setBounds(actionX,2,both?actionW*2/3-2:actionW,16);
     advancedButton.setBounds(both?actionX+actionW*2/3:actionX,2,both?actionW-actionW*2/3:actionW,16);
@@ -762,10 +766,11 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         paintOriginalSurface(pg,getLocalBounds().toFloat(),type,nativeChoice);
         if(signatureEffect(type))paintSignatureBackdrop(pg,getLocalBounds().toFloat(),type,p.light);
         const auto header=Rectangle<float>(0.f,0.f,float(w),float(kHeaderHeight));
-        pg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff43413b),0.f,Colour(0xff10110e),float(kHeaderHeight)));pg.fillRect(header);
-        paintBrushed(pg,header,.20f);
-        pg.setColour(Colour(0xffb0aaa0).withAlpha(.46f));pg.drawHorizontalLine(1,2.f,float(w-2));
-        pg.setColour(Colour(0xff050606));pg.drawHorizontalLine(kHeaderHeight-1,0.f,float(w));
+        pg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff89979b),0.f,Colour(0xff4d5b60),float(kHeaderHeight)));pg.fillRect(header);
+        paintBrushed(pg,header,.07f);
+        pg.setColour(Colour(0xff171d20));pg.drawHorizontalLine(0,0.f,float(w));
+        pg.setColour(Colour(0xffc9d2d2).withAlpha(.50f));pg.drawHorizontalLine(1,2.f,float(w-2));
+        pg.setColour(Colour(0xff232a2c));pg.drawHorizontalLine(kHeaderHeight-1,0.f,float(w));
         if(type==SkellSSL){
             pg.setColour(Colour(0xff222625));pg.fillRect(juce::Rectangle<float>(9,38,float(w-18),30));
             pg.setColour(Colour(0xffa8aba4).withAlpha(.32f));pg.drawHorizontalLine(68,9.f,float(w-9));
@@ -781,11 +786,12 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         pg.drawFittedText(title,Rectangle<int>(18,50,w-36,27),juce::Justification::centred,1);
         pg.setColour(ink);pg.drawFittedText(title,Rectangle<int>(18,49,w-36,27),juce::Justification::centred,1);
         pg.setColour(ink.withAlpha(.58f));
-        const int titleWidth=juce::jlimit(70,w-40,textWidth(pg.getCurrentFont(),title)+16);
-        pg.drawHorizontalLine(62,20,float(w-titleWidth)*.5f);
-        pg.drawHorizontalLine(62,float(w+titleWidth)*.5f,w-20);
-        pg.setColour((p.light?juce::Colours::white:juce::Colours::black).withAlpha(.24f));
-        pg.drawHorizontalLine(63,20,float(w-titleWidth)*.5f);pg.drawHorizontalLine(63,float(w+titleWidth)*.5f,w-20);
+        const float titleWidth=float(textWidth(pg.getCurrentFont(),title))+16.f;
+        const float left=(w-titleWidth)*.5f,right=(w+titleWidth)*.5f;
+        // Fixed-length rules, omitted as a pair when the title needs the space.
+        if(left>=29.f){pg.drawHorizontalLine(62,left-18.f,left);pg.drawHorizontalLine(62,right,right+18.f);
+            pg.setColour((p.light?juce::Colours::white:juce::Colours::black).withAlpha(.24f));
+            pg.drawHorizontalLine(63,left-18.f,left);pg.drawHorizontalLine(63,right,right+18.f);}
         }
         if(type==FastComp){pg.setFont(font(8.f,true).withExtraKerningFactor(.075f));pg.setColour(ink.withAlpha(.78f));pg.drawFittedText("FET LIMITING AMPLIFIER",Rectangle<int>(12,80,w-24,13),juce::Justification::centred,1);}
         const auto layout=originalLayout(type,w,editing);
@@ -891,6 +897,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         else if(art==Reverb||art==Chorus)paintSpaceDetail(g,r,art,m.phase,m.level,false);
         else if(art==Delay||art==Slap)paintTapeDetail(g,r,art==Delay&&nativeChoice==1,m.left,m.right,m.phase);
         else paintWorkshopDetail(g,r,art,m.phase,m.level,false);
+        if(type==Doubler||type==Exciter)paintRackLens(g,r.reduced(7.f));
     }
     if(type==DeEss&&!editing)
         paintEngravedFigure(g,{20.f,438.f,30.f,53.f},ink.withAlpha(.65f),BonePose::stand,artworkMotion.phase);
@@ -903,6 +910,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         paintMixHeadPeak(g,vuRect.toFloat(),outputDb,false);
     }else if(signatureMeter(type)&&!vuRect.isEmpty()){
         paintSignatureLive(g,vuRect.toFloat(),type,artworkMotion.phase,artworkMotion.level,signatureValues,needle,outputDb,&identityDisplay,busRunner,busTarget);
+        if(type==Flanger||type==DeEsserUnified)paintRackLens(g,vuRect.toFloat().reduced(7.f));
     }else if(hasOutputPeak(type)&&!vuRect.isEmpty()){
         paintVU(g,vuRect.toFloat(),outputDb,true,MeterLayer::needle);
 
@@ -913,6 +921,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         const bool advanced=hasAdvancedEngine(type)&&proc.apvts.getRawParameterValue(SkellierProcessor::advancedId(index,advMode))->load()>.5f;
         std::array<float,8> gr{};if(type==Multiband&&advanced)for(int j=0;j<8;++j)gr[j]=proc.advancedBandReduction(index,j);
         paintIdentityMeter(g,vuRect.toFloat(),type,needle,type==Resonance?v(2):v(0),type==Resonance?v(3):v(1),type==DynamicEQ?v(3):0,advanced,gr,false);
+        if(type==Multiband||type==Resonance)paintRackLens(g,vuRect.toFloat().reduced(7.f));
     }else if(mi.hasVU&&!vuRect.isEmpty()){
         paintVU(g,vuRect.toFloat(),needle,false,MeterLayer::needle);
 
@@ -1364,12 +1373,11 @@ void ModuleTile::paint(Graphics& g) {
     const auto& mi=info(type);
     auto r=getLocalBounds().toFloat().reduced(.5f);
     const bool active=selected,hover=isMouseOver();
-    g.setGradientFill(juce::ColourGradient::vertical(Colour(active?0xff51412c:hover?0xff302b25:0xff1d1b18),r.getY(),Colour(active?0xff251c13:0xff14120f),r.getBottom()));g.fillRect(r);
+    g.setGradientFill(juce::ColourGradient::vertical(Colour(active?0xff51412c:hover?0xff302b25:0xff201e1a),r.getY(),Colour(active?0xff251c13:0xff1c1a17),r.getBottom()));g.fillRect(r);
     // Continuous recessed list, with a fine separator rather than a thick box around each row.
-    g.setColour(Colour(0xff090807));g.drawHorizontalLine(int(r.getBottom())-1,r.getX()+3,r.getRight()-3);
+    g.setColour(Colour(0xff918574).withAlpha(.19f));g.drawHorizontalLine(int(r.getBottom())-1,r.getX()+6,r.getRight()-6);
     if(active||hasKeyboardFocus(false)){g.setColour(pal::amber.withAlpha(active?1.f:.7f));g.fillRoundedRectangle(r.withWidth(2.f).reduced(0,3),1.f);}
-    g.setColour(juce::Colours::white.withAlpha(hover?.18f:.055f));g.drawHorizontalLine(int(r.getY())+1,r.getX()+4,r.getRight()-4);
-    auto sw=r.reduced(6).removeFromLeft(38);
+    auto sw=r.reduced(6.f,8.f).removeFromLeft(38).withSizeKeepingCentre(38.f,32.f);
     g.setColour(juce::Colours::black.withAlpha(.55f));g.fillRoundedRectangle(sw.expanded(1.2f).translated(0,1),4);
     // Cache icon at fixed logical dimensions (not the whole tile or its hover state).
     static std::array<juce::Image,skl::kNumRackTypes> minis;
@@ -1379,10 +1387,10 @@ void ModuleTile::paint(Graphics& g) {
         mg.addTransform(juce::AffineTransform::scale(2.f));if(signatureEffect(type))paintSignatureMini(mg,Rectangle<float>(0,0,42,35),type);else if(identityMeter(type)||identityArt(type))paintIdentityMini(mg,Rectangle<float>(0,0,42,35),type);else paintOriginalMini(mg,Rectangle<float>(0,0,42,35),type);
     }
     g.setOpacity(1.f);g.drawImage(mini,sw);
-    auto text=r.reduced(5).withTrimmedLeft(48);
+    auto text=r.reduced(6.f,7.f).withTrimmedLeft(48);
     g.setColour(pal::ink);g.setFont(font(14.5f,true).withExtraKerningFactor(.012f));
     g.drawFittedText(juce::String(displayName(type)),text.removeFromTop(21).toNearestInt(),juce::Justification::centredLeft,1);
-    g.setColour(Colour(0xffd8cbb7));g.setFont(font(11.f));
+    g.setColour(Colour(0xfff0e4d2));g.setFont(font(11.5f));
     g.drawFittedText(mi.sub,text.toNearestInt(),juce::Justification::centredLeft,1);
 }
 
@@ -1651,8 +1659,9 @@ RackUI::RackUI(SkellierProcessor& p)
     undoBtn.setButtonText("UNDO");undoBtn.setTooltip("Undo rack change");
     undoBtn.onClick = [this] { proc.undo(); say("Undo"); };
     redoBtn.onClick = [this] { proc.redo(); say("Redo"); };
+    clearBtn.getProperties().set("rackClear",true);clearBtn.setTooltip("Clear all modules (Undo restores the rack)");
     clearBtn.onClick = [this] { proc.clearRack(); say("Rack cleared. Undo brings it back."); };
-    bypassBtn.setClickingTogglesState(true);
+    bypassBtn.getProperties().set("rackBypass",true);bypassBtn.setClickingTogglesState(true);
     bypassAtt = std::make_unique<juce::ButtonParameterAttachment>(*proc.apvts.getParameter("bypass"), bypassBtn);
     scaleBtn.setComponentID("rack.size");scaleBtn.setTooltip("Choose editor size");
     scaleBtn.onClick=[this]{

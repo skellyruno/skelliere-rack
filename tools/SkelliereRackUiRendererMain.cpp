@@ -173,7 +173,48 @@ static int captureSkellay(const char* directory) {
     }
     p->releaseResources();return 0;
 }
+// Narrow visual acceptance test for the actual shared control and lens styles.
+static int captureHardwarePolish(const char* directory) {
+    juce::ScopedJuceInitialiser_GUI gui;
+    auto output=juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(directory));
+    if(output.createDirectory().failed()||output.getNumberOfChildFiles(juce::File::findFilesAndDirectories)!=0)return 1;
+    struct Fixture {const char* name;std::array<int,4> types;};
+    const Fixture fixtures[]={
+        {"optical",{skl::Flanger,skl::Doubler,skl::Exciter,skl::Multiband}},
+        {"hardware",{skl::Bell,skl::Resonance,skl::ProgramOpto,skl::Delay}},
+        {"controls",{skl::Trim,skl::SkellMixHead,skl::SkellRubyQ,skl::SkellSSL}}
+    };
+    for(const auto& f:fixtures){
+        auto p=std::make_unique<SkellierProcessor>();p->clearRack();
+        for(int i=0;i<4;++i)if(!p->addModule(f.types[size_t(i)],i))return 2;
+        p->prepareToPlay(48000.,512);p->editorScale.store(1.f);SkellierEditor editor(*p);
+        skl::ui::RackUI* ui=nullptr;int neutral=0;bool correct=true;
+        visit(editor,[&](juce::Component& c){
+            if(auto* u=dynamic_cast<skl::ui::RackUI*>(&c))ui=u;
+            if(auto* slot=dynamic_cast<skl::ui::SlotComponent*>(&c);slot&&slot->currentType()!=skl::Empty)correct=slot->artworkLayoutIsValid()&&correct;
+            if(auto* slider=dynamic_cast<juce::Slider*>(&c);slider&&slider->getProperties().contains("neutralPosition")){
+                const float n=float(slider->getProperties()["neutralPosition"]);correct=correct&&std::isfinite(n)&&n>0.f&&n<1.f;++neutral;
+            }
+        });
+        if(!ui||!correct||(juce::String(f.name)=="controls"&&neutral<2))return 3;
+        for(float scale:{.7f,1.f,1.25f}){
+            ui->onScale(scale);ui->clearNotice();ui->refreshLiveState();
+            auto image=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);
+            const auto name=juce::String(f.name)+"-"+juce::String(int(std::lround(scale*100)))+".png";
+            if(!image.isValid()||!skellcore::ui::headless::writePng(image,output.getChildFile(name)))return 4;
+        }
+        if(juce::String(f.name)=="controls"){
+            auto* param=p->apvts.getParameter("bypass");if(!param)return 5;param->setValueNotifyingHost(1.f);
+            ui->onScale(1.f);ui->refreshLiveState();
+            auto image=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);
+            if(!image.isValid()||!skellcore::ui::headless::writePng(image,output.getChildFile("controls-bypass.png")))return 6;
+        }
+        p->releaseResources();
+    }
+    std::puts("Hardware polish: 10 actual editor captures, geometry and neutral indices passed");return 0;
+}
 int main(int argc, char** argv) {
+    if(argc==3&&juce::String(argv[1])=="--hardware-polish-preview")return captureHardwarePolish(argv[2]);
     if(argc==3&&juce::String(argv[1])=="--skellay-preview")return captureSkellay(argv[2]);
     if(argc==3&&juce::String(argv[1])=="--preset-save-test")return managedPresetUiRegression(argv[2]);
     if(argc==4&&juce::String(argv[1])=="--key-ui-test")return keyUiTest(argv[2],argv[3]);

@@ -8,7 +8,7 @@ int main(){
  for(int ir=0;ir<=100;++ir)for(int ia=0;ia<360;++ia)for(float original:{0.f,.25f,.5f,.75f,1.f}){
   const float r=ir*.01f,a=ia*3.14159265359f/180.f;
   const auto v=cap(r,a,original);
-  assert(std::isfinite(v.brightness)&&v.brightness>=0&&v.brightness<=1);
+  assert(std::isfinite(v.brightness)&&v.brightness>=0&&v.brightness<=.840001f);
   assert(v.edge>=0&&v.edge<=1);
   const float scale=engravingScale(r);assert(scale>=.72f&&scale<=1.f);
   assert(engravingWeight(r,0.f)>=engravingWeight(r,.5f));
