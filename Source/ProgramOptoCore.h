@@ -25,6 +25,11 @@ public:
         releaseMs_ = finiteClamp(releaseMs, 40.0f, 1000.0f, 240.0f);
         makeupDb_ = finiteClamp(makeupDb, -12.0f, 18.0f, 0.0f);
         const float cutoff = finiteClamp(sidechainHz, 20.0f, 400.0f, 80.0f);
+        // Conservative power boundary avoids log10 below the soft knee.
+        // The margin leaves all near-boundary decisions to the original math.
+        belowKneePower_ = std::pow(10.0, (static_cast<double>(thresholdDb_)-3.0)/10.0)*0.999999;
+        slope_ = 1.0 - 1.0/ratio_;
+        makeupGain_ = std::exp(static_cast<double>(makeupDb_)*0.11512925464970229);
         hpCoeff_ = std::exp(-6.283185307179586 * cutoff / sr_);
         detectorAttack_ = coeff(2.0);
         detectorRelease_ = coeff(12.0);
@@ -43,15 +48,16 @@ public:
         const double coeffNow = power > detectorPower_ ? detectorAttack_ : detectorRelease_;
         detectorPower_ = coeffNow*detectorPower_ + (1.0-coeffNow)*power;
         if(detectorPower_ < 1.0e-28) detectorPower_=0.0;
-        const double detectorDb = 10.0*std::log10(std::max(detectorPower_,1.0e-24));
-        const double over = detectorDb - thresholdDb_;
         constexpr double knee = 6.0;
-        const double slope = 1.0 - 1.0/ratio_;
         double demanded=0.0;
-        if(over >= knee*0.5) demanded=over*slope;
-        else if(over > -knee*0.5) {
-            const double shifted = over + knee*0.5;
-            demanded=slope*shifted*shifted/(2.0*knee);
+        if(detectorPower_>=belowKneePower_) {
+            const double detectorDb = 10.0*std::log10(std::max(detectorPower_,1.0e-24));
+            const double over = detectorDb - thresholdDb_;
+            if(over >= knee*0.5) demanded=over*slope_;
+            else if(over > -knee*0.5) {
+                const double shifted = over + knee*0.5;
+                demanded=slope_*shifted*shifted/(2.0*knee);
+            }
         }
         // A slowly decaying reduction memory creates longer recovery after
         // sustained, deep compression without a feed-back/optical model claim.
@@ -61,7 +67,7 @@ public:
         const double gainCoeff = demanded > reductionDb_ ? gainAttack_ : releaseCoeff;
         reductionDb_ = gainCoeff*reductionDb_ + (1.0-gainCoeff)*demanded;
         if(reductionDb_<1.0e-12) reductionDb_=0.0;
-        const double gain=std::exp((static_cast<double>(makeupDb_)-reductionDb_)*0.11512925464970229);
+        const double gain=reductionDb_==0.0?makeupGain_:std::exp((static_cast<double>(makeupDb_)-reductionDb_)*0.11512925464970229);
         wetLeft=static_cast<float>(left*gain);
         wetRight=static_cast<float>(right*gain);
     }
@@ -81,6 +87,7 @@ private:
         s.lastY=std::fabs(y)<1.0e-25 ? 0.0 : y;
         return s.lastY;
     }
+    double belowKneePower_=0.,slope_=0.,makeupGain_=1.;
     double sr_=48000.0,detectorPower_=0.0,reductionDb_=0.0,longMemoryDb_=0.0;
     double hpCoeff_=0.0,detectorAttack_=0.0,detectorRelease_=0.0,gainAttack_=0.0,memoryRelease_=0.0,releaseCoeffFast_=0.0,releaseCoeffSlow_=0.0;
     float thresholdDb_=-24.0f,ratio_=3.0f,attackMs_=12.0f,releaseMs_=240.0f,makeupDb_=0.0f;

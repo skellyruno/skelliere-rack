@@ -1,69 +1,44 @@
 # Skelliere Rack
 
-A virtual mix rack for vocals: eight 500-series style slots (A to H), signal left to right, built on the SkellCore engine
-from the Skell VST template. VST3 and Standalone on Windows, macOS and Linux, plus AU on macOS.
+Skell Audio's vocal mixing rack: 21 expandable hardware-style Crypts, processing left to right on the SkellCore engine. The current release candidate is developed in [draft PR #5](https://github.com/skellyruno/skelliere-rack/pull/5); main stays unchanged until all release gates pass. See the [release consolidation audit](docs/RELEASE_CONSOLIDATION_20261202.md) and [user guide](docs/USER_GUIDE.md).
 
-## What is in it
+## Effects and workflow
 
-Eleven modules, any order, any slot:
+The standard build exposes 38 effects and 21 factory rack presets, including seven lead and seven adlib recording recipes. Older hidden effect identities remain available for existing states. The optional owner-source build has a different catalog; its private dependencies are not required by the standard build.
 
-| Module | What it is |
+| Family | Examples |
 |---|---|
-| Skelly Tune | SkellyTune real-time pitch correction with key and scale (adds fixed latency, the host compensates) |
-| Quad EQ | High-pass, low shelf, two peaking mids, high shelf |
-| Opto C | Compressor with needle gain-reduction meter |
-| Sibilant | Phrase-aware split-band de-esser (SkellCore detector) with needle meter |
-| Warm Drive | Tube-style saturator, tone and mix |
-| Air Lift | High-shelf enhancer |
-| Twin Chorus | Two-voice chorus |
-| Tape Echo | Tone-shaped feedback delay |
-| Plate Room | Reverb (SkellCore feedback delay network) with pre-delay and damping |
-| Brick 1 | Zero-latency peak limiter with needle meter |
-| Trim | Gain and pan |
+| Pitch | Skelly Tune (fixed host-compensated latency; first Tune slot only) |
+| Dynamics | 76, Bus C, Program Opto, Vocal Comp, Upward Comp, Multiband, Noise Gate, De-Esser, Brick 1, Lookahead Limiter |
+| Tone and color | RubyQ, SSL Strip, MixHead, Dope, Demon, Air, Dynamic EQ, Resonance, Exciter, Warm Drive, Ember Clip |
+| Space | Skellay (separate Delay 2 / Delay 3), Tape Echo, Plate Room, Flang, Twin Chorus, Doubler, Stereo Stage |
+| Utility | Trim, Level, Phrase Rider, Jet and additional modulation and shaping effects |
 
-Interface: module library (search, categories, double-click or drag into a slot), drag a slot header to move it
-(Alt or Option-drag copies), power and solo per slot, rack presets, A/B snapshots, Dream Strips (your own saved racks,
-right-click a strip to delete it), undo and redo for rack edits, Bypass All, 80/90/100/125% size, input and output
-trim with meters.
+Search and filter the library, double-click to add, drag to insert or replace, drag headers to reorder, and use per-Crypt power, mix and gain. Named rack/effect presets, Dream Strips, undo/redo, A/B snapshots, scalable UI, sidechain controls and live monitoring are retained. The editor defaults to 70%; saved scale is recalled. Managed presets have a name-only save dialog with distinct names for duplicates and continued discovery of old bank folders. See the user guide for exact controls and current limits.
 
-Every slot is plain host parameters (module, on/off, six knobs), so DAW project recall and automation work.
-Limits in this first version: only the first Skelly Tune slot is active. Bypass All now preserves the pitch engine's fixed reported latency
-so bypassed and processed material stay aligned.
+The VST3 manufacturer and plugin identifiers (`SkAu` / `SkRk`), existing parameter IDs and factory identities must be preserved. Latency depends on the selected chain; Bypass All preserves the reported rack latency. The standard build has retired the four obsolete DSP experiment switches; historical alternatives remain recoverable from Git. A successful build or renderer snapshot alone is not evidence of real-time or listening approval.
 
-## Build
+## Build and test
 
-You need CMake 3.22 or newer and a C++17 compiler (Visual Studio 2022 Build Tools on Windows, Xcode command line
-tools on macOS, gcc plus the JUCE Linux packages on Linux). The first configure downloads JUCE 8.0.12.
+Use CMake 3.22+, a C++17 toolchain, and pinned JUCE 8.0.12. Windows x64 VST3 is the distribution target; Linux VST3 is used for local QA. Other CMake targets are not release-validated by the current CI. Reuse the verified local source and dependency cache instead of fetching a new JUCE copy:
 
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-    cmake --build build --config Release --parallel
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJUCE_PATH=/path/to/JUCE-8.0.12 -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DSKELLIERE_BUILD_UI_RENDERER=ON
+cmake --build build --config Release --target SkellierRack_VST3 SkelliereRackUIRenderer --parallel 2
+sh tests/run_tests.sh
+python -m unittest discover -s tests -p test_editor_captures.py -v
+```
 
-The VST3 appears under `build/SkellierRack_artefacts/Release/VST3/`. Copy it to your VST3 folder
-(Windows: `C:\Program Files\Common Files\VST3`). To use a JUCE you already have, add `-DJUCE_PATH=/path/to/JUCE`.
+Use [Quick4's pinned repository contract](.quick4/project.json) with the real editor renderer, `--output` and `--full` captures, `--consolidated` catalog, `--preset-save-test`, independent VST3 hosting, and sustained timing/state tests. Inspect actual captures, including menus and interaction states, and run the strict `tools/validate_editor_captures.py` inventory check. For a synchronized synthetic audio/UI demonstration, `--interaction-film --output <empty-folder>` is a separate test-only mode. See [offline bootstrap](docs/QUICK4_OFFLINE_BOOTSTRAP.md).
 
-No local toolchain? Push this folder to a GitHub repository. The workflow in `.github/workflows/build.yml` builds all
-three platforms and attaches the plugins as downloads.
+The Windows build workflow runs portable DSP and sanitizer tests, builds and validates the VST3 with pluginval, and uploads a test artifact. The screenshot workflow builds the actual editor. CI artifacts are not a public release. After verification, copy the complete Windows VST3 bundle to `C:\Program Files\Common Files\VST3` and rescan the DAW.
 
-## Test the DSP without JUCE
+## Source layout and release gates
 
-    sh tests/run_tests.sh
+- `Source/Modules.h`, `Source/RackModuleFactory.h` — stable effect IDs, metadata and engine dispatch.
+- `Source/PluginProcessor.*`, `Source/RackPresets.h` — serial rack processing, parameters, state and presets.
+- `Source/PluginEditor.*`, `Source/OriginalPanel.h`, `Source/Look.h` — real interface and hardware artwork.
+- `SkellCore/` — shared DSP and UI; see `SkellCore/SOURCE_PROVENANCE.md` and its licenses folder.
+- `tools/`, `tests/`, `docs/` — diagnostics, regressions, historical research and release evidence.
 
-Checks every module for finite output (mono and stereo, 44.1 and 96 kHz, block sizes from 1 to 4096, extreme knobs),
-then EQ gain, compression amount, limiter ceiling, de-esser targeting, delay time, reverb decay, pan, and pitch snapping.
-
-## Layout
-
-- `Source/Modules.h` one table for every module: names, knobs, ranges, defaults, printed sections
-- `Source/Dsp.h` the DSP, real-time safe (nothing allocates in the audio callback)
-- `Source/PluginProcessor.*` slots, parameters, presets, undo, snapshots, Dream Strips
-- `Source/Look.h` the whole look (colours, knobs, screws, meters) in one place
-- `Source/PluginEditor.*` the interface
-- `SkellCore/` DSP engine from the template (see its own licenses folder)
-
-## Original DSP research / Program Opto (experimental)
-
-[Read the TVB/VMR static-DSP deep dive and Skelliere signal-flow comparison](docs/DSP_REFERENCE_DEEP_DIVE_2026-11-23.md). This is a source-grounded architecture study: original vendor DSP implementations were **not** recovered or copied.
-
-New optional **Program Opto** is an independent zero-latency linked compressor with six controls: Thresh, Ratio, Attack, Release, SC HP, Makeup. It uses RMS-style detection and program-dependent gain-reduction memory. Find it as extension choice 5 (s{slot}_extra=5) when the legacy choice is Empty. **The old Opto C, all legacy IDs and factory preset identities remain unchanged.** This remains experimental until real vocal listening, Windows pluginval and FL Studio validation.
-
-Run host-free checks with sh tests/run_tests.sh. For the optional math-only alias study, install numpy/scipy, then run python tools/skelliere_saturation_probe.py. The oversampled math reference is not installed plugin DSP.
+Before release, verify exact-commit Windows VST3 and pluginval, native editor captures, preset/state/automation compatibility, real vocal A/B, sustained multi-instance deadline performance and physical FL Studio lifecycle/sidechain tests. Review commercial redistribution and notices for all DSP, assets and JUCE. Do not promote a candidate or merge into main while any release gate is open.

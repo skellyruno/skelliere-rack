@@ -1,5 +1,6 @@
 #pragma once
 #include "Dsp.h"
+#include "QuadResponse.h"
 #include "AlignedTape4x.h"
 #include "Recovered/core/Spectral4.h"
 namespace skl {
@@ -20,8 +21,11 @@ public:
         for(int j=0;j<nk;++j)targets[j]=std::isfinite(knobs[j])?std::clamp(knobs[j],0.f,1.f):defaultNorm(type,j);
         if(!seed){for(int j=0;j<nk;++j)current[j]=targets[j];wet=active?1.f:0.f;seed=true;dirty=true;countdown=0;}
         float* data[2]={b.getWritePointer(0),ch==2?b.getWritePointer(1):nullptr};
+        // Once controls settle, preserve the update cadence and all DSP histories
+        // without repeatedly evaluating identical slew arithmetic.
+        bool moving=!std::equal(targets,targets+nk,current);
         for(int i=0;i<n;++i){
-            for(int j=0;j<nk;++j){const float next=current[j]+std::clamp(targets[j]-current[j],-step,step);dirty=dirty||next!=current[j];current[j]=next;}
+            if(moving){moving=false;for(int j=0;j<nk;++j){const float next=current[j]+std::clamp(targets[j]-current[j],-step,step);dirty=dirty||next!=current[j];current[j]=next;moving|=next!=targets[j];}}
             if(countdown==0){if(dirty){update();dirty=false;}countdown=16;}--countdown;
             wet+=std::clamp((active?1.f:0.f)-wet,-fade,fade);
             float x[2]={sane(data[0][i]),ch==2?sane(data[1][i]):sane(data[0][i])},y[2]={x[0],x[1]};
@@ -32,7 +36,8 @@ public:
             }else if(type==SkellRubyQ){
                 for(int c=0;c<ch;++c){for(auto& f:filters)y[c]=f.process(c,y[c]);}
             }else{
-                for(int c=0;c<ch;++c){const auto z=tape.process(c,x[c],input,v[1],drive,bias,biasZero);x[c]=z.dry;dc[c]+=(z.color-dc[c])*dcStep;const float residual=z.color-dc[c];y[c]=filters[0].process(c,z.dry*input+v[1]*residual)*out;}
+                float residual[2]{};for(int c=0;c<ch;++c){const auto z=tape.process(c,x[c],input,v[1],drive,bias,biasZero);x[c]=z.dry;dc[c]+=(z.color-dc[c])*dcStep;residual[c]=z.color-dc[c];}
+                for(int c=0;c<ch;++c)y[c]=filters[0].process(c,x[c]*input+v[1]*1.f*residual[c])*out;
             }
             for(int c=0;c<ch;++c)data[c][i]=wet==0.f?x[c]:sane(x[c]+wet*(y[c]-x[c]));
         }
@@ -43,7 +48,7 @@ private:
         if(type==SkellDope){for(auto& m:spectral)m.setDepth(2.5*v[3]);out=db2g(v[4]);}
         else if(type==SkellRubyQ){
             // Smooth broad tube-EQ style curves; shape varies with cut vs boost.
-            filters[0].lowShelf(sr,v[1],v[0]);filters[1].peaking(sr,v[3],.62+.20*std::abs(v[2])/12.,v[2]);filters[2].highShelf(sr,v[5],v[4]);
+            configureRubyEq(filters,sr,current);
         }else{input=db2g(v[0]);out=db2g(v[3]);drive=1.f+5.f*v[1];bias=.12f*(1.f-current[5])*v[1];biasZero=std::tanh(bias);dcStep=1.f-onePole(sr,12);filters[0].highShelf(sr,3500.f+2500.f*current[4],v[2]-2.f*(1.f-current[4])*v[1]);}
     }
     const int type;double sr=48000;int countdown=0;bool seed=false,dirty=true;

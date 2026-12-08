@@ -107,7 +107,8 @@ private:
 };
 
 // Four-line feedback delay network; allocation happens only in prepare().
-class FDNReverb {
+template<class History = std::vector<float>>
+class FDNReverbStorage {
 public:
     void prepare(double sampleRate,double size=1.0) {
         ready_ = false;
@@ -117,12 +118,15 @@ public:
             lengths_[i] = std::max<std::size_t>(31, static_cast<std::size_t>(rate_ * delays[i] * std::clamp(size,.4,2.0)) | 1U);
             lines_[i].assign(lengths_[i], 0.0f);
         }
+        longest_ = *std::max_element(lengths_.begin(), lengths_.end());
         reset();
         feedbackValid_ = false; // delay lengths changed with sample rate
         setParameters(decaySeconds_, damping_, wet_);
         ready_ = true;
     }
-    void reset() noexcept { positions_.fill(0); dampingState_.fill(0); for (auto& l : lines_) std::fill(l.begin(), l.end(), 0.0f); }
+    // Invalidate old samples instead of touching the entire delay storage on a
+    // real-time reset. Shared slot storage may contain another effect's data.
+    void reset() noexcept { positions_.fill(0); dampingState_.fill(0); warmFrames_ = 0; }
     void setParameters(float decaySeconds, float damping, float wet) noexcept {
         const float nextDecay = static_cast<float>(detail::clamp(decaySeconds, .15, 20));
         damping_ = static_cast<float>(detail::clamp(damping, 0, .98));
@@ -145,8 +149,9 @@ public:
         const float inL = std::isfinite(left) ? left : 0, inR = std::isfinite(right) ? right : 0;
         if (!ready_) return {inL, inR};
         std::array<float, 4> x {};
+        const bool warm = warmFrames_ >= longest_;
         for (std::size_t i = 0; i < 4; ++i) {
-            x[i] = lines_[i][positions_[i]];
+            x[i] = (warm || warmFrames_ >= lengths_[i]) ? lines_[i][positions_[i]] : 0.f;
             dampingState_[i] = dampingDrive_ * x[i] + damping_ * dampingState_[i];
             if (std::abs(dampingState_[i]) < 1.e-20f) dampingState_[i] = 0.f;
         }
@@ -164,6 +169,7 @@ public:
             lines_[i][positions_[i]] = next;
             if (++positions_[i] >= lengths_[i]) positions_[i] = 0;
         }
+        if (!warm) ++warmFrames_;
         const float wetL = x[0] + x[1] - x[2] - x[3];
         const float wetR = x[0] - x[1] + x[2] - x[3];
         return {inL * dryGain_ + wetGain_ * wetL, inR * dryGain_ + wetGain_ * wetR};
@@ -173,10 +179,13 @@ private:
     float decaySeconds_ = 2.5f, damping_ = .3f, wet_ = .25f;
     float dryGain_ = .75f, wetGain_ = .1125f, dampingDrive_ = .7f;
     bool ready_ = false, feedbackValid_ = false;
-    std::array<std::vector<float>, 4> lines_;
+    std::array<History, 4> lines_;
+    std::size_t warmFrames_ = 0, longest_ = 0;
     std::array<std::size_t, 4> lengths_ {31,31,31,31}, positions_ {};
     std::array<float, 4> feedback_ {}, dampingState_ {};
 };
+
+using FDNReverb = FDNReverbStorage<>;
 
 // Interpolated-peak lookahead limiter (Standard 4x, Economy 2x).
 // Neither quality is BS.1770-certified.

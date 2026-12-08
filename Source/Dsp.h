@@ -7,6 +7,7 @@
 #include <SkellCore/backends/SkellyTuneBackend.h>
 #include <SkellCore/backends/deesser/PhraseAwareDetector.h>
 #include "Modules.h"
+#include "SlotDelayStorage.h"
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -60,19 +61,50 @@ struct Biquad {
     }
 };
 
+// Each slot can reuse its delay history allocation between mutually exclusive
+// modules. All lines belonging to one module receive disjoint slices; no
+// allocation or ownership changes occur in the audio callback.
 struct DelayLine {
-    std::vector<float> buf; int w = 0;
-    void prepare(int size) { buf.assign((size_t) std::max(8, size), 0.0f); w = 0; }
-    void clear() { std::fill(buf.begin(), buf.end(), 0.0f); w = 0; }
-    inline void write(float x) { buf[(size_t) w] = x; if (++w >= (int) buf.size()) w = 0; }
-    inline float read(float d) const {  // d samples behind the last written sample, linear interpolation
-        const int n = (int) buf.size();
-        d = std::clamp(d, 1.0f, (float) (n - 2));
-        const int i = (int) d; const float fr = d - (float) i;
-        int p0 = w - 1 - i; if (p0 < 0) p0 += n;
-        int p1 = p0 - 1; if (p1 < 0) p1 += n;
-        return buf[(size_t) p0] * (1 - fr) + buf[(size_t) p1] * fr;
+    void prepare(int size) {
+        count=std::max(8,size);
+        if(auto* arena=preparingSlotDelayArena){storage=arena->storage;offset=arena->reserve(std::size_t(count));}
+        else {storage=std::make_shared<SlotDelayArena::Storage>(std::size_t(count),0.f);offset=0;}
+        clear();
     }
+    // History is invalid until overwritten after a reset. This is equivalent
+    // to clearing every sample but avoids large callback-time memset spikes.
+    void clear() noexcept {w=0;valid=0;}
+    int size() const noexcept {return count;}
+    inline void write(float x) noexcept {(*storage)[offset+std::size_t(w)]=x;if(++w>=count)w=0;if(valid<count)++valid;}
+    // Preserve the newest complete ring even if the incoming block exceeds it.
+    void writeBlock(const float* input,int n) noexcept {
+        if(n<=0)return;
+        if(n>=count){const int skipped=n-count;w=int((std::int64_t(w)+skipped)%count);input+=skipped;n=count;}
+        const int first=std::min(n,count-w);
+        auto* data=storage->data()+offset;
+        std::copy_n(input,first,data+w);
+        if(n>first)std::copy_n(input+first,n-first,data);
+        w=int((std::int64_t(w)+n)%count);valid+=std::min(n,count-valid);
+    }
+    inline float sampleBehind(int d) const noexcept {
+        if(d<0||d>=valid)return 0.f;
+        int p=w-1-d;if(p<0)p+=count;return (*storage)[offset+std::size_t(p)];
+    }
+    // Contiguous four-point read for pitch-shift interpolation. Keep the
+    // original logical-clear semantics near the warm-up and wrap boundaries.
+    inline std::array<float,4> fourBehind(int d) const noexcept {
+        if(d>=0 && d<=valid-4){
+            int p=w-1-d;if(p<0)p+=count;
+            if(p>=3){const auto* end=storage->data()+offset+std::size_t(p);return {end[0],end[-1],end[-2],end[-3]};}
+        }
+        return {sampleBehind(d),sampleBehind(d+1),sampleBehind(d+2),sampleBehind(d+3)};
+    }
+    inline float read(float d) const noexcept {
+        d=std::clamp(d,1.f,float(count-2));const int i=int(d);const float fr=d-float(i);
+        return sampleBehind(i)*(1-fr)+sampleBehind(i+1)*fr;
+    }
+private:
+    std::shared_ptr<SlotDelayArena::Storage> storage;std::size_t offset=0;int count=0,w=0,valid=0;
 };
 
 // ---------------------------------------------------------------- latency-aligned rack bypass
@@ -92,6 +124,7 @@ public:
         for (int ch = 0; ch < channels; ++ch) {
             auto& line = lines[ch];
             float* data = b.getWritePointer(ch);
+            if(!bypass||delay==0){line.writeBlock(data,b.getNumSamples());continue;}
             for (int i = 0; i < b.getNumSamples(); ++i) {
                 const float input = data[i];
                 line.write(input);
@@ -346,8 +379,9 @@ public:
         }
     }
 private:
-    double sr = 48000; skellcore::FDNReverb fdn; DelayLine pre[2];
+    double sr = 48000; skellcore::FDNReverbStorage<SlotHistoryVector> fdn; DelayLine pre[2];
 };
+
 
 // ---------------------------------------------------------------- Limiter (zero latency)
 class Brick final : public ModuleBase {
@@ -403,7 +437,6 @@ public:
     void prepare(double s, int maxBlock, int channels) override {
         maxBlock_ = std::max(1, maxBlock); ch_ = std::clamp(channels, 1, 2);
         tuner.prepare(s, ch_);
-        scratch.assign((size_t) maxBlock_ * 2, 0.0f);
         lat = tuner.latencySamples(); lastValid = false;
     }
     void reset() override { tuner.reset(); lastValid = false; }
@@ -427,9 +460,10 @@ public:
         const int total = b.getNumSamples();
         for (int start = 0; start < total; start += maxBlock_) {
             const int n = std::min(maxBlock_, total - start);
-            const float* in[2] = {scratch.data(), scratch.data() + maxBlock_};
+            // RealtimeTuner explicitly supports aliasing: capture both input
+            // channels for each frame before writing either output channel.
             float* out[2] = {b.getWritePointer(0) + start, ch > 1 ? b.getWritePointer(1) + start : nullptr};
-            for (int c = 0; c < ch; ++c) std::copy(out[c], out[c] + n, scratch.data() + (size_t) c * (size_t) maxBlock_);
+            const float* in[2] = {out[0],out[1]};
             tuner.processBlock(in, out, n, ch);
         }
     }
@@ -441,7 +475,7 @@ public:
         return m;
     }
 private:
-    skellcore::backends::SkellyTuneBackend tuner; std::vector<float> scratch;
+    skellcore::backends::SkellyTuneBackend tuner;
     float humanize=0.f, referenceA=440.f;
     skelly::Parameters last{}; bool lastValid = false; int maxBlock_ = 512, ch_ = 2, lat = 0;
 };
