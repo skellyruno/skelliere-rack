@@ -257,12 +257,7 @@ inline void paintStatusLamp(Graphics& g,juce::Rectangle<float> b,bool active,Col
     g.setColour(Colour(0xfff2ffe8).withAlpha(active?.54f:.13f));g.fillEllipse(cx-r*.29f,cy-r*.40f,r*.52f,r*.40f);
     if(hover){g.setColour(Colour(0xffc9d0c9).withAlpha(.6f));g.drawEllipse(disk(r*1.14f),.7f);}
 }
-inline void paintNeutralIndex(Graphics& g,juce::Slider& s,float cx,float cy,float inner,float outer,float a0,float a1,bool light){
-    if(!s.getProperties().contains("neutralPosition"))return;
-    const float a=a0+(a1-a0)*float(s.getProperties()["neutralPosition"]),sn=std::sin(a),cs=-std::cos(a);
-    const auto col=light?Colour(0xff29251d):Colour(0xfff3dbad);
-    g.setColour(col);g.drawLine(cx+sn*inner,cy+cs*inner,cx+sn*outer,cy+cs*outer,1.55f);
-}
+
 
 // Smooth metal pushbutton, separate from textured enclosures.
 inline void paintRaisedKey(Graphics& g,juce::Rectangle<float> r,Colour body,bool on,bool pressed){
@@ -425,10 +420,10 @@ inline const juce::Image& capMount(){
     static const juce::Image cached=[]{
         constexpr int n=384;constexpr float c=192.f,rad=132.f;
         juce::Image im(juce::Image::ARGB,n,n,true);Graphics g(im);
-        for(int i=14;i>=0;--i){
-            const float rr=rad*.96f+float(i)*1.25f;
-            g.setColour(juce::Colours::black.withAlpha(i>7?.018f:.055f));
-            g.fillEllipse(c-rr+5.f,c-rr+12.f,2*rr,2*rr);
+        for(int i=20;i>=0;--i){
+            const float rr=rad*.94f+float(i)*1.85f;
+            g.setColour(juce::Colours::black.withAlpha(i>10?.026f:.075f));
+            g.fillEllipse(c-rr+18.f,c-rr+30.f,2*rr,2*rr);
         }
         g.setColour(juce::Colours::black.withAlpha(.65f));g.fillEllipse(c-rad*.98f+3.f,c-rad*.98f+10.f,rad*1.96f,rad*1.96f);
         // Sidewall sits underneath the face; its lower edge alone is visible.
@@ -436,7 +431,7 @@ inline const juce::Image& capMount(){
             Colour(0xff100e0c),c+rad,c+rad,false);
         side.addColour(.38,Colour(0xff71624f));side.addColour(.74,Colour(0xff251e17));
         g.setGradientFill(side);
-        g.fillEllipse(c-rad*.985f,c-rad*.985f+15.f,rad*1.97f,rad*1.97f);
+        g.fillEllipse(c-rad*.985f,c-rad*.985f+22.f,rad*1.97f,rad*1.97f);
         g.setColour(juce::Colours::black.withAlpha(.46f));g.drawEllipse(c-rad*.982f,c-rad*.982f+7.f,rad*1.964f,rad*1.964f,1.3f);
         // Fluting on the exposed lower sidewall, not an added outer ring.
         for(int i=0;i<46;++i){const float a=.25f+float(i)*2.64f/45.f;
@@ -787,20 +782,10 @@ public:
             paintModuleActuator(g,b.getLocalBounds().toFloat(),false,false,hover,down,b.hasKeyboardFocus(false));return;
         }
         if(b.getProperties().contains("moduleHeader")){
-            g.setColour(Colour(0xff111513));g.fillRoundedRectangle(r,3.f);
-            g.setGradientFill(juce::ColourGradient::vertical(Colour(hover?0xff353935:0xff292c28),r.getY()+1,Colour(0xff181c19),r.getBottom()-1));g.fillRoundedRectangle(r.reduced(1),2.f);
+            g.setColour(Colour(0xff171916));g.fillRoundedRectangle(r,3.f);
+            g.setGradientFill(juce::ColourGradient::vertical(Colour(hover?0xff353935:0xff282a25),r.getY()+1,Colour(0xff151714),r.getBottom()-1));g.fillRoundedRectangle(r.reduced(1),2.f);
             g.setColour(Colour(0xffa8b5b6).withAlpha(.26f));g.drawRoundedRectangle(r,3.f,.65f);
             if(b.hasKeyboardFocus(false)){g.setColour(pal::amber);g.drawRoundedRectangle(r.reduced(.5f),2.5f,.8f);}return;
-        }
-        if(b.getProperties().contains("rackClear")){
-            if(hover||down){g.setColour(Colour(0xff7d7160).withAlpha(down?.23f:.12f));g.fillRoundedRectangle(r,3.f);}
-            if(b.hasKeyboardFocus(false)){g.setColour(pal::amber);g.drawRoundedRectangle(r,3.f,.8f);}return;
-        }
-        if(b.getProperties().contains("rackBypass")){
-            paintRecessedWindow(g,r,4.f);const bool active=b.getToggleState();
-            paintStatusLamp(g,r.withWidth(18.f).reduced(1.f,4.f),active,Colour(0xfff6a13e),hover);
-            if(active){g.setColour(Colour(0xffbf7739).withAlpha(.8f));g.drawRoundedRectangle(r.reduced(.7f),3.f,.8f);}
-            if(b.hasKeyboardFocus(false)){g.setColour(pal::amber);g.drawRoundedRectangle(r,4.f,.9f);}return;
         }
         const bool enabled=b.isEnabled(),on=b.getToggleState()&&enabled;
         Colour top=on?Colour(0xffe0c39a):Colour(0xff35312c),bot=on?Colour(0xffb08f65):Colour(0xff1c1916);
@@ -819,12 +804,6 @@ public:
     }
     void drawButtonText(Graphics& g, juce::TextButton& b, bool hover, bool) override {
         if(b.getProperties().contains("moduleClose"))return; // engraved in background
-        if(b.getProperties().contains("rackClear")||b.getProperties().contains("rackBypass")){
-            const bool bypass=b.getProperties().contains("rackBypass");
-            g.setFont(font(11.5f,bypass).withExtraKerningFactor(.055f));
-            g.setColour(bypass?(b.getToggleState()?Colour(0xffffbc76):pal::ink):Colour(hover?0xffd7c7af:0xffa69b8a));
-            g.drawFittedText(b.getButtonText(),b.getLocalBounds().withTrimmedLeft(bypass?18:0),juce::Justification::centred,1);return;
-        }
         g.setFont(font(b.getProperties().contains("moduleHeader")?10.f:(b.getHeight()>=32?15.f:12.f),false).withExtraKerningFactor(.035f));
         g.setColour((b.getToggleState()&&!b.getProperties().contains("quiet") ? Colour(0xff20180f) : pal::ink).withMultipliedAlpha(b.isEnabled()?1.f:.36f));
         auto r = b.getLocalBounds();
@@ -935,7 +914,6 @@ public:
             g.setGradientFill(juce::ColourGradient(col.brighter(.17f),cx-r*.55f,cy-r*.7f,col.darker(.18f),cx+r*.55f,cy+r*.65f,false));g.fillEllipse(disk(r*.78f));
             const auto ticks=light?Colour(0xff282c29):Colour(0xffd0d1c4);
             for(int i=0;i<=10;++i){const float a=a0+(a1-a0)*i*.1f;g.setColour(ticks.withAlpha(i%5==0?.9f:.49f));g.drawLine(cx+std::sin(a)*r*1.20f,cy-std::cos(a)*r*1.20f,cx+std::sin(a)*r*1.34f,cy-std::cos(a)*r*1.34f,.62f);}
-            paintNeutralIndex(g,s,cx,cy,r*1.15f,r*1.35f,a0,a1,light);
             const float sn=std::sin(angle),cs=-std::cos(angle);g.setColour(Colour(0xff151715).withAlpha(.85f));g.drawLine(cx+sn*r*.27f,cy+cs*r*.27f,cx+sn*r*.89f,cy+cs*r*.89f,2.4f);
             g.setColour(Colour(0xfff0eee1));g.drawLine(cx+sn*r*.31f,cy+cs*r*.31f,cx+sn*r*.89f,cy+cs*r*.89f,1.25f);
             if(s.isMouseOverOrDragging()||s.hasKeyboardFocus(false)){g.setColour(pal::amber);g.fillEllipse(cx+sn*r*1.25f-1.f,cy+cs*r*1.25f-1.f,2,2);}
@@ -949,7 +927,6 @@ public:
             const auto cap=overrideColour.isNotEmpty()?Colour(unsigned(overrideColour.getHexValue32())):(dope?Colour(0xffc8c9c4):Colour(0xff35322d));
             g.setOpacity(1.f);g.drawImage(machinedCap(cap),juce::Rectangle<float>(cx-rad,cy-rad,rad*2,rad*2));
             const auto ink=light?Colour(0xff392f24):(dope?Colour(0xffe4e4dd):Colour(0xffe5c27c));for(int i=0;i<=10;++i){const float a=a0+(a1-a0)*i/10.f;g.setColour(ink.withAlpha(i%5==0?1.f:.65f));g.drawLine(cx+std::sin(a)*rad*1.14f,cy-std::cos(a)*rad*1.14f,cx+std::sin(a)*rad*1.27f,cy-std::cos(a)*rad*1.27f,1.f);}
-            paintNeutralIndex(g,s,cx,cy,rad*1.12f,rad*1.30f,a0,a1,light);
             if(selector){
                 juce::Path lever;lever.startNewSubPath(0,-rad*.96f);lever.lineTo(rad*.30f,rad*.46f);lever.quadraticTo(0,rad*.72f,-rad*.30f,rad*.46f);lever.closeSubPath();
                 lever.applyTransform(juce::AffineTransform::rotation(angle).translated(cx,cy));
@@ -977,12 +954,11 @@ public:
             else if(hardware==8){g.setColour(Colour(0xff131f19));g.fillEllipse(disc(r*.62f));g.setGradientFill(juce::ColourGradient(Colour(0xff9cbb9a),cx-r*.37f,cy-r*.45f,Colour(0xff203129),cx+r*.35f,cy+r*.42f,true));g.fillEllipse(disc(r*.54f));g.setColour(Colour(0xffc7d9ba).withAlpha(.8f));g.drawEllipse(disc(r*.55f),.7f);}
             else {const float slot=hardware==5?r*.65f:r*.39f;g.setColour(Colour(0xff151714).withAlpha(.85f));g.drawLine(cx-std::sin(angle)*slot,cy+std::cos(angle)*slot,cx+std::sin(angle)*slot,cy-std::cos(angle)*slot,hardware==5?2.6f:1.4f);}
             const auto ink=light?Colour(0xff302820):Colour(0xffe6d7bc);for(int i=0;i<=12;++i){const float a=a0+(a1-a0)*i/12.f;g.setColour(ink.withAlpha(i%3==0?.91f:.55f));g.drawLine(cx+std::sin(a)*r*1.20f,cy-std::cos(a)*r*1.20f,cx+std::sin(a)*r*(i%3==0?1.34f:1.28f),cy-std::cos(a)*r*(i%3==0?1.34f:1.28f),i%3==0?.95f:.7f);}
-            paintNeutralIndex(g,s,cx,cy,r*1.16f,r*1.36f,a0,a1,light);
             const float sn=std::sin(angle),cs=-std::cos(angle);g.setColour(Colour(0xff121511));g.drawLine(cx+sn*r*.67f,cy+cs*r*.67f,cx+sn*r*.94f,cy+cs*r*.94f,3.4f);g.setColour(hardware==1&&s.getName()=="Retune"?Colour(0xff91e2a0):ivory);g.drawLine(cx+sn*r*.69f,cy+cs*r*.69f,cx+sn*r*.94f,cy+cs*r*.94f,1.6f);return;
         }
         // Nearly all of the original rack knob area is now the actual metal
         // cap rather than a small cap surrounded by Necromancer's black well.
-        const float capR=size*(utility?.378f:.388f);
+        const float capR=size*(utility?.397f:.405f);
         const float shadowR=capR*192.f/132.f;
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
         g.setOpacity(1.f);
@@ -992,30 +968,29 @@ public:
         // Fixed reflected studio light; the original cap itself still rotates.
         {juce::Graphics::ScopedSaveState save(g);
             juce::Path clip;clip.addEllipse(cx-capR*.94f,cy-capR*.94f,capR*1.88f,capR*1.88f);g.reduceClipRegion(clip);
-            juce::ColourGradient sheen(Colour(0xffffe8c5).withAlpha(.055f),cx-capR*.65f,cy-capR*.7f,
+            juce::ColourGradient sheen(Colour(0xffffe8c5).withAlpha(.11f),cx-capR*.65f,cy-capR*.7f,
                 juce::Colours::transparentWhite,cx+capR*.35f,cy+capR*.25f,true);
             sheen.addColour(.5,juce::Colours::transparentWhite);g.setGradientFill(sheen);
             g.fillEllipse(cx-capR*.94f,cy-capR*.94f,capR*1.88f,capR*1.88f);
         }
         juce::Path edge;edge.addCentredArc(cx,cy,capR*.955f,capR*.955f,0.f,-1.6f,.65f,true);
-        g.setColour(Colour(0xffffebcb).withAlpha(.45f));g.strokePath(edge,juce::PathStrokeType(juce::jmax(.55f,capR*.022f)));
+        g.setColour(Colour(0xffffebcb).withAlpha(.76f));g.strokePath(edge,juce::PathStrokeType(juce::jmax(.55f,capR*.022f)));
         // Original rack-style scale engraved on the FACEPLATE, not on a ring.
         const auto tick=light?Colour(0xff392f24):Colour(0xffe9ddc6);
         const int marks=utility?10:12;
         for(int k=0;k<=marks;++k){
             const float a=a0+(a1-a0)*k/marks,sine=std::sin(a),cosine=-std::cos(a);
-            const bool major=k==0||k==marks;
+            const bool major=k==0||k==marks/2||k==marks;
             if(major){
-                g.setColour(tick.withAlpha(.95f));
+                g.setColour(tick.withAlpha(.94f));
                 g.drawLine(cx+sine*capR*1.105f,cy+cosine*capR*1.105f,
-                           cx+sine*capR*1.245f,cy+cosine*capR*1.245f,juce::jmax(.9f,capR*.038f));
+                           cx+sine*capR*1.205f,cy+cosine*capR*1.205f,juce::jmax(.8f,capR*.033f));
             }else{
-                const float inner=capR*1.135f,outer=capR*1.245f;
-                g.setColour(tick.withAlpha(.90f));
-                g.drawLine(cx+sine*inner,cy+cosine*inner,cx+sine*outer,cy+cosine*outer,juce::jmax(.8f,capR*.029f));
+                const float inner=capR*1.125f,outer=capR*1.195f;
+                g.setColour(tick.withAlpha(.87f));
+                g.drawLine(cx+sine*inner,cy+cosine*inner,cx+sine*outer,cy+cosine*outer,juce::jmax(.65f,capR*.026f));
             }
         }
-        paintNeutralIndex(g,s,cx,cy,capR*1.08f,capR*1.27f,a0,a1,light);
         // A narrow pointer at the metal rim: never crosses the skull, and
         // remains visible without an extra black circle or luminous arc.
         const float sn=std::sin(angle),cs=-std::cos(angle);

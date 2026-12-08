@@ -439,14 +439,14 @@ inline void processorRegression() {
     }
     // Existing serialized racks keep their exact old limiter input; only explicit
     // factory selection receives the new calibration. All IDs stay unchanged.
-    {const float oldGains[]={3,4,4,3,0,0,1.5f},newGains[]={9,7.5f,9.5f,8.2f,3.5f,3,5.5f};
-     for(int j=0;j<7;++j){p.applyFactory(14+j);int slot=-1;for(int s=0;s<skl::kNumSlots;++s)if(p.slotType(s)==skl::Limiter)slot=s;
-        require(slot>=0,"Calibrated adlib limiter missing");const auto id=p.knobId(slot,0);
+    {const float oldGains[]={11,11,1.8f,3,9,4.8f,0,9,7.5f,9.5f,8.2f,3.5f,3,5.5f},newGains[]={3,3,1.8f,3,3,3,0,3,3,3,3,3,3,3};
+     for(int j=0;j<14;++j){p.applyFactory(7+j);int slot=-1;for(int s=0;s<skl::kNumSlots;++s)if(p.slotType(s)==skl::Limiter)slot=s;
+        require(slot>=0,"Recording limiter missing");const auto id=p.knobId(slot,0);
         auto gain=[&]{return skl::toReal(skl::info(skl::Limiter).knobs[0],p.apvts.getRawParameterValue(id)->load());};
-        require(std::abs(gain()-newGains[j])<1e-4f,"Factory adlib gain");
+        require(std::abs(gain()-newGains[j])<1e-4f,"Factory recording gain");
         set(id,skl::toNorm(skl::info(skl::Limiter).knobs[0],oldGains[j]));juce::MemoryBlock saved;p.getStateInformation(saved);
-        p.applyFactory(14+j);p.setStateInformation(saved.getData(),int(saved.getSize()));require(std::abs(gain()-oldGains[j])<1e-4f,"Old adlib session changed on recall");
-        p.applyFactory(14+j);require(std::abs(gain()-newGains[j])<1e-4f,"Explicit factory recalibration");
+        p.applyFactory(7+j);p.setStateInformation(saved.getData(),int(saved.getSize()));require(std::abs(gain()-oldGains[j])<1e-4f,"Old recording session changed on recall");
+        p.applyFactory(7+j);require(std::abs(gain()-newGains[j])<1e-4f,"Explicit factory recalibration");
      }}
     p.applyFactory(7);const auto received=skellcore::world::makeMusicalTuning(9,1,432.5);
     require(p.applyReceivedTuning(1,received)&&!p.slotOn(1),"Receive tuning must preserve Tune power");

@@ -13,12 +13,12 @@ inline CapSample cap(float r,float angle,float original){
     const float az=std::cos(angle+2.20f);
     const float fade=smooth(0.f,.34f,r);
     const float grain=fade*(.014f*std::sin(r*810.f)+.008f*std::sin(r*1337.f));
-    float v=.38f+.25f*original+.075f*(1.f-r*r)+fade*(.105f*dir+.105f*spec+.075f*az)+grain;
+    float v=.38f+.25f*original+.075f*(1.f-r*r)+fade*(.155f*dir+.19f*spec+.11f*az)+grain;
     const float bevel=smooth(.84f,.94f,r);
-    v=v*(1.f-bevel)+bevel*(.46f+.24f*az+.09f*spec);
+    v=v*(1.f-bevel)+bevel*(.46f+.34f*az+.13f*spec);
     const float edge=smooth(.958f,.995f,r);
     v=v*(1.f-edge)+edge*(.14f+.12f*std::max(0.f,az));
-    return {std::min(.84f,sat(v)),edge};
+    return {sat(v),edge};
 }
 inline float engravingScale(float r){return .72f+.28f*smooth(.29f,.52f,r);}
 inline float engravingWeight(float r,float alpha){return (1.f-smooth(.36f,.46f,r))*(1.f-smooth(.25f,.93f,alpha));}

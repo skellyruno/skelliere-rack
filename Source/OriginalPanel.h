@@ -97,9 +97,8 @@ inline OriginalLayout originalLayoutBase(int type,int width,bool editing=false) 
     }
     if(type==Resonance){
         const int top=240,bottom=editing?520:548,row=(bottom-top)/3;
-        const int wide=width*58/100;
-        l.cells[0]={12,top,wide-12,row-4};l.cells[1]={wide,top,width-wide-12,row-4};
-        for(int k=2;k<6;++k)l.cells[k]={12+(k%2)*half,top+(k/2)*row,half,row-4};return l;
+        // Same column centres, control sizes and row pitch for all six knobs.
+        for(int k=0;k<6;++k)l.cells[k]={12+(k%2)*half,top+(k/2)*row,half,row-4};return l;
     }
     if(type==SkellDemon){
         l.detail={7,90,width-14,281};

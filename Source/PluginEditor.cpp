@@ -208,7 +208,7 @@ void KnobCell::paint(Graphics& g) {
     if(!compact_&&!slider.isSwitch()&&!slider.getProperties().contains("fetRatio")&&!bool(slider.getProperties().getWithDefault("sslConsoleCap",false))&&!bool(slider.getProperties().getWithDefault("hushFader",false))&&!slider.getBounds().isEmpty()){
         juce::Graphics::ScopedSaveState save(g);
         const auto b=slider.getBounds().toFloat();
-        const float capR=b.getWidth()*(b.getWidth()<61.f?.378f:.388f);
+        const float capR=b.getWidth()*(b.getWidth()<61.f?.397f:.405f);
         const float shadowR=capR*192.f/132.f;
         g.excludeClipRegion(slider.getBounds());
         const int clipBottom=sideReadout_?getHeight():juce::jmin(getHeight(),slider.getBottom()+3);
@@ -455,10 +455,7 @@ void SlotComponent::rebuild() {
                 if(extIndex==SslHFBell||extIndex==SslLFBell)cell->slider.setTooltip("Shelf/bell shape in E circuit; G uses its native shelf law.");
                 if(extIndex==SslHP||extIndex==SslLP)cell->slider.setTooltip("Filter frequency; turn fully down for OFF.");
             }
-            if(k.steps==0&&!k.log&&k.lo<0.f&&k.hi>0.f){
-                cell->slider.getProperties().set("neutralPosition",double(toNorm(k,0.f)));
-                if(k.unit==Unit::Db&&std::abs(k.lo+k.hi)<.001f)cell->setBipolarLegend(k.lo,k.hi);
-            }
+            if(k.unit==Unit::Db&&k.lo<0.f&&k.hi>0.f&&std::abs(k.lo+k.hi)<.001f)cell->setBipolarLegend(k.lo,k.hi);
             addAndMakeVisible(*cell);
             if(type==Tune){cell->setVisible(j==0||j==5||j==6);if(j==0)cell->slider.setTooltip("Clockwise = faster pitch correction. 100 ms at minimum, 0 ms at maximum.");if(j==5)cell->slider.setTooltip("Preserve fast pitch expression and soften correction near the target note");}
             if((type==FlangNative||type==Skellay)&&j==0)cell->setVisible(false);
@@ -620,11 +617,11 @@ void SlotComponent::resized() {
     const int w=getWidth(),h=getHeight();footRect=editing?Rectangle<int>(10,h-43,w-20,32):Rectangle<int>();
     if(type==Empty)return;
     // Single-row utility strip. Identity is engraved once on the faceplate.
-    powerBtn.setBounds(5,0,20,20);removeBtn.setBounds(w-25,0,20,20);
-    const int actionX=25,actionW=w-51;
+    powerBtn.setBounds(7,2,18,18);removeBtn.setBounds(w-25,2,18,18);
+    const int actionX=27,actionW=w-54;
     const bool both=advancedButton.isVisible()&&modulePresetButton.isVisible();
-    modulePresetButton.setBounds(actionX,2,both?actionW*2/3-2:actionW,16);
-    advancedButton.setBounds(both?actionX+actionW*2/3:actionX,2,both?actionW-actionW*2/3:actionW,16);
+    modulePresetButton.setBounds(actionX,3,both?actionW*2/3-2:actionW,16);
+    advancedButton.setBounds(both?actionX+actionW*2/3:actionX,3,both?actionW-actionW*2/3:actionW,16);
     advancedButton.getProperties().set("moduleHeader",true);modulePresetButton.getProperties().set("moduleHeader",true);modulePresetButton.getProperties().set("modulePreset",true);
     soloBtn.setBounds(25,h-38,27,23);leftBtn.setBounds(59,h-38,21,23);rightBtn.setBounds(84,h-38,21,23);
     artButton.setBounds(w-90,h-38,65,23);
@@ -765,12 +762,8 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         pg.addTransform(juce::AffineTransform::scale(float(rasterScale)));
         paintOriginalSurface(pg,getLocalBounds().toFloat(),type,nativeChoice);
         if(signatureEffect(type))paintSignatureBackdrop(pg,getLocalBounds().toFloat(),type,p.light);
-        const auto header=Rectangle<float>(0.f,0.f,float(w),float(kHeaderHeight));
-        pg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff89979b),0.f,Colour(0xff4d5b60),float(kHeaderHeight)));pg.fillRect(header);
-        paintBrushed(pg,header,.07f);
-        pg.setColour(Colour(0xff171d20));pg.drawHorizontalLine(0,0.f,float(w));
-        pg.setColour(Colour(0xffc9d2d2).withAlpha(.50f));pg.drawHorizontalLine(1,2.f,float(w-2));
-        pg.setColour(Colour(0xff232a2c));pg.drawHorizontalLine(kHeaderHeight-1,0.f,float(w));
+        // The utility controls are inset into the same original faceplate.
+        // Do not paint a separate coloured strip or a seam across its top.
         if(type==SkellSSL){
             pg.setColour(Colour(0xff222625));pg.fillRect(juce::Rectangle<float>(9,38,float(w-18),30));
             pg.setColour(Colour(0xffa8aba4).withAlpha(.32f));pg.drawHorizontalLine(68,9.f,float(w-9));
@@ -1659,9 +1652,9 @@ RackUI::RackUI(SkellierProcessor& p)
     undoBtn.setButtonText("UNDO");undoBtn.setTooltip("Undo rack change");
     undoBtn.onClick = [this] { proc.undo(); say("Undo"); };
     redoBtn.onClick = [this] { proc.redo(); say("Redo"); };
-    clearBtn.getProperties().set("rackClear",true);clearBtn.setTooltip("Clear all modules (Undo restores the rack)");
+    clearBtn.setTooltip("Clear all modules (Undo restores the rack)");
     clearBtn.onClick = [this] { proc.clearRack(); say("Rack cleared. Undo brings it back."); };
-    bypassBtn.getProperties().set("rackBypass",true);bypassBtn.setClickingTogglesState(true);
+    bypassBtn.setClickingTogglesState(true);
     bypassAtt = std::make_unique<juce::ButtonParameterAttachment>(*proc.apvts.getParameter("bypass"), bypassBtn);
     scaleBtn.setComponentID("rack.size");scaleBtn.setTooltip("Choose editor size");
     scaleBtn.onClick=[this]{

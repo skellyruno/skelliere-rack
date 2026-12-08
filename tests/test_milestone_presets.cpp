@@ -12,6 +12,7 @@ int main(int argc,char**argv){
     assert(makeRackModule(PhraseRider));
     for(const auto& preset:factory())for(const auto& slot:preset.slots){
         assert(slot.type!=PhraseRider&&slot.type!=VoxRider&&slot.type!=Trim);
+        if(slot.type==Limiter){float drive=info(Limiter).knobs[0].def;for(auto [k,v]:slot.set)if(k==0)drive=v;assert(drive>=0.f&&drive<=3.f);}
         if(slot.type==LevelUnified){float mode=info(LevelUnified).knobs[5].def;for(auto [k,v]:slot.set)if(k==5)mode=v;assert(mode==0.f);}
     }
     int count=0;for(int t=1;t<kNumRackTypes;t++)for(auto& p:rackModulePresets(t)){assert(p.values.size()==size_t(info(t).numKnobs));for(size_t k=0;k<p.values.size();k++)check(t,int(k),p.values[k]);++count;}assert(count>39);std::vector<float> audio(96000);for(size_t i=0;i<audio.size();i++)audio[i]=.25f*std::sin(2*kPi*173*i/48000)+.07f*std::sin(2*kPi*5300*i/48000);if(argc>1){std::ifstream f(argv[1],std::ios::binary|std::ios::ate);assert(f&&f.tellg()>0);audio.resize(size_t(f.tellg())/sizeof(float));f.seekg(0);f.read(reinterpret_cast<char*>(audio.data()),audio.size()*sizeof(float));}for(size_t p=4;p<factory().size();p++){const auto& preset=factory()[p];assert(preset.slots.size()<=kNumSlots);const auto output=render(preset.slots,audio);float peak=0;double rms=0;for(float v:output){peak=std::max(peak,std::abs(v));rms+=v*v;}assert(peak<1.0f&&peak>0.001f);printf("%s: peak %.2f dBFS RMS %.2f dBFS\n",preset.name,20*log10(peak),10*log10(rms/output.size()));}assert(factory().size()==21);printf("%d module settings and 17 factory renders passed\n",count);}

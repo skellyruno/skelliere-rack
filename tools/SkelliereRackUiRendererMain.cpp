@@ -188,15 +188,18 @@ static int captureHardwarePolish(const char* directory) {
         auto p=std::make_unique<SkellierProcessor>();p->clearRack();
         for(int i=0;i<4;++i)if(!p->addModule(f.types[size_t(i)],i))return 2;
         p->prepareToPlay(48000.,512);p->editorScale.store(1.f);SkellierEditor editor(*p);
-        skl::ui::RackUI* ui=nullptr;int neutral=0;bool correct=true;
+        skl::ui::RackUI* ui=nullptr;bool correct=true;
         visit(editor,[&](juce::Component& c){
             if(auto* u=dynamic_cast<skl::ui::RackUI*>(&c))ui=u;
             if(auto* slot=dynamic_cast<skl::ui::SlotComponent*>(&c);slot&&slot->currentType()!=skl::Empty)correct=slot->artworkLayoutIsValid()&&correct;
-            if(auto* slider=dynamic_cast<juce::Slider*>(&c);slider&&slider->getProperties().contains("neutralPosition")){
-                const float n=float(slider->getProperties()["neutralPosition"]);correct=correct&&std::isfinite(n)&&n>0.f&&n<1.f;++neutral;
-            }
+
         });
-        if(!ui||!correct||(juce::String(f.name)=="controls"&&neutral<2))return 3;
+        if(!ui||!correct)return 3;
+        // Equal column centres and cell widths in Soother at both edit states.
+        for(bool edit:{false,true})for(int width:{168,200,232}){
+            const auto layout=skl::ui::originalLayout(skl::Resonance,width,edit);
+            for(int k=2;k<6;++k)if(layout.cells[k].getCentreX()!=layout.cells[k%2].getCentreX()||layout.cells[k].getWidth()!=layout.cells[k%2].getWidth())return 3;
+        }
         for(float scale:{.7f,1.f,1.25f}){
             ui->onScale(scale);ui->clearNotice();ui->refreshLiveState();
             auto image=editor.createComponentSnapshot(editor.getLocalBounds(),true,1.f);
@@ -211,7 +214,7 @@ static int captureHardwarePolish(const char* directory) {
         }
         p->releaseResources();
     }
-    std::puts("Hardware polish: 10 actual editor captures, geometry and neutral indices passed");return 0;
+    std::puts("Hardware polish: 10 actual editor captures, geometry and Soother alignment passed");return 0;
 }
 int main(int argc, char** argv) {
     if(argc==3&&juce::String(argv[1])=="--hardware-polish-preview")return captureHardwarePolish(argv[2]);
