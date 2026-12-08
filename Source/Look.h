@@ -14,25 +14,16 @@ namespace skl::ui {
 using juce::Colour;
 using juce::Graphics;
 
-// Small recessed metal actuators for the module utility strip.
-inline void paintModuleActuator(Graphics& g, juce::Rectangle<float> b, bool power, bool active, bool hover, bool down, bool focus){
-    const float cx=b.getCentreX(),cy=b.getCentreY(),r=std::min(b.getWidth(),b.getHeight())*.43f;
-    auto disc=[&](float a,float dy=0.f){return juce::Rectangle<float>(cx-a,cy-a+dy,2*a,2*a);};
-    g.setColour(Colour(0xff050505));g.fillEllipse(disc(r*1.13f,.8f));
-    juce::ColourGradient rim(Colour(0xffe0d2b9),cx-r*.7f,cy-r*.9f,Colour(0xff2a2723),cx+r*.8f,cy+r,false);
-    rim.addColour(.42,Colour(0xff8e8371));rim.addColour(.61,Colour(0xff393633));rim.addColour(.83,Colour(0xffb4a58b));g.setGradientFill(rim);g.fillEllipse(disc(r));
-    g.setColour(Colour(0xff131311));g.fillEllipse(disc(r*.80f));
-    const float cap=r*.68f,dy=down?.55f:0.f;
-    const auto top=active&&power?Colour(0xff364b30):Colour(0xff444441);
-    g.setGradientFill(juce::ColourGradient::vertical(top.brighter(hover?.22f:.04f),cy-cap+dy,Colour(0xff121412),cy+cap+dy));g.fillEllipse(disc(cap,dy));
-    g.setColour(Colour(0xffd4c8b0).withAlpha(.26f));g.drawEllipse(disc(cap,dy),.55f);
-    const auto ink=power?(active?Colour(0xffc5f694):Colour(0xff969990)):(hover?Colour(0xfff4c4ac):Colour(0xffd3c7b0));
-    if(power){juce::Path symbol;symbol.addCentredArc(cx,cy+.35f+dy,cap*.55f,cap*.55f,0,.64f,juce::MathConstants<float>::twoPi-.64f,true);
-        if(active){g.setColour(ink.withAlpha(.22f));g.strokePath(symbol,juce::PathStrokeType(2.6f));}
-        g.setColour(ink);g.strokePath(symbol,juce::PathStrokeType(1.05f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));g.drawLine(cx,cy-cap*.76f+dy,cx,cy+.15f+dy,1.1f);
-    }else{const float d=cap*.42f;g.setColour(Colour(0xff060606));g.drawLine(cx-d,cy-d+dy+.55f,cx+d,cy+d+dy+.55f,1.7f);g.drawLine(cx-d,cy+d+dy+.55f,cx+d,cy-d+dy+.55f,1.7f);
-        g.setColour(ink);g.drawLine(cx-d,cy-d+dy,cx+d,cy+d+dy,1.05f);g.drawLine(cx-d,cy+d+dy,cx+d,cy-d+dy,1.05f);}
-    if(focus){g.setColour(Colour(0xffe4c69b));g.drawEllipse(disc(r*1.10f),.8f);}
+// A discreet recessed remove cap, with an always-visible engraved X.
+inline void paintModuleClose(Graphics& g,juce::Rectangle<float> b,bool hover,bool down,bool focus){
+    const float cx=b.getCentreX(),cy=b.getCentreY(),r=std::min(b.getWidth(),b.getHeight())*.34f;
+    const auto disc=[&](float rr){return juce::Rectangle<float>(cx-rr,cy-rr,rr*2,rr*2);};
+    g.setColour(Colour(0xff171917).withAlpha(.86f));g.fillEllipse(disc(r+1.f));
+    g.setGradientFill(juce::ColourGradient::vertical(Colour(down?0xff262825:hover?0xff62665d:0xff42463f),cy-r,Colour(0xff252823),cy+r));g.fillEllipse(disc(r));
+    g.setColour(Colour(0xffb5b9ac).withAlpha(.16f));g.drawEllipse(disc(r),.55f);
+    const float d=r*.40f;g.setColour(Colour(hover?0xfff5d6c6:0xffc2c7ba));
+    g.drawLine(cx-d,cy-d,cx+d,cy+d,1.f);g.drawLine(cx-d,cy+d,cx+d,cy-d,1.f);
+    if(focus){g.setColour(Colour(0xffe4c69b));g.drawEllipse(disc(r+1.f),.8f);}
 }
 
 namespace pal {
@@ -247,7 +238,7 @@ inline void paintRackLens(Graphics& g,juce::Rectangle<float> lens){
     g.setColour(Colour(0xffc8d4d2).withAlpha(.16f));g.drawHorizontalLine(int(lens.getBottom())-2,lens.getX()+4,lens.getRight()-4);
 }
 inline void paintStatusLamp(Graphics& g,juce::Rectangle<float> b,bool active,Colour lit,bool hover=false){
-    const float r=std::min(b.getWidth(),b.getHeight())*.34f,cx=b.getCentreX(),cy=b.getCentreY();
+    const float r=std::min(b.getWidth(),b.getHeight())*.30f,cx=b.getCentreX(),cy=b.getCentreY();
     auto disk=[&](float rr){return juce::Rectangle<float>(cx-rr,cy-rr,2*rr,2*rr);};
     g.setColour(Colour(0xff151a18));g.fillEllipse(disk(r*1.24f));
     g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff29342d),cy-r,Colour(0xff88928b),cy+r));g.fillEllipse(disk(r));
@@ -779,12 +770,12 @@ public:
     void drawButtonBackground(Graphics& g, juce::Button& b, const Colour&, bool hover, bool down) override {
         auto r = b.getLocalBounds().toFloat().reduced(1.f);
         if(b.getProperties().contains("moduleClose")){
-            paintModuleActuator(g,b.getLocalBounds().toFloat(),false,false,hover,down,b.hasKeyboardFocus(false));return;
+            paintModuleClose(g,b.getLocalBounds().toFloat(),hover,down,b.hasKeyboardFocus(false));return;
         }
         if(b.getProperties().contains("moduleHeader")){
-            g.setColour(Colour(0xff171916));g.fillRoundedRectangle(r,3.f);
-            g.setGradientFill(juce::ColourGradient::vertical(Colour(hover?0xff353935:0xff282a25),r.getY()+1,Colour(0xff151714),r.getBottom()-1));g.fillRoundedRectangle(r.reduced(1),2.f);
-            g.setColour(Colour(0xffa8b5b6).withAlpha(.26f));g.drawRoundedRectangle(r,3.f,.65f);
+            g.setColour(Colour(0xff161815));g.fillRoundedRectangle(r,2.6f);
+            g.setGradientFill(juce::ColourGradient::vertical(Colour(hover?0xff353935:0xff282a25),r.getY()+1,Colour(0xff151714),r.getBottom()-1));g.fillRoundedRectangle(r.reduced(.65f),2.f);
+            g.setColour(Colour(0xffa8b5b6).withAlpha(.16f));g.drawRoundedRectangle(r,2.6f,.55f);
             if(b.hasKeyboardFocus(false)){g.setColour(pal::amber);g.drawRoundedRectangle(r.reduced(.5f),2.5f,.8f);}return;
         }
         const bool enabled=b.isEnabled(),on=b.getToggleState()&&enabled;
@@ -804,7 +795,7 @@ public:
     }
     void drawButtonText(Graphics& g, juce::TextButton& b, bool hover, bool) override {
         if(b.getProperties().contains("moduleClose"))return; // engraved in background
-        g.setFont(font(b.getProperties().contains("moduleHeader")?10.f:(b.getHeight()>=32?15.f:12.f),false).withExtraKerningFactor(.035f));
+        g.setFont(font(b.getProperties().contains("moduleHeader")?9.5f:(b.getHeight()>=32?15.f:12.f),false).withExtraKerningFactor(.035f));
         g.setColour((b.getToggleState()&&!b.getProperties().contains("quiet") ? Colour(0xff20180f) : pal::ink).withMultipliedAlpha(b.isEnabled()?1.f:.36f));
         auto r = b.getLocalBounds();
         if (b.getToggleState() && b.getClickingTogglesState() && !b.getProperties().contains("plain")) r = r.withTrimmedLeft(12);

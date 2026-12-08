@@ -10,6 +10,7 @@ struct FPreset { const char* name; std::vector<FSlot> slots; };
 
 inline const std::vector<FPreset>& factory() {
     // Factory revision: bounded final limiter drive (0–3 dB), upstream dynamics and role-specific tonal A/B.
+    // Loud leads use paired input/ceiling headroom; this is not a true-peak guarantee.
     // Program indices and names are unchanged; saved projects retain explicit slot values.
     // Vocal chains use conventional compression, never automatic riders. Trim is optional.
     static const std::vector<FPreset> list = {
@@ -81,9 +82,9 @@ inline const std::vector<FPreset>& factory() {
             {FastComp,{{0,-1.0f},{1,0.0f},{2,0.28f},{3,65.0f},{4,5.1f},{5,1.0f}}},
             {ProgramOpto,{{0,-21.0f},{1,2.2f},{2,14.4000006f},{3,100.0f},{4,100.0f},{5,9.8f}}},
             {DeEsserUnified,{{0,6800.0f},{1,-32.0f},{2,2.5f},{3,95.0f},{4,0.0f},{5,1.0f}}},
-            {SkellRubyQ,{{0,-3.5f},{1,220.0f},{2,-2.564f},{3,300.0f},{4,8.288f},{5,4800.0f}}},
+            {SkellRubyQ,{{0,-3.5f},{1,220.0f},{2,-3.164f},{3,300.0f},{4,7.688f},{5,4800.0f}}},
             {AirUnified,{{0,0.0799999982f},{1,0.239999995f},{2,1.0f},{3,0.95f},{4,10000.0f},{5,1.0f}}},
-            {Limiter,{{0,3.0f},{1,-1.5f},{2,35.0f}}} } },
+            {Limiter,{{0,0.4f},{1,-4.1f},{2,35.0f}}} } },
         { "Record - Forward Rap", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.699999988f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -93,9 +94,9 @@ inline const std::vector<FPreset>& factory() {
             {ProgramOpto,{{0,-25.0f},{1,1.89999998f},{2,6.60000038f},{3,100.0f},{4,110.0f},{5,9.8f}}},
             {DriveUnified,{{0,3.0f},{1,14000.0f},{2,0.0799999982f},{3,0.0f}}},
             {DeEsserUnified,{{0,6800.0f},{1,-32.0f},{2,4.0f},{3,65.0f},{4,0.0f},{5,1.0f}}},
-            {SkellRubyQ,{{0,-3.5f},{1,220.0f},{2,-2.109f},{3,300.0f},{4,6.148f},{5,4800.0f}}},
+            {SkellRubyQ,{{0,-3.5f},{1,220.0f},{2,-2.709f},{3,300.0f},{4,5.548f},{5,4800.0f}}},
             {AirUnified,{{0,0.0799999982f},{1,0.239999995f},{2,1.0f},{3,0.95f},{4,10000.0f},{5,1.0f}}},
-            {Limiter,{{0,3.0f},{1,-1.5f},{2,35.0f}}} } },
+            {Limiter,{{0,0.4f},{1,-4.1f},{2,35.0f}}} } },
         { "Record - Bright Pop", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.699999988f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},
@@ -128,8 +129,8 @@ inline const std::vector<FPreset>& factory() {
             {FlangNative,{{0,2.0f},{1,0.479999989f},{2,0.270000011f},{3,0.430000007f},{4,0.839999974f},{5,0.119999997f}}},
             {EchoUnified,{{0,229.0f},{1,0.430000007f},{2,6800.0f},{3,0.319999993f},{4,0.230000004f},{5,4.0f}}},
             {RoomUnified,{{0,0.949999988f},{1,24.0f},{2,7200.0f},{3,0.0259999987f},{4,0.5f},{5,0.0f}}},
-            {SkellRubyQ,{{0,-3.5f},{1,220.0f},{2,-1.973f},{3,300.0f},{4,8.5f},{5,4800.0f}}},
-            {Limiter,{{0,3.0f},{1,-1.5f},{2,35.0f}}} } },
+            {SkellRubyQ,{{0,-3.5f},{1,220.0f},{2,-2.573f},{3,300.0f},{4,7.9f},{5,4800.0f}}},
+            {Limiter,{{0,0.4f},{1,-4.1f},{2,35.0f}}} } },
         { "Record - Intimate Vocal", {
             {NoiseGateUnified,{{0,-52.0f},{1,36.0f},{2,80.0f},{3,100.0f},{4,0.699999988f},{5,0.0f}}},
             {Tune,{{0,25.0f}},false},

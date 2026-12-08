@@ -439,14 +439,16 @@ inline void processorRegression() {
     }
     // Existing serialized racks keep their exact old limiter input; only explicit
     // factory selection receives the new calibration. All IDs stay unchanged.
-    {const float oldGains[]={11,11,1.8f,3,9,4.8f,0,9,7.5f,9.5f,8.2f,3.5f,3,5.5f},newGains[]={3,3,1.8f,3,3,3,0,3,3,3,3,3,3,3};
+    {const float oldGains[]={11,11,1.8f,3,9,4.8f,0,9,7.5f,9.5f,8.2f,3.5f,3,5.5f},newGains[]={.4f,.4f,1.8f,3,.4f,3,0,3,3,3,3,3,3,3};
      for(int j=0;j<14;++j){p.applyFactory(7+j);int slot=-1;for(int s=0;s<skl::kNumSlots;++s)if(p.slotType(s)==skl::Limiter)slot=s;
         require(slot>=0,"Recording limiter missing");const auto id=p.knobId(slot,0);
         auto gain=[&]{return skl::toReal(skl::info(skl::Limiter).knobs[0],p.apvts.getRawParameterValue(id)->load());};
-        require(std::abs(gain()-newGains[j])<1e-4f,"Factory recording gain");
-        set(id,skl::toNorm(skl::info(skl::Limiter).knobs[0],oldGains[j]));juce::MemoryBlock saved;p.getStateInformation(saved);
-        p.applyFactory(7+j);p.setStateInformation(saved.getData(),int(saved.getSize()));require(std::abs(gain()-oldGains[j])<1e-4f,"Old recording session changed on recall");
-        p.applyFactory(7+j);require(std::abs(gain()-newGains[j])<1e-4f,"Explicit factory recalibration");
+        const auto ceilingId=p.knobId(slot,1);auto ceiling=[&]{return skl::toReal(skl::info(skl::Limiter).knobs[1],p.apvts.getRawParameterValue(ceilingId)->load());};
+        const bool headroom=j==0||j==1||j==4;const float factoryCeiling=headroom?-4.1f:(j<6?-1.5f:-3.f);
+        require(std::abs(gain()-newGains[j])<1e-4f,"Factory recording gain");require(std::abs(ceiling()-factoryCeiling)<1e-4f,"Factory recording ceiling");
+        set(id,skl::toNorm(skl::info(skl::Limiter).knobs[0],oldGains[j]));set(ceilingId,skl::toNorm(skl::info(skl::Limiter).knobs[1],j<6?-1.5f:-3.f));juce::MemoryBlock saved;p.getStateInformation(saved);
+        p.applyFactory(7+j);p.setStateInformation(saved.getData(),int(saved.getSize()));require(std::abs(gain()-oldGains[j])<1e-4f,"Old recording session changed on recall");require(std::abs(ceiling()-(j<6?-1.5f:-3.f))<1e-4f,"Old limiter ceiling changed on recall");
+        p.applyFactory(7+j);require(std::abs(gain()-newGains[j])<1e-4f,"Explicit factory recalibration");require(std::abs(ceiling()-factoryCeiling)<1e-4f,"Explicit factory headroom");
      }}
     p.applyFactory(7);const auto received=skellcore::world::makeMusicalTuning(9,1,432.5);
     require(p.applyReceivedTuning(1,received)&&!p.slotOn(1),"Receive tuning must preserve Tune power");

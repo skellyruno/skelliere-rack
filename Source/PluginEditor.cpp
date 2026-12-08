@@ -617,11 +617,11 @@ void SlotComponent::resized() {
     const int w=getWidth(),h=getHeight();footRect=editing?Rectangle<int>(10,h-43,w-20,32):Rectangle<int>();
     if(type==Empty)return;
     // Single-row utility strip. Identity is engraved once on the faceplate.
-    powerBtn.setBounds(7,2,18,18);removeBtn.setBounds(w-25,2,18,18);
-    const int actionX=27,actionW=w-54;
+    powerBtn.setBounds(6,4,16,16);removeBtn.setBounds(w-22,4,16,16);
+    const int actionX=24,actionW=w-48;
     const bool both=advancedButton.isVisible()&&modulePresetButton.isVisible();
-    modulePresetButton.setBounds(actionX,3,both?actionW*2/3-2:actionW,16);
-    advancedButton.setBounds(both?actionX+actionW*2/3:actionX,3,both?actionW-actionW*2/3:actionW,16);
+    modulePresetButton.setBounds(actionX,5,both?actionW*2/3-2:actionW,13);
+    advancedButton.setBounds(both?actionX+actionW*2/3:actionX,5,both?actionW-actionW*2/3:actionW,13);
     advancedButton.getProperties().set("moduleHeader",true);modulePresetButton.getProperties().set("moduleHeader",true);modulePresetButton.getProperties().set("modulePreset",true);
     soloBtn.setBounds(25,h-38,27,23);leftBtn.setBounds(59,h-38,21,23);rightBtn.setBounds(84,h-38,21,23);
     artButton.setBounds(w-90,h-38,65,23);
@@ -774,7 +774,7 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         pg.setColour(ink);pg.setFont(font(11.5f,false).withExtraKerningFactor(.20f));
         pg.drawText("SKELL",18,31,w-36,17,juce::Justification::centred,false);
         pg.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultSerifFontName(),21.f,juce::Font::bold|juce::Font::italic)).withExtraKerningFactor(.045f));
-        const auto title=type==Skellay?juce::String("SKELLAY"):juce::String(displayName(type)).fromFirstOccurrenceOf(" ",false,false).toUpperCase();
+        const auto title=type==Delay?juce::String("TAPE ECHO"):type==Skellay?juce::String("SKELLAY"):juce::String(displayName(type)).fromFirstOccurrenceOf(" ",false,false).toUpperCase();
         pg.setColour(p.light?Colour(0xfff8e5c5).withAlpha(.60f):juce::Colours::black.withAlpha(.65f));
         pg.drawFittedText(title,Rectangle<int>(18,50,w-36,27),juce::Justification::centred,1);
         pg.setColour(ink);pg.drawFittedText(title,Rectangle<int>(18,49,w-36,27),juce::Justification::centred,1);
