@@ -231,6 +231,7 @@ int main(int argc, char** argv) {
     if(argc==2&&juce::String(argv[1])=="--bench-crypts")return benchmarkCrypts();
     if(argc==5&&juce::String(argv[1])=="--render-vocal")return renderHostVocal(argv[2],argv[3],juce::String(argv[4]).getIntValue());
     if(argc==5&&juce::String(argv[1])=="--render-rack-file")return renderHostVocal(argv[2],argv[3],-1,argv[4]);
+    if(argc==4&&juce::String(argv[1])=="--performance-film")return captureInteractionFilm(argv[3],argv[2]);
     const auto args=rackcapture::parse(std::vector<std::string>(argv+1,argv+argc));
     if(!args.error.empty()){std::fprintf(stderr,"%s\n",args.error.c_str());return 2;}
     if(args.interactionFilm)return captureInteractionFilm(args.output.c_str());

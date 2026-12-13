@@ -2,7 +2,20 @@
 
 // Test-only continuous capture, ported from the historical Motion staging
 // branch. Drives real parameter attachments and records the real processor.
-static int captureInteractionFilm(const char* directory) {
+static int captureInteractionFilm(const char* directory, const char* input = nullptr) {
+    // Opt-in private performance source, exactly four seconds of 48 kHz stereo
+    // float32. Validate before creating any evidence files. Default QA unchanged.
+    std::vector<float> performance;
+    if (input) {
+        constexpr std::size_t count = 192000 * 2;
+        std::ifstream stream(input, std::ios::binary | std::ios::ate);
+        if (!stream || stream.tellg() != std::streamoff(count * sizeof(float))) return 2;
+        performance.resize(count); stream.seekg(0);
+        if (!stream.read(reinterpret_cast<char*>(performance.data()), count * sizeof(float))) return 2;
+        double energy = 0;
+        for (float v : performance) { if (!std::isfinite(v) || std::abs(v) > 1.f) return 2; energy += double(v)*v; }
+        if (energy <= 1.e-8) return 2;
+    }
     juce::ScopedJuceInitialiser_GUI gui;
     auto storage=std::make_unique<SkellierProcessor>();auto& p=*storage;
     p.clearRack();
@@ -51,7 +64,7 @@ static int captureInteractionFilm(const char* directory) {
             for(int i=0;i<400;++i){
                 const double t=(frame*1600+chunk*400+i)/48000.;
                 const float x=float(.42*(.65+.35*std::sin(2*3.141592653589793*3*t))*std::sin(2*3.141592653589793*220*t));
-                for(int ch=0;ch<2;++ch){const float v=ch==0?x:.77f*x;block.setSample(ch,i,v);samples[size_t(2*i+ch)]=v;dryEnergy+=double(v)*v;}
+                for(int ch=0;ch<2;++ch){const float v=input?performance[size_t(2*(frame*1600+chunk*400+i)+ch)]:(ch==0?x:.77f*x);block.setSample(ch,i,v);samples[size_t(2*i+ch)]=v;dryEnergy+=double(v)*v;}
             }
             dry.write(reinterpret_cast<const char*>(samples.data()),sizeof(samples));
             midi.clear();p.processBlock(block,midi);
@@ -69,6 +82,13 @@ static int captureInteractionFilm(const char* directory) {
         changedFrames+=changed>0;previous=img;
         const auto name="frame-"+juce::String(frame).paddedLeft('0',4)+".png";
         if(!skellcore::ui::headless::writePng(img,output.getChildFile(name)))return 1;
+        if(input && frame<75){
+            // A genuine 2x rendering of the same attached effect; not an upscaled
+            // screenshot. Preserve the complete effect while its layout is stable.
+            const auto focus=comp->createComponentSnapshot(comp->getLocalBounds(),true,2.f);
+            const auto focusName="focus-"+juce::String(frame).paddedLeft('0',4)+".png";
+            if(!focus.isValid()||!skellcore::ui::headless::writePng(focus,output.getChildFile(focusName)))return 1;
+        }
         trace<<frame<<','<<frame/30.<<','<<parameter->getValue()<<','<<ui->isLibraryVisible()<<','<<changed<<'\n';
     }
     trace.close();audio.close();dry.close();
