@@ -1,4 +1,4 @@
-name: Skelliere Tune hero (capture only)
+name: Skelliere Noise Gate hero (capture only)
 on:
   push:
     branches: ['capture/skelliere-tune-hero-20261220']
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 5
       - name: Confirm and specialize the original capture scene
         shell: pwsh
         run: |
@@ -24,7 +24,7 @@ jobs:
           $file = Join-Path $PWD 'tools/SkelliereRackUiRendererMain.cpp'
           $source = [IO.File]::ReadAllText($file)
           $before = 'skl::SkellDemon,skl::SkellSSL,skl::SkellNoise,skl::SkellMixHead'
-          $after = 'skl::Tune,skl::SkellSSL,skl::SkellNoise,skl::SkellMixHead'
+          $after = 'skl::NoiseGateUnified,skl::Tune,skl::SkellSSL,skl::SkellMixHead'
           if ([regex]::Matches($source,[regex]::Escape($before)).Count -ne 1) { throw 'Unexpected source layout' }
           [IO.File]::WriteAllText($file, $source.Replace($before,$after), [Text.UTF8Encoding]::new($false))
       - name: Build the native JUCE editor renderer
@@ -49,13 +49,13 @@ jobs:
           & $exe.FullName --output $out --consolidated
           if ($LASTEXITCODE -ne 0) { throw 'Native capture failed' }
           New-Item -ItemType Directory -Path hero-only | Out-Null
-          Copy-Item (Join-Path $out 'mixhead_switches_150.png') hero-only/skelliere-tune-hero.png
-          python -c "import struct; from pathlib import Path; p=Path('hero-only/skelliere-tune-hero.png'); b=p.read_bytes(); assert b[:8]==bytes.fromhex('89504e470d0a1a0a') and struct.unpack('>II',b[16:24])==(1890,1263)"
+          Copy-Item (Join-Path $out 'mixhead_switches_150.png') hero-only/skelliere-noise-gate-hero.png
+          python -c "import struct; from pathlib import Path; p=Path('hero-only/skelliere-noise-gate-hero.png'); b=p.read_bytes(); assert b[:8]==bytes.fromhex('89504e470d0a1a0a') and struct.unpack('>II',b[16:24])==(1890,1263)"
           if ($LASTEXITCODE -ne 0) { throw 'Unexpected screenshot format' }
-          Get-FileHash hero-only/skelliere-tune-hero.png -Algorithm SHA256
+          Get-FileHash hero-only/skelliere-noise-gate-hero.png -Algorithm SHA256
       - uses: actions/upload-artifact@v4
         with:
-          name: skelliere-tune-hero-png
-          path: hero-only/skelliere-tune-hero.png
+          name: skelliere-noise-gate-hero-png
+          path: hero-only/skelliere-noise-gate-hero.png
           if-no-files-found: error
           retention-days: 7
