@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    branches-ignore: ['fix/fl-studio-rack-workflow-20261128']
+    branches-ignore: ['fix/fl-studio-rack-workflow-20261128', 'capture/skelliere-tune-hero-20261220']
     tags: ['**']
   pull_request:
   workflow_dispatch:

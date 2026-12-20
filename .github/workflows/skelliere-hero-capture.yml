@@ -1,0 +1,61 @@
+name: Skelliere Tune hero (capture only)
+on:
+  push:
+    branches: ['capture/skelliere-tune-hero-20261220']
+    paths: ['.github/skelliere-hero-capture.request']
+permissions:
+  contents: read
+jobs:
+  hero:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Confirm and specialize the original capture scene
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $blob = git rev-parse HEAD:tools/SkelliereRackUiRendererMain.cpp
+          $expected = git rev-parse 0f2b1a81a4a6bdcb5b3a640a6d049d4a5056e65f:tools/SkelliereRackUiRendererMain.cpp
+          if ($LASTEXITCODE -ne 0 -or $blob -ne $expected) { throw 'Capture source differs from the pinned candidate' }
+          $file = Join-Path $PWD 'tools/SkelliereRackUiRendererMain.cpp'
+          $source = [IO.File]::ReadAllText($file)
+          $before = 'skl::SkellDemon,skl::SkellSSL,skl::SkellNoise,skl::SkellMixHead'
+          $after = 'skl::Tune,skl::SkellSSL,skl::SkellNoise,skl::SkellMixHead'
+          if ([regex]::Matches($source,[regex]::Escape($before)).Count -ne 1) { throw 'Unexpected source layout' }
+          [IO.File]::WriteAllText($file, $source.Replace($before,$after), [Text.UTF8Encoding]::new($false))
+      - name: Build the native JUCE editor renderer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $juce = Join-Path $env:RUNNER_TEMP 'juce-8.0.12'
+          git clone --depth 1 --branch 8.0.12 https://github.com/juce-framework/JUCE.git $juce
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch pinned JUCE' }
+          if ((git -C $juce rev-parse HEAD) -ne '29396c22c93392d6738e021b83196283d6e4d850') { throw 'JUCE revision mismatch' }
+          cmake -S . -B build -A x64 "-DJUCE_PATH=$juce" -DSKELLIERE_BUILD_UI_RENDERER=ON -DSKELLIERE_NATIVE_IMPORTS=OFF
+          if ($LASTEXITCODE -ne 0) { throw 'Editor configure failed' }
+          cmake --build build --config Release --target SkelliereRackUIRenderer --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw 'Editor build failed' }
+      - name: Capture and verify the native editor frame
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-ChildItem build -Recurse -File -Filter SkelliereRackUIRenderer.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Native renderer not found' }
+          $out = Join-Path $env:RUNNER_TEMP 'hero-captures'
+          & $exe.FullName --output $out --consolidated
+          if ($LASTEXITCODE -ne 0) { throw 'Native capture failed' }
+          New-Item -ItemType Directory -Path hero-only | Out-Null
+          Copy-Item (Join-Path $out 'mixhead_switches_150.png') hero-only/skelliere-tune-hero.png
+          python -c "import struct; from pathlib import Path; p=Path('hero-only/skelliere-tune-hero.png'); b=p.read_bytes(); assert b[:8]==bytes.fromhex('89504e470d0a1a0a') and struct.unpack('>II',b[16:24])==(1890,1263)"
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected screenshot format' }
+          Get-FileHash hero-only/skelliere-tune-hero.png -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skelliere-tune-hero-png
+          path: hero-only/skelliere-tune-hero.png
+          if-no-files-found: error
+          retention-days: 7
