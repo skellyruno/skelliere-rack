@@ -10,12 +10,12 @@
 #include <cstring>
 #include <functional>
 
-#if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__) || defined(__aarch64__) || defined(_M_ARM64) // x86 SSE, or ARM64 through core/Simd.h (sse2neon)
+// The bundled Simd.h includes x86 intrinsics only. ARM uses the scalar path.
+#if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
 #include "core/Simd.h"
 #define skelly_CHORUS_MXCSR 1
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
 #include <cpuid.h>
-#include "core/Simd.h"
 #endif
 #endif
 

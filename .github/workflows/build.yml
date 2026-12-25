@@ -62,7 +62,8 @@ jobs:
         run: |
           root="$PWD"
           if [[ "$RUNNER_OS" == Windows ]]; then root=$(cygpath -m "$PWD"); fi
-          args=("-DCMAKE_CXX_FLAGS=-DSKELLIERE_SNAP_TRIAL=1 -I$root/build-crystal-input -I$root/SkellCore/include/SkellCore/backends/tune")
+          export CXXFLAGS="${CXXFLAGS:-} -DSKELLIERE_SNAP_TRIAL=1 -I$root/build-crystal-input -I$root/SkellCore/include/SkellCore/backends/tune"
+          args=()
           if [[ "$RUNNER_OS" == macOS ]]; then args+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"); fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSKELLIERE_BUILD_UI_RENDERER=OFF "${args[@]}"
       - name: Build
