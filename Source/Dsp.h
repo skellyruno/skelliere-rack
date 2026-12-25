@@ -5,8 +5,12 @@
 #include <JuceHeader.h>
 #include <SkellCore/Core.h>
 #include <SkellCore/backends/SkellyTuneBackend.h>
+#if defined(SKELLIERE_SNAP_TRIAL)
+#include <SnapCore.h>
+#endif
 #include <SkellCore/backends/deesser/PhraseAwareDetector.h>
 #include "Modules.h"
+#include "SlotDelayStorage.h"
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -60,19 +64,50 @@ struct Biquad {
     }
 };
 
+// Each slot can reuse its delay history allocation between mutually exclusive
+// modules. All lines belonging to one module receive disjoint slices; no
+// allocation or ownership changes occur in the audio callback.
 struct DelayLine {
-    std::vector<float> buf; int w = 0;
-    void prepare(int size) { buf.assign((size_t) std::max(8, size), 0.0f); w = 0; }
-    void clear() { std::fill(buf.begin(), buf.end(), 0.0f); w = 0; }
-    inline void write(float x) { buf[(size_t) w] = x; if (++w >= (int) buf.size()) w = 0; }
-    inline float read(float d) const {  // d samples behind the last written sample, linear interpolation
-        const int n = (int) buf.size();
-        d = std::clamp(d, 1.0f, (float) (n - 2));
-        const int i = (int) d; const float fr = d - (float) i;
-        int p0 = w - 1 - i; if (p0 < 0) p0 += n;
-        int p1 = p0 - 1; if (p1 < 0) p1 += n;
-        return buf[(size_t) p0] * (1 - fr) + buf[(size_t) p1] * fr;
+    void prepare(int size) {
+        count=std::max(8,size);
+        if(auto* arena=preparingSlotDelayArena){storage=arena->storage;offset=arena->reserve(std::size_t(count));}
+        else {storage=std::make_shared<SlotDelayArena::Storage>(std::size_t(count),0.f);offset=0;}
+        clear();
     }
+    // History is invalid until overwritten after a reset. This is equivalent
+    // to clearing every sample but avoids large callback-time memset spikes.
+    void clear() noexcept {w=0;valid=0;}
+    int size() const noexcept {return count;}
+    inline void write(float x) noexcept {(*storage)[offset+std::size_t(w)]=x;if(++w>=count)w=0;if(valid<count)++valid;}
+    // Preserve the newest complete ring even if the incoming block exceeds it.
+    void writeBlock(const float* input,int n) noexcept {
+        if(n<=0)return;
+        if(n>=count){const int skipped=n-count;w=int((std::int64_t(w)+skipped)%count);input+=skipped;n=count;}
+        const int first=std::min(n,count-w);
+        auto* data=storage->data()+offset;
+        std::copy_n(input,first,data+w);
+        if(n>first)std::copy_n(input+first,n-first,data);
+        w=int((std::int64_t(w)+n)%count);valid+=std::min(n,count-valid);
+    }
+    inline float sampleBehind(int d) const noexcept {
+        if(d<0||d>=valid)return 0.f;
+        int p=w-1-d;if(p<0)p+=count;return (*storage)[offset+std::size_t(p)];
+    }
+    // Contiguous four-point read for pitch-shift interpolation. Keep the
+    // original logical-clear semantics near the warm-up and wrap boundaries.
+    inline std::array<float,4> fourBehind(int d) const noexcept {
+        if(d>=0 && d<=valid-4){
+            int p=w-1-d;if(p<0)p+=count;
+            if(p>=3){const auto* end=storage->data()+offset+std::size_t(p);return {end[0],end[-1],end[-2],end[-3]};}
+        }
+        return {sampleBehind(d),sampleBehind(d+1),sampleBehind(d+2),sampleBehind(d+3)};
+    }
+    inline float read(float d) const noexcept {
+        d=std::clamp(d,1.f,float(count-2));const int i=int(d);const float fr=d-float(i);
+        return sampleBehind(i)*(1-fr)+sampleBehind(i+1)*fr;
+    }
+private:
+    std::shared_ptr<SlotDelayArena::Storage> storage;std::size_t offset=0;int count=0,w=0,valid=0;
 };
 
 // ---------------------------------------------------------------- latency-aligned rack bypass
@@ -92,6 +127,7 @@ public:
         for (int ch = 0; ch < channels; ++ch) {
             auto& line = lines[ch];
             float* data = b.getWritePointer(ch);
+            if(!bypass||delay==0){line.writeBlock(data,b.getNumSamples());continue;}
             for (int i = 0; i < b.getNumSamples(); ++i) {
                 const float input = data[i];
                 line.write(input);
@@ -346,8 +382,9 @@ public:
         }
     }
 private:
-    double sr = 48000; skellcore::FDNReverb fdn; DelayLine pre[2];
+    double sr = 48000; skellcore::FDNReverbStorage<SlotHistoryVector> fdn; DelayLine pre[2];
 };
+
 
 // ---------------------------------------------------------------- Limiter (zero latency)
 class Brick final : public ModuleBase {
@@ -402,17 +439,34 @@ class SkellyTune final : public ModuleBase {
 public:
     void prepare(double s, int maxBlock, int channels) override {
         maxBlock_ = std::max(1, maxBlock); ch_ = std::clamp(channels, 1, 2);
+#if defined(SKELLIERE_SNAP_TRIAL)
+        snapEngine.prepare(s, ch_);
+        // Snap's minimum profile reports zero, but the dry tap still has a delay.
+        snapSettings.mode = SKELLIERE_SNAP_TRIAL;
+        snapSettings.latencyMs = 0.1;
+        snapEngine.setParams(snapSettings);
+        lat = snapEngine.actualDelaySamples();
+        for (auto& line : dry) line.prepare(lat + 1);
+        reset();
+#else
         tuner.prepare(s, ch_);
-        scratch.assign((size_t) maxBlock_ * 2, 0.0f);
         lat = tuner.latencySamples(); lastValid = false;
+#endif
     }
-    void reset() override { tuner.reset(); lastValid = false; }
+    void reset() override {
+#if defined(SKELLIERE_SNAP_TRIAL)
+        snapEngine.reset();
+        for (auto& line : dry) line.clear();
+#else
+        tuner.reset(); lastValid = false;
+#endif
+    }
     int latency() const override { return lat; }
     void setReferenceA(float hz) noexcept { referenceA=std::clamp(std::isfinite(hz)?hz:440.f,400.f,480.f); }
     void setHumanize(float v) noexcept { humanize=std::isfinite(v)?std::clamp(v,0.f,1.f):0.f; }
     void process(juce::AudioBuffer<float>& b, const float* k, bool active) override {
         const int ch = std::min(ch_, b.getNumChannels());
-        skelly::Parameters p = tuner.parameters();
+        skelly::Parameters p{};
         p.speedMs = realOf(Tune, 0, k);
         p.referenceA=referenceA;
         p.amount = realOf(Tune, 1, k);
@@ -421,17 +475,39 @@ public:
         p.mix = active ? realOf(Tune, 2, k) : 0.0f;   // off = fixed dry path, so latency never changes
         const int key = (int) realOf(Tune, 3, k), scale = (int) realOf(Tune, 4, k);
         p.pitchClasses = mask(key, scale);
+#if defined(SKELLIERE_SNAP_TRIAL)
+        auto settings = snapSettings;
+        settings.retuneMs = p.speedMs;
+        settings.amount = p.amount;
+        settings.humanize = p.flexCents;
+        settings.refHz = p.referenceA;
+        settings.mask = p.pitchClasses;
+        snapEngine.setParams(settings);
+        float* io[2] = {b.getWritePointer(0), ch > 1 ? b.getWritePointer(1) : nullptr};
+        for (int i = 0; i < b.getNumSamples(); ++i) {
+            for (int c = 0; c < ch; ++c) dry[c].write(io[c][i]);
+            float* frame[2] = {io[0]+i, ch > 1 ? io[1]+i : nullptr};
+            snapEngine.process(frame, ch, 1);
+            for (int c = 0; c < ch; ++c) {
+                const float delayed = dry[c].sampleBehind(lat);
+                io[c][i] = p.mix == 0.f || p.amount == 0.f ? delayed
+                    : delayed + p.mix * (io[c][i] - delayed);
+            }
+        }
+#else
         if (!lastValid || p.referenceA != last.referenceA || p.speedMs != last.speedMs || p.amount != last.amount || p.mix != last.mix || p.pitchClasses != last.pitchClasses || p.vibratoPreservation != last.vibratoPreservation || p.flexCents != last.flexCents) {
             tuner.setParameters(p); last = p; lastValid = true;
         }
         const int total = b.getNumSamples();
         for (int start = 0; start < total; start += maxBlock_) {
             const int n = std::min(maxBlock_, total - start);
-            const float* in[2] = {scratch.data(), scratch.data() + maxBlock_};
+            // RealtimeTuner explicitly supports aliasing: capture both input
+            // channels for each frame before writing either output channel.
             float* out[2] = {b.getWritePointer(0) + start, ch > 1 ? b.getWritePointer(1) + start : nullptr};
-            for (int c = 0; c < ch; ++c) std::copy(out[c], out[c] + n, scratch.data() + (size_t) c * (size_t) maxBlock_);
+            const float* in[2] = {out[0],out[1]};
             tuner.processBlock(in, out, n, ch);
         }
+#endif
     }
     static std::uint16_t mask(int key, int scale) {
         static const int major[7] = {0, 2, 4, 5, 7, 9, 11}, minor[7] = {0, 2, 3, 5, 7, 8, 10};
@@ -441,7 +517,14 @@ public:
         return m;
     }
 private:
-    skellcore::backends::SkellyTuneBackend tuner; std::vector<float> scratch;
+#if defined(SKELLIERE_SNAP_TRIAL)
+    static_assert(SKELLIERE_SNAP_TRIAL == 0 || SKELLIERE_SNAP_TRIAL == 1);
+    snap::Engine snapEngine;
+    snap::Params snapSettings;
+    DelayLine dry[2];
+#else
+    skellcore::backends::SkellyTuneBackend tuner;
+#endif
     float humanize=0.f, referenceA=440.f;
     skelly::Parameters last{}; bool lastValid = false; int maxBlock_ = 512, ch_ = 2, lat = 0;
 };

@@ -159,7 +159,7 @@ public:
         samples_.fill(0.0f); fir_.fill(0.0f);
         firIndex_ = 0; write_ = 0; downCount_ = 0; decimated_ = 0;
         sinceUpdate_ = 0; estimate_ = {}; useSlowWindow_ = false; window_ = fastWindow_;
-        initializedDifference_ = false; differenceAge_ = 0;
+        initializedDifference_ = false; differenceAge_ = 0; refreshLag_ = 1;
         stableHops_ = 0; stableLastF0_ = 0.0f;
     }
 
@@ -172,11 +172,11 @@ public:
         if (++downCount_ < factor_) return false;
         downCount_ = 0;
         float filtered = 0.0f;
-        int pos = firIndex_;
-        for (int i = 0; i < int(taps_.size()); ++i) {
-            filtered += taps_[i] * fir_[pos];
-            pos = (pos + 1) % int(fir_.size());
-        }
+        // Preserve the exact reduction order, but split the ring at its wrap
+        // instead of performing modulo for every tap.
+        const int tail = int(fir_.size()) - firIndex_;
+        for (int i = 0; i < tail; ++i) filtered += taps_[i] * fir_[firIndex_ + i];
+        for (int i = tail; i < int(taps_.size()); ++i) filtered += taps_[i] * fir_[i-tail];
         filteredPower_ = filteredPowerAlpha_ * filteredPower_ +
             (1.0 - filteredPowerAlpha_) * double(filtered)*filtered;
         // A few high-frequency harmonics can remain above the 33-tap FIR
@@ -201,8 +201,10 @@ public:
         const double wanted = std::clamp((humShare - .13)/.07,0.0,1.0);
         humBlend_ += humBlendStep_ * (wanted-humBlend_);
         const float detectorSample = float((1.0-humBlend_)*analysis + humBlend_*clean);
-        samples_[write_] = detectorSample;
-        write_ = (write_ + 1) & (int(samples_.size()) - 1);
+        // Mirror the fixed analysis ring so every causal window is contiguous.
+        // The audio history and hop schedule are unchanged.
+        samples_[write_] = samples_[write_+historySize_] = detectorSample;
+        write_ = (write_ + 1) & (historySize_ - 1);
         ++decimated_;
         if (++sinceUpdate_ < hop_) return false;
         sinceUpdate_ = 0;
@@ -227,7 +229,7 @@ public:
         if (window_ != selectedWindow) {
             window_ = selectedWindow;
             initializedDifference_ = false;
-            differenceAge_ = 0;
+            differenceAge_ = 0; refreshLag_ = 1;
         }
         estimate_ = analyze();
         // v0.8 out-of-band rejection: a strongly attenuated source above the
@@ -251,7 +253,7 @@ public:
 
 private:
     float past(int lag) const noexcept {
-        return samples_[(write_ - 1 - lag) & (int(samples_.size()) - 1)];
+        return samples_[historySize_ + write_ - 1 - lag];
     }
     PitchEstimate analyze() noexcept {
         if (decimated_ < uint64_t(window_ + highLag_ + 3)) return {};
@@ -265,7 +267,7 @@ private:
             // differences no longer describe the current ring after an early
             // return: force a complete recalculation on the next voiced hop.
             initializedDifference_ = false;
-            differenceAge_ = 0;
+            differenceAge_ = 0; refreshLag_ = 1;
             return {};
         }
 
@@ -276,25 +278,62 @@ private:
         // rather than O(window_*maxLag), with periodic exact recomputation to
         // avoid floating-point drift over long audio streams.
         // A full recomputation is also required on the first valid analysis.
-        const bool full = !initializedDifference_ || ++differenceAge_ >= 256;
+        const bool full = !initializedDifference_;
+        // Stagger drift refreshes over ordinary hops. At most one four-lag
+        // group is recomputed per fourth hop (<= 500 hops even at maxLag=500).
+        // Initial acquisition and window changes still require an exact full
+        // rebuild. No partial or stale lag estimates are exposed to CMND.
+        const int refresh = !full && (++differenceAge_ & 3) == 0 ? refreshLag_ : -1;
         difference_[0] = 0.0;
-        for (int lag = 1; lag <= highLag_; ++lag) {
-            double diff = full ? 0.0 : difference_[lag];
-            if (full) {
+        const float* newest = samples_.data() + historySize_ + write_ - 1;
+        // Four independent lag accumulators: compilers can vectorize across
+        // lags without changing the floating-point reduction order within
+        // any lag. In particular, the periodic full rebuild remains exact.
+        int lagIndex=1;
+        for (; lagIndex+3<=highLag_; lagIndex+=4) {
+            double d[4]{};
+            if (full || lagIndex == refresh) {
+                for (int j=0;j<window_;++j) {
+                    const double current=newest[-j];
+                    for (int lane=0;lane<4;++lane) {
+                        const double e=current-double(newest[-j-lagIndex-lane]);
+                        d[lane]+=e*e;
+                    }
+                }
+            } else {
+                for(int lane=0;lane<4;++lane)d[lane]=difference_[lagIndex+lane];
+                for(int j=0;j<hop_;++j) {
+                    const double current=newest[-j],old=newest[-window_-j];
+                    for(int lane=0;lane<4;++lane) {
+                        const double entered=current-double(newest[-j-lagIndex-lane]);
+                        const double departed=old-double(newest[-window_-j-lagIndex-lane]);
+                        d[lane]+=entered*entered-departed*departed;
+                    }
+                }
+            }
+            for(int lane=0;lane<4;++lane)difference_[lagIndex+lane]=std::max(0.0,d[lane]);
+        }
+        for (; lagIndex <= highLag_; ++lagIndex) {
+            const bool rebuild = full || (refresh > 0 && lagIndex >= refresh && lagIndex < refresh+4);
+            double diff = rebuild ? 0.0 : difference_[lagIndex];
+            if (rebuild) {
                 for (int j = 0; j < window_; ++j) {
-                    const double e = double(past(j)) - double(past(j + lag));
+                    const double e = double(newest[-j]) - double(newest[-j-lagIndex]);
                     diff += e*e;
                 }
             } else {
                 for (int j = 0; j < hop_; ++j) {
-                    const double entered = double(past(j)) - double(past(j+lag));
-                    const double departed = double(past(window_+j)) - double(past(window_+j+lag));
+                    const double entered = double(newest[-j]) - double(newest[-j-lagIndex]);
+                    const double departed = double(newest[-window_-j]) - double(newest[-window_-j-lagIndex]);
                     diff += entered*entered - departed*departed;
                 }
             }
-            difference_[lag] = std::max(0.0, diff);
+            difference_[lagIndex] = std::max(0.0, diff);
         }
-        if (full) { initializedDifference_ = true; differenceAge_ = 0; }
+        if (full) { initializedDifference_ = true; differenceAge_ = 0; refreshLag_ = 1; }
+        else if (refresh > 0) { refreshLag_ += 4; if (refreshLag_ > highLag_) refreshLag_ = 1; }
+        // Bound the hop counter even during long uninterrupted sessions.
+        differenceAge_ &= 3;
         double running = 0.0;
         cmnd_[0] = 1.0f;
         for (int lag = 1; lag <= highLag_; ++lag) {
@@ -367,10 +406,11 @@ private:
     double humBlend_=0.0, humBlendStep_=0.0;
     std::array<float,33> taps_{};
     std::array<float,33> fir_{};
-    std::array<float,4096> samples_{};
+    static constexpr int historySize_=4096;
+    std::array<float,2*historySize_> samples_{};
     std::array<double,512> difference_{};
     bool initializedDifference_ = false;
-    int differenceAge_ = 0;
+    int differenceAge_ = 0, refreshLag_ = 1;
     std::array<float,512> cmnd_{};
     PitchEstimate estimate_{};
 };

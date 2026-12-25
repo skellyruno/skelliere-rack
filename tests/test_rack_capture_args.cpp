@@ -9,5 +9,8 @@ int main(){using rackcapture::parse;
  assert(!parse({"--output"}).error.empty());
  assert(!parse({"--output","--full"}).error.empty());
  assert(!parse({"--output","a","--output","b"}).error.empty());
+ auto film=parse({"--interaction-film","--output","take"});assert(film.interactionFilm&&film.output=="take"&&film.error.empty());
+ assert(!parse({"--interaction-film","--full"}).error.empty());
+ assert(!parse({"--interaction-film","--interaction-film"}).error.empty());
  assert(!parse({"--nonsense"}).error.empty());
 }

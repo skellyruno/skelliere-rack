@@ -30,6 +30,9 @@ struct Settings
     double expThreshold = -30.0, expRange = 0.0, expRelease = 0.2; // console dB (-30 .. +10), dB, s
     bool expFast = false, gate = false;
     bool dynOn = true;
+    // Optional Rack audition: track detector history and release stale gain
+    // smoothly while dynamics controls pass through their neutral settings.
+    bool warmDynamics = false;
     bool filtersBeforeDynamics = true; // "split": the filters run before the dynamics (otherwise with the EQ)
     bool dynamicsAfterEq = false;      // "dynamics to channel out"
     // round 148: the console the settings drive — 0 the E-type channel of round 123, 1 the "4K" console measured on the

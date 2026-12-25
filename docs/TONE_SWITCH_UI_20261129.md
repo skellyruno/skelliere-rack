@@ -1,0 +1,17 @@
+# Skelliere rack tone and control polish — 2026-11-29
+
+Base: fb9a75d. User feedback: default 70%, native-looking scrollbar, stronger vocal tone, direct binary position selection, Noise Gate naming, MixHead metal controls, selective library icon improvements.
+
+## Implemented
+- Default 70%; retain explicit saved zoom, 63–150% allowed.
+- Direct label position for every binary switch, left/right for MixHead and SSL, top/bottom for other binary controls. Repeated clicks retain selected value. Same automation IDs, no DSP selector changes.
+- Chassis-matched recessed scrollbar, satin nickel carriage and engraved grip. MixHead uses the shared machined cap with larger horizontal detents and two visible labels; SSL displays both positions.
+- Rename visible Hush Gate to Skell Noise Gate; Hush Denoise remains separate. Review full 32-effect library and improve 15 icons (Noise Gate, Level, Soother, De-Esser, Exciter, Limiter, Tune, 76, Jet, MixHead, RubyQ, SSL, Hush Denoise, Tape Echo, Flang); preserve other designs and red Demon.
+- Seven main factory recipes: stronger first-stage Quad EQ (HPF +45 Hz, low -2.8 dB, low-mid -3.6 dB, presence +2.7 dB, high +5.2 dB), de-esser range reduced 1.5 dB, existing RubyQ before final limiter (130 Hz -1.5 dB, 350 Hz -1 dB, 6500 Hz +4 dB Forward Rap/Bright Pop and +6 dB others). Existing algorithms, serialized states, preset IDs and adlibs retained. Explicitly reloading a main factory preset adds a slot and moves its limiter by one slot.
+
+## Evidence
+- Four user FL exports: reference versus three mains, active-frame energy-normalized spectra (4096 STFT/1024 hop, relative -25 dB gate). Skelliere was substantially low-mid heavy and deficient in highs. Original reference over-range. Archived dry clip is not sufficiently aligned to supplied FL export; no claim of exact matched-source reference comparison.
+- 126 renders including baseline, 5 candidates per take/preset, 3 archived dry vocals x 7 mains, 44.1 kHz, 512 samples, 120 BPM, portable actual rack engine. Directional mismatch (RMS across 100–20000 Hz bands against mean observed FL tonal difference) 7.84 -> 2.99 dB (~62% reduction). Not an absolute FL match metric. Mean output -11.47 LUFS, highest estimated true peak -1.26 dBTP. Average relative band shifts: 40–100 Hz -5.76, 100–200 -1.46, 200–400 -1.69, 400–800 -1.32, 800–1600 +1.32, 1.6–3.2k +3.03, 3.2–6.4k +4.21, 6.4–12.8k +7.69, 12.8–20k +11.67 dB. 21 final recipe renders agree with selected candidates to residual <= -127.20 dB. Private audio not committed.
+- Complete portable suite passed; milestone preset ASan/UBSan 166 module settings and 17 factory renders passed.
+- Pinned offline JUCE kit checksum and dependency probe passed. Linux native renderer rebuilt with actual processor/editor; final renderer exit 0. Repeated switch selection validated against slider and attached host parameter; 70% default 882x589 and previous-size recall verified. 36 captures, full library scroll audit, visual recapture after enlarging MixHead caps and differentiating remaining meter-like badges. Compact SSL captions remain very small at 70%.
+- Windows exact-commit CI and physical FL listening/interaction still required. No release or merge.

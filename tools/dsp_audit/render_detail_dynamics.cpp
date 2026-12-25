@@ -1,0 +1,5 @@
+// Offline private audition of exact new module DSP; stereo float32 at 44100.
+#include "../../Source/DetailDynamics.h"
+#include <fstream>
+#include <cstdio>
+int main(int argc,char** argv){if(argc!=4)return 2;int t=std::atoi(argv[3]);if(t!=skl::UpwardComp&&t!=skl::PhraseRider)return 2;std::ifstream f(argv[1],std::ios::binary|std::ios::ate);if(!f||f.tellg()<=0||size_t(f.tellg())%8)return 3;std::vector<float> in(size_t(f.tellg())/4);f.seekg(0);f.read(reinterpret_cast<char*>(in.data()),in.size()*4);if(!f)return 3;skl::DetailDynamics d(t);d.prepare(44100,257,2);float knobs[6];for(int i=0;i<6;++i)knobs[i]=skl::defaultNorm(t,i);std::ofstream o(argv[2],std::ios::binary);for(size_t pos=0;pos<in.size()/2;pos+=257){const int n=int(std::min<size_t>(257,in.size()/2-pos));juce::AudioBuffer<float> b(2,n);for(int j=0;j<n;++j)for(int c=0;c<2;++c)b.getWritePointer(c)[j]=in[2*(pos+j)+c];d.process(b,knobs,true);for(int j=0;j<n;++j){float x[]={b.getWritePointer(0)[j],b.getWritePointer(1)[j]};if(!std::isfinite(x[0])||!std::isfinite(x[1]))return 4;o.write(reinterpret_cast<char*>(x),sizeof x);}}return !o;}

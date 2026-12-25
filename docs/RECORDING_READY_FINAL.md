@@ -1,0 +1,3 @@
+# Final vocal preset finishing pass
+
+Owner approved Recording Ready V5. This pass makes only final limiter input gain refinements based on the three-take V5 measurements: Forward Rap -0.5 dB, Underground Rap +0.6 dB, Intimate Vocal -0.8 dB, Intimate Whisper -1.5 dB, Wide Halo +1.5 dB. All other settings, factory IDs, native Flangus, tempo sync, gate and disabled Tune, UI and processor algorithms remain unchanged. Derived effect presets inherit the updated values. Compare the exact revision against the V5 renders and verify output peaks, recall and Windows build before promoting. No private recordings committed.

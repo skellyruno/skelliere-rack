@@ -6,6 +6,8 @@ concurrency:
 
 on:
   push:
+    branches-ignore: ['fix/fl-studio-rack-workflow-20261128']
+    tags: ['**']
     paths:
       - "SkellCore/**"
       - "tools/**"

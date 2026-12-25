@@ -1,0 +1,3 @@
+# Release candidate — final interface pass
+
+Owner approved the Recording Ready V5 sounds on 2026-11-28. Freeze all 14 vocal recipes and native DSP in this pass. Restore the header-anchored popup, use dark smoked chassis tones and engraved looping corner borders. Isolate the Windows tuning IPC header from editor translation units to avoid the Win32 Rectangle collision. Release gates: Windows VST3 build, real editor captures at supported scales, full twelve-slot processor regression, sustained multi-instance profiling, and physical FL Studio/key sender and receiver verification. Do not merge or publish until validated.

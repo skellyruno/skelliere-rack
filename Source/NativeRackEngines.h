@@ -1,11 +1,18 @@
 #pragma once
 #include "Dsp.h"
 #include "NativeControlSpec.h"
-#if SKELLIERE_NATIVE_IMPORTS
+#if SKELLIERE_SHARED_FLANG
+#include "SharedFlang/FlangDSP.h"
+#include "SharedFlang/NativeChorus/core/ChorusFx.h"
+#include "SharedFlang/NativeFlangus/SkellFlangusAdapter.h"
+#include "SharedFlang/ClassicChorusSettings.h"
+#elif SKELLIERE_NATIVE_IMPORTS
 #include <FlangDSP.h>
 #include <NativeChorus/core/ChorusFx.h>
 #include <NativeFlangus/SkellFlangusAdapter.h>
 #include <ClassicChorusSettings.h>
+#endif
+#if SKELLIERE_NATIVE_IMPORTS
 #include <native/Delay.h>
 #include <dsp/TempoClock.h>
 #include <dsp/SliceCapture.h>
@@ -14,7 +21,10 @@
 #include <dsp/GateShaper.h>
 #include <dsp/Crossfader.h>
 #include "NativeDelayModels.h"
+#include "DelayRenderTransition.h"
 #include "../research/NativeGlitchPattern.h"
+#endif
+#if SKELLIERE_SHARED_FLANG || SKELLIERE_NATIVE_IMPORTS
 namespace skl {
 inline float importedControl(int t,int i,const float* k) noexcept {
     return std::isfinite(k[i])?std::clamp(k[i],0.f,1.f):defaultNorm(t,i);
@@ -47,7 +57,7 @@ public:
     void process(juce::AudioBuffer<float>& b,const float* k,bool active) override {
         if(!ready||!b.getNumChannels()||!b.getNumSamples())return;
         const int mode=int(std::lround(importedControl(FlangNative,0,k)*3));
-        skellflang::Controls controls;controls.depth=importedControl(FlangNative,1,k);controls.speed=importedControl(FlangNative,2,k);controls.delay=importedControl(FlangNative,3,k);controls.spread=importedControl(FlangNative,4,k);
+        skellflang::Controls controls;controls.order=3;controls.depth=importedControl(FlangNative,1,k);controls.speed=importedControl(FlangNative,2,k);controls.delay=importedControl(FlangNative,3,k);controls.spread=importedControl(FlangNative,4,k);
         const float mix=importedControl(FlangNative,5,k),step=float(1./(.005*rate));
         if(!seeded){wet=active?mix:0;seeded=true;}
         if(selected!=mode){held=last;transition=selected<0?1.f:0.f;selected=mode;clock=0;
@@ -62,8 +72,13 @@ public:
             else if(mode==2){if((clock&15)==0)flangus.setState(flangusState(p.depth,p.speed,p.delay,p.spread));float a=x,c=y;flangus.process(&a,&c,1);v={a,c};}
             else v=bank.process(mode==1?1:7,x,y,p);
             ++clock;transition=std::min(1.f,transition+step);wet+=std::clamp((active?mix:0.f)-wet,-step,step);
-            for(int c=0;c<2;++c){v[c]=sane(v[c]);last[c]=held[c]+transition*(v[c]-held[c]);}
-            l[i]=wet==0?x:sane(x+wet*(last[0]-x));if(r)r[i]=wet==0?y:sane(y+wet*(last[1]-y));
+            // Fade the last wet residual, not a frozen full-scale audio sample.
+            // This keeps the direct signal tracking the input during switches.
+            const float dry[2]={x,y};
+            for(int c=0;c<2;++c){v[c]=sane(v[c]);const float residual=v[c]-dry[c];last[c]=transition==1.f?residual:held[c]+transition*(residual-held[c]);}
+            float left=last[0],right=last[1];
+            l[i]=wet==0?x:sane(x+wet*(r?left:.5f*(left+right)));
+            if(r)r[i]=wet==0?y:sane(y+wet*right);
         }
     }
 private:
@@ -71,6 +86,10 @@ private:
     std::array<float,2> last{},held{};skellflang::classicchorus::State chorusState{};
     skelly::fruitychorusfx::Engine chorus;skell::private_research::FlangusAdapter flangus;skellflang::EngineBank bank;skellflang::ControlSmoother smoother;
 };
+}
+#endif
+#if SKELLIERE_NATIVE_IMPORTS
+namespace skl {
 // Original Classic engine and its raw controls. Timing changes retain the
 // upstream non-live behaviour (clear on time change); no hidden substitution.
 inline SKELLdelay::Delay2State skellayRackState(const float* p) noexcept {
@@ -88,7 +107,10 @@ public:
         state=skellayRackState(p);engine=std::make_unique<SKELLdelay::Delay2Engine>(state,rate,tempo,1,true);engine->reserve(30.);
         advanced.prepare(int(sr),block,budget);for(auto& x:scratch)x.resize(size_t(advanced.maxBlock()));reset();
     }
-    void reset() override {seeded=false;wet=0;activeModel=-1;visibleModel.store(-1);last={};held={};fade=1;advanced.invalidate();if(engine)engine->restart(state,tempo,true);}
+    void reset() override {advanced.invalidate();activateSlot();}
+    // Leaving the slot already invalidates old advanced publications. Do not
+    // invalidate the new request prepared before the audio thread sees entry.
+    void activateSlot() noexcept {seeded=false;wet=0;renderTransition.reset();visibleModel.store(-1);/* First process seeds and resets the Classic history once. */}
     void setTempo(double bpm) noexcept override {tempo=std::clamp(std::isfinite(bpm)?bpm:120.,30.,300.);serviceTempo.store(tempo,std::memory_order_relaxed);}
     void setExtended(const NativeValues& v) noexcept {ext=v;}
     // One message-thread producer. A budget rejection keeps the current model.
@@ -124,21 +146,20 @@ public:
             for(int i=0;i<n;++i){a[i]=sane(l[start+i]);c[i]=r?sane(r[start+i]):a[i];}
             // Consume pending/retired engines even when Classic is selected.
             const bool ok=advanced.process(a,c,n,tempo,controls);const int actual=advanced.model();
-            const int mode=want==0?0:ok&&actual>0?actual:-1;
-            if(mode!=activeModel){held=last;fade=activeModel<0?1.f:0.f;activeModel=mode;}
+            const int mode=renderTransition.begin(want,ok,actual);
             visibleModel.store(mode,std::memory_order_relaxed);
             for(int i=0;i<n;++i){const float x=sane(l[start+i]),y=r?sane(r[start+i]):x;float oldL=x,oldR=y;engine->process(&oldL,&oldR,1);
                 const bool swap=mode==1&&next.v[6]==1;
                 const float vL=mode==0?oldL:mode>0?(swap?c[i]:a[i]):x,vR=mode==0?oldR:mode>0?(swap?a[i]:c[i]):y;
-                fade=std::min(1.f,fade+step);last={held[0]+fade*(vL-held[0]),held[1]+fade*(vR-held[1])};
+                const auto last=renderTransition.process(oldL,oldR,vL,vR,step);
                 wet+=std::clamp((active?p[5]:0.f)-wet,-step,step);const float w=mode<0?0.f:wet;
                 l[start+i]=w==0?x:sane(x+w*(last[0]*trim-x));if(r)r[start+i]=w==0?y:sane(y+w*(last[1]*trim-y));}
         }
     }
 private:
-    double rate=48000,tempo=120,previousTempo=120;float wet=0,fade=1;bool seeded=false;SKELLdelay::Delay2State state{};std::unique_ptr<SKELLdelay::Delay2Engine> engine;
+    double rate=48000,tempo=120,previousTempo=120;float wet=0;bool seeded=false;SKELLdelay::Delay2State state{};std::unique_ptr<SKELLdelay::Delay2Engine> engine;
     NativeValues ext=nativeDefaults();std::shared_ptr<native_delay::RackBudget> budget;native_delay::PreparedSlot advanced;
-    std::array<std::vector<float>,2> scratch;std::atomic<double> serviceTempo{120};std::atomic<int> visibleModel{-1},status{0};int activeModel=-1;std::array<float,2> last{},held{};bool draining=false;int drainFrames=0;
+    std::array<std::vector<float>,2> scratch;std::atomic<double> serviceTempo{120};std::atomic<int> visibleModel{-1},status{0};native_delay::RenderTransition renderTransition;bool draining=false;int drainFrames=0;
 };
 // Original gate/slice/reverse/trigger kernels from the tested candidate.
 class NativeGlitchRack final:public ModuleBase {

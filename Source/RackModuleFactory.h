@@ -1,8 +1,13 @@
 #pragma once
+#include "SkellayRack.h"
 #include "Dsp.h"
+#include "QuadResponse.h"
+#include "LookaheadLimiter.h"
 #include "ExtraRackModules.h"
 #include "RackCompressor.h"
 #include "RackProgramOpto.h"
+#include "VocalCompressor.h"
+#include "DetailDynamics.h"
 #include "AnalogRackModules.h"
 #include "NewColorModules.h"
 #include "RecoveredRackModules.h"
@@ -66,13 +71,7 @@ public:
 private:
     void updateFilters() {
         if(type_==Eq) {
-            float hp=realOf(Eq,0,current_);
-            filters_[0].highPass(sr_,hp);
-            hpMix_=std::clamp((hp-20)*.5f,0.0f,1.0f);
-            filters_[1].lowShelf(sr_,100,realOf(Eq,1,current_));
-            filters_[2].peaking(sr_,400,1,realOf(Eq,2,current_));
-            filters_[3].peaking(sr_,3000,1,realOf(Eq,3,current_));
-            filters_[4].highShelf(sr_,10000,realOf(Eq,4,current_));
+            hpMix_=configureQuadEq(filters_,sr_,current_);
         } else filters_[0].highShelf(sr_,realOf(Air,1,current_),realOf(Air,0,current_));
     }
     int type_,countdown_=0;
@@ -127,9 +126,28 @@ private:
 class UnavailableNativeModule final:public ModuleBase {
 public:void prepare(double,int,int) override{} void reset() override{} void process(juce::AudioBuffer<float>&,const float*,bool) override{}
 };
+class LookaheadBrick final:public ModuleBase {
+public:
+    void prepare(double sr,int,int) override {core.prepare(sr);reset();}
+    void reset() override {core.reset();meterValue.store(0);}
+    int latency() const override{return core.latency();}
+    float meter() const override{return meterValue.load(std::memory_order_relaxed);}
+    void process(juce::AudioBuffer<float>& b,const float* k,bool active) override {
+        if(b.getNumChannels()==0)return;
+        core.process(b.getWritePointer(0),b.getNumChannels()>1?b.getWritePointer(1):nullptr,b.getNumSamples(),db2g(realOf(LookaheadLimit,0,k)),db2g(realOf(LookaheadLimit,1,k)),realOf(LookaheadLimit,2,k),active);
+        meterValue.store(core.reduction(),std::memory_order_relaxed);
+    }
+private: LookaheadLimiter core;std::atomic<float> meterValue{0};
+};
 inline std::unique_ptr<ModuleBase> makeRackModule(int type) {
-#if SKELLIERE_NATIVE_IMPORTS
+    if(type==Skellay)return std::make_unique<SkellayRack>();
+    if(type==UpwardComp||type==PhraseRider)return std::make_unique<DetailDynamics>(type);
+    if(type==VocalComp)return std::make_unique<VocalCompressor>();
+    if(type==LookaheadLimit)return std::make_unique<LookaheadBrick>();
+#if SKELLIERE_NATIVE_IMPORTS || SKELLIERE_SHARED_FLANG
     if(type==FlangNative)return std::make_unique<NativeFlangRack>();
+#endif
+#if SKELLIERE_NATIVE_IMPORTS
     if(type==DelayNative)return std::make_unique<NativeDelayRack>();
     if(type==GlitchNative)return std::make_unique<NativeGlitchRack>();
 #else
@@ -141,7 +159,8 @@ inline std::unique_ptr<ModuleBase> makeRackModule(int type) {
     if(hasAdvancedEngine(type))return std::make_unique<AdvancedRackModule>(type);
     if(type>=VoxRider&&type<kNumRackTypes)return std::make_unique<ConsolidatedModule>(type);
     if(type==SkellNoise)return std::make_unique<RackNoiseReducer>();
-    if(type==SkellDope||type==SkellMixHead||type==SkellRubyQ)return std::make_unique<NewColorModule>(type);
+    if(type==SkellDope)return std::make_unique<NewColorModule>(type);
+    if(type==SkellMixHead||type==SkellRubyQ)return std::make_unique<NewColorModule>(type);
     if(type==SkellDeEsserFX)return std::make_unique<SkellClassicDeEsserModule>();
     if(type==SkellAirFX)return std::make_unique<SkellAirModule>();
     if(type==Eq || type==Air) return std::make_unique<SmoothedTone>(type);
