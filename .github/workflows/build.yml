@@ -52,14 +52,11 @@ jobs:
       - name: Recover pinned Crystal trial engine
         shell: bash
         run: |
-          git init -q "$RUNNER_TEMP/playground"
-          git -C "$RUNNER_TEMP/playground" fetch --depth 1 https://github.com/skellyruno/skelltune-playground.git 1289efb9fe0af387264600e969efd5c643b12deb
-          git -C "$RUNNER_TEMP/playground" checkout --detach FETCH_HEAD
           git init -q "$RUNNER_TEMP/snap"
           git -C "$RUNNER_TEMP/snap" fetch --depth 1 https://github.com/skellyruno/skell-snap.git 8a4876259ebf30dd100204be1cf9beae2c3b5f03
           git -C "$RUNNER_TEMP/snap" -c core.autocrlf=false checkout --detach FETCH_HEAD
           mkdir -p build-crystal-input
-          python "$RUNNER_TEMP/playground/tools/recover_snap_core.py" "$RUNNER_TEMP/snap" build-crystal-input/SnapCore.h
+          python tools/prepare_crystal.py "$RUNNER_TEMP/snap" build-crystal-input/SnapCore.h
       - name: Configure
         shell: bash
         run: |
