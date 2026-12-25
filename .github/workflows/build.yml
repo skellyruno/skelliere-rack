@@ -38,8 +38,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - os: windows-latest
+            runner: windows-latest
+          - os: macos-latest
+            runner: macos-latest
+          # Keep the existing artifact key while pinning the Linux ABI baseline.
+          - os: ubuntu-latest
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -76,14 +83,31 @@ jobs:
           mkdir -p out
           root=build/SkellierRack_artefacts/Release
           cp -R "$root/VST3/Skelliere Rack.vst3" out/
-          case "$RUNNER_OS" in
-            Windows) cp "$root/Standalone/Skelliere Rack.exe" out/ ;;
-            macOS)
-              cp -R "$root/AU/Skelliere Rack.component" "$root/Standalone/Skelliere Rack.app" out/
-              ;;
-            Linux) cp "$root/Standalone/Skelliere Rack" out/ ;;
-          esac
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            cp -R "$root/AU/Skelliere Rack.component" out/
+          fi
           git rev-parse HEAD > out/SOURCE_COMMIT.txt
+      - name: Validate plugin-only output inventory
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path("out")
+          expected = {"SOURCE_COMMIT.txt", "Skelliere Rack.vst3"}
+          if os.environ["RUNNER_OS"] == "macOS":
+              expected.add("Skelliere Rack.component")
+          actual = {p.name for p in root.iterdir()}
+          if actual != expected:
+              raise SystemExit(f"Plugin-only inventory mismatch: expected {sorted(expected)}, got {sorted(actual)}")
+          for name in expected - {"SOURCE_COMMIT.txt"}:
+              if not (root / name).is_dir():
+                  raise SystemExit(f"Incomplete plugin bundle: {name}")
+          PY
+      - name: Validate Linux ABI baseline before packaging
+        if: runner.os == 'Linux'
+        shell: bash
+        run: python tools/check_linux_abi.py 'out/Skelliere Rack.vst3/Contents/x86_64-linux/Skelliere Rack.so'
       - name: Validate Windows VST3 with pluginval 1.0.4
         if: runner.os == 'Windows'
         shell: pwsh

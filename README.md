@@ -20,7 +20,7 @@ The VST3 manufacturer and plugin identifiers (`SkAu` / `SkRk`), existing paramet
 
 ## Build and test
 
-Use CMake 3.22+, a C++17 toolchain, and pinned JUCE 8.0.12. Windows x64 VST3 is the distribution target; Linux VST3 is used for local QA. Other CMake targets are not release-validated by the current CI. Reuse the verified local source and dependency cache instead of fetching a new JUCE copy:
+Use CMake 3.22+, a C++17 toolchain, and pinned JUCE 8.0.12. The builds are plugin-only: Windows and Linux x64 VST3, and macOS universal VST3 plus AU. No standalone target or package. Windows x64 VST3 is the initial beta target; Mac/Linux remain owner QA until native validation. Linux QA targets a pinned Ubuntu 24.04 runner, with an explicit ELF ABI gate before packaging; this is not a guarantee of compatibility on every distribution. Reuse the verified local source and dependency cache instead of fetching a new JUCE copy:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJUCE_PATH=/path/to/JUCE-8.0.12 -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DSKELLIERE_BUILD_UI_RENDERER=ON

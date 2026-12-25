@@ -13,7 +13,7 @@ endif()
 add_subdirectory(SkellCore)
 option(SKELLIERE_NATIVE_IMPORTS "Enable owner-supplied native Flang, Skellay and Glitch engines" OFF)
 
-set(SKELLIERE_FORMATS VST3 Standalone)
+set(SKELLIERE_FORMATS VST3)
 if(APPLE)
   list(APPEND SKELLIERE_FORMATS AU)
 endif()
