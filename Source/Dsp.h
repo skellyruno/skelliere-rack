@@ -5,6 +5,9 @@
 #include <JuceHeader.h>
 #include <SkellCore/Core.h>
 #include <SkellCore/backends/SkellyTuneBackend.h>
+#if defined(SKELLIERE_SNAP_TRIAL)
+#include <SnapCore.h>
+#endif
 #include <SkellCore/backends/deesser/PhraseAwareDetector.h>
 #include "Modules.h"
 #include "SlotDelayStorage.h"
@@ -436,16 +439,34 @@ class SkellyTune final : public ModuleBase {
 public:
     void prepare(double s, int maxBlock, int channels) override {
         maxBlock_ = std::max(1, maxBlock); ch_ = std::clamp(channels, 1, 2);
+#if defined(SKELLIERE_SNAP_TRIAL)
+        snapEngine.prepare(s, ch_);
+        // Snap's minimum profile reports zero, but the dry tap still has a delay.
+        snapSettings.mode = SKELLIERE_SNAP_TRIAL;
+        snapSettings.latencyMs = 0.1;
+        snapEngine.setParams(snapSettings);
+        lat = snapEngine.actualDelaySamples();
+        for (auto& line : dry) line.prepare(lat + 1);
+        reset();
+#else
         tuner.prepare(s, ch_);
         lat = tuner.latencySamples(); lastValid = false;
+#endif
     }
-    void reset() override { tuner.reset(); lastValid = false; }
+    void reset() override {
+#if defined(SKELLIERE_SNAP_TRIAL)
+        snapEngine.reset();
+        for (auto& line : dry) line.clear();
+#else
+        tuner.reset(); lastValid = false;
+#endif
+    }
     int latency() const override { return lat; }
     void setReferenceA(float hz) noexcept { referenceA=std::clamp(std::isfinite(hz)?hz:440.f,400.f,480.f); }
     void setHumanize(float v) noexcept { humanize=std::isfinite(v)?std::clamp(v,0.f,1.f):0.f; }
     void process(juce::AudioBuffer<float>& b, const float* k, bool active) override {
         const int ch = std::min(ch_, b.getNumChannels());
-        skelly::Parameters p = tuner.parameters();
+        skelly::Parameters p{};
         p.speedMs = realOf(Tune, 0, k);
         p.referenceA=referenceA;
         p.amount = realOf(Tune, 1, k);
@@ -454,6 +475,26 @@ public:
         p.mix = active ? realOf(Tune, 2, k) : 0.0f;   // off = fixed dry path, so latency never changes
         const int key = (int) realOf(Tune, 3, k), scale = (int) realOf(Tune, 4, k);
         p.pitchClasses = mask(key, scale);
+#if defined(SKELLIERE_SNAP_TRIAL)
+        auto settings = snapSettings;
+        settings.retuneMs = p.speedMs;
+        settings.amount = p.amount;
+        settings.humanize = p.flexCents;
+        settings.refHz = p.referenceA;
+        settings.mask = p.pitchClasses;
+        snapEngine.setParams(settings);
+        float* io[2] = {b.getWritePointer(0), ch > 1 ? b.getWritePointer(1) : nullptr};
+        for (int i = 0; i < b.getNumSamples(); ++i) {
+            for (int c = 0; c < ch; ++c) dry[c].write(io[c][i]);
+            float* frame[2] = {io[0]+i, ch > 1 ? io[1]+i : nullptr};
+            snapEngine.process(frame, ch, 1);
+            for (int c = 0; c < ch; ++c) {
+                const float delayed = dry[c].sampleBehind(lat);
+                io[c][i] = p.mix == 0.f || p.amount == 0.f ? delayed
+                    : delayed + p.mix * (io[c][i] - delayed);
+            }
+        }
+#else
         if (!lastValid || p.referenceA != last.referenceA || p.speedMs != last.speedMs || p.amount != last.amount || p.mix != last.mix || p.pitchClasses != last.pitchClasses || p.vibratoPreservation != last.vibratoPreservation || p.flexCents != last.flexCents) {
             tuner.setParameters(p); last = p; lastValid = true;
         }
@@ -466,6 +507,7 @@ public:
             const float* in[2] = {out[0],out[1]};
             tuner.processBlock(in, out, n, ch);
         }
+#endif
     }
     static std::uint16_t mask(int key, int scale) {
         static const int major[7] = {0, 2, 4, 5, 7, 9, 11}, minor[7] = {0, 2, 3, 5, 7, 8, 10};
@@ -475,7 +517,14 @@ public:
         return m;
     }
 private:
+#if defined(SKELLIERE_SNAP_TRIAL)
+    static_assert(SKELLIERE_SNAP_TRIAL == 0 || SKELLIERE_SNAP_TRIAL == 1);
+    snap::Engine snapEngine;
+    snap::Params snapSettings;
+    DelayLine dry[2];
+#else
     skellcore::backends::SkellyTuneBackend tuner;
+#endif
     float humanize=0.f, referenceA=440.f;
     skelly::Parameters last{}; bool lastValid = false; int maxBlock_ = 512, ch_ = 2, lat = 0;
 };

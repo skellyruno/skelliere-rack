@@ -734,13 +734,13 @@ int main(int argc, char** argv) {
         visit(editor,[&](juce::Component& c){if(auto* slot=dynamic_cast<skl::ui::SlotComponent*>(&c)){slot->rebuild();slot->setArtworkChoice(1);if(slot->currentType()==type)target=slot;}});
         if(!target)return 1;
         const auto area=target->artworkMotionBounds();if(area.isEmpty())return 1;
-        auto capture=[&](int i){auto im=target->createComponentSnapshot(area,true,2.f);auto f=motionOutput.getChildFile("module-"+juce::String(type)+"-"+juce::String(i)+".png");f.deleteFile();juce::FileOutputStream stream(f);juce::PNGImageFormat png;if(!im.isValid()||!stream.openedOk()||!png.writeImageToStream(im,stream))return juce::Image{};return im;};
+        auto capture=[&](int i){auto im=target->createComponentSnapshot(area,true,2.f,juce::SoftwareImageType());auto f=motionOutput.getChildFile("module-"+juce::String(type)+"-"+juce::String(i)+".png");f.deleteFile();juce::FileOutputStream stream(f);juce::PNGImageFormat png;if(!im.isValid()||!stream.openedOk()||!png.writeImageToStream(im,stream))return juce::Image{};return im;};
         auto a=capture(0);if(!a.isValid())return 1;
         const int frames=args.full?47:12;
         for(int i=1;i<=frames;++i){target->advanceArtworkMotion(.1f,true,true,.75f);if((args.full||i==frames)&&!capture(i).isValid())return 1;}
-        auto b=target->createComponentSnapshot(area,true,2.f);
+        auto b=target->createComponentSnapshot(area,true,2.f,juce::SoftwareImageType());
         target->advanceArtworkMotion(.1f,false,true,0.f);target->advanceArtworkMotion(.1f,true,false,0.f);
-        auto c=target->createComponentSnapshot(area,true,2.f);
+        auto c=target->createComponentSnapshot(area,true,2.f,juce::SoftwareImageType());
         int delta=0,unstable=0;
         for(int y=0;y<a.getHeight();++y)for(int x=0;x<a.getWidth();++x){delta+=a.getPixelAt(x,y)!=b.getPixelAt(x,y);unstable+=b.getPixelAt(x,y)!=c.getPixelAt(x,y);}
         if(delta<20||unstable){std::fprintf(stderr,"Artwork motion %d failed: %d changed, %d unstable\n",type,delta,unstable);return 1;}

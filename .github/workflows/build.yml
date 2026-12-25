@@ -35,27 +35,57 @@ jobs:
 
   plugin:
     needs: dsp-tests
-    # Windows is the only active plugin distribution target.
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev
+      - name: Recover pinned Crystal trial engine
+        shell: bash
+        run: |
+          git init -q "$RUNNER_TEMP/playground"
+          git -C "$RUNNER_TEMP/playground" fetch --depth 1 https://github.com/skellyruno/skelltune-playground.git 1289efb9fe0af387264600e969efd5c643b12deb
+          git -C "$RUNNER_TEMP/playground" checkout --detach FETCH_HEAD
+          git init -q "$RUNNER_TEMP/snap"
+          git -C "$RUNNER_TEMP/snap" fetch --depth 1 https://github.com/skellyruno/skell-snap.git 8a4876259ebf30dd100204be1cf9beae2c3b5f03
+          git -C "$RUNNER_TEMP/snap" -c core.autocrlf=false checkout --detach FETCH_HEAD
+          mkdir -p build-crystal-input
+          python "$RUNNER_TEMP/playground/tools/recover_snap_core.py" "$RUNNER_TEMP/snap" build-crystal-input/SnapCore.h
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSKELLIERE_BUILD_UI_RENDERER=OFF
+        shell: bash
+        run: |
+          root="$PWD"
+          if [[ "$RUNNER_OS" == Windows ]]; then root=$(cygpath -m "$PWD"); fi
+          args=("-DCMAKE_CXX_FLAGS=-DSKELLIERE_SNAP_TRIAL=1 -I$root/build-crystal-input -I$root/SkellCore/include/SkellCore/backends/tune")
+          if [[ "$RUNNER_OS" == macOS ]]; then args+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"); fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSKELLIERE_BUILD_UI_RENDERER=OFF "${args[@]}"
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 2
       - name: Normalize and validate VST3 moduleinfo
         run: python tools/fix_vst3_moduleinfo.py build
       - name: Collect plugin
         shell: bash
         run: |
           mkdir -p out
-          find build -maxdepth 6 -name "*.vst3" -exec cp -R {} out/ \;
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SkellierRack-windows-latest
-          path: out
+          root=build/SkellierRack_artefacts/Release
+          cp -R "$root/VST3/Skelliere Rack.vst3" out/
+          case "$RUNNER_OS" in
+            Windows) cp "$root/Standalone/Skelliere Rack.exe" out/ ;;
+            macOS)
+              cp -R "$root/AU/Skelliere Rack.component" "$root/Standalone/Skelliere Rack.app" out/
+              ;;
+            Linux) cp "$root/Standalone/Skelliere Rack" out/ ;;
+          esac
+          git rev-parse HEAD > out/SOURCE_COMMIT.txt
       - name: Validate Windows VST3 with pluginval 1.0.4
         if: runner.os == 'Windows'
         shell: pwsh
@@ -69,6 +99,17 @@ jobs:
           New-Item -ItemType Directory -Force validation | Out-Null
           & $exe.FullName --strictness-level 5 --validate $vst.FullName 2>&1 | Tee-Object validation/pluginval.txt
           if ($LASTEXITCODE -ne 0) { throw "pluginval failed: $LASTEXITCODE" }
+      - name: Package test build with executable permissions intact
+        shell: bash
+        run: |
+          archive="Skelliere-Rack-${{ matrix.os }}.tar.gz"
+          tar -czf "$archive" -C out .
+          python -c 'import hashlib, pathlib, sys; p=pathlib.Path(sys.argv[1]); print(hashlib.sha256(p.read_bytes()).hexdigest(), p.name)' "$archive" > "$archive.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SkellierRack-${{ matrix.os }}
+          path: Skelliere-Rack-*.tar.gz*
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Windows'
         with:

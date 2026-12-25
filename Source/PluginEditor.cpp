@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include <SkellCore/ReleaseUpdates.h>
 #include "MeterCalibration.h"
 #include "AdvancedPanel.h"
 #include "NativePanel.h"
@@ -1667,6 +1668,13 @@ RackUI::RackUI(SkellierProcessor& p)
         });
     };
     addAndMakeVisible(scaleBtn);addAndMakeVisible(outputOptions);
+    addAndMakeVisible(updateBtn);
+    updateBtn.setComponentID("rack.update");
+    updateBtn.setTooltip("Open Skelliere Rack updates on skellr.uno");
+    updateBtn.onClick = [this] {
+        if (!skellcore::openReleasePage(juce::URL("https://skellr.uno/skelliere/updates")))
+            say("Could not open the release page");
+    };
     addChildComponent(themeBtn);themeBtn.setComponentID("rack.theme");themeBtn.setTooltip("Choose a finish for the entire rack");
     themeBtn.onClick=[this]{
         juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
@@ -1718,7 +1726,7 @@ RackUI::RackUI(SkellierProcessor& p)
     addChildComponent(stripDrawer);
     addAndMakeVisible(stripsToggle);addAndMakeVisible(editToggle);
     editToggle.setClickingTogglesState(true);editToggle.getProperties().set("plain",true);
-    editToggle.setTooltip("Show rack editing, snapshots, undo/redo, finishes and zoom controls");
+    editToggle.setTooltip("Show snapshots, finishes, sizing, levels and updates");
     editToggle.onClick=[this]{setEditMode(editToggle.getToggleState());};
     stripsToggle.setComponentID("rack.strips.toggle");stripsToggle.setClickingTogglesState(true);stripsToggle.getProperties().set("plain",true);
     stripsToggle.onClick=[this]{stripDrawer.setVisible(stripsToggle.getToggleState());if(stripDrawer.isVisible()){rebuildStripButtons();stripDrawer.toFront(false);}};
@@ -1993,7 +2001,7 @@ void RackUI::timerCallback() {
 
 void RackUI::setEditMode(bool enabled) {
     editing=enabled;editToggle.setToggleState(enabled,juce::dontSendNotification);
-    for(auto* b:{&snapA,&snapB,&snapCopy,&undoBtn,&redoBtn,&stripsToggle})b->setVisible(enabled);
+    for(auto* b:{&snapA,&snapB,&snapCopy,&stripsToggle,&updateBtn})b->setVisible(enabled);
     clearBtn.setVisible(true);
     scaleBtn.setVisible(enabled);outputOptions.setVisible(enabled);themeBtn.setVisible(enabled);
     if(!enabled)closeStripDrawer();
@@ -2101,12 +2109,16 @@ bool RackUI::libraryLayoutIsValid() const {
 void RackUI::resized() {
     prevPreset.setBounds(446,15,39,36);presetBox.setBounds(487,15,195,36);nextPreset.setBounds(686,15,39,36);
     inKnob.setBounds(780,4,115,59);meters.setBounds(898,13,187,39);outKnob.setBounds(1093,4,148,59);
-    lcd.setBounds(editing?24:30,67,editing?225:830,28);
+    lcd.setBounds(editing?24:30,67,editing?225:730,28);
     snapA.setBounds(260,66,30,27);snapB.setBounds(293,66,30,27);snapCopy.setBounds(327,66,49,27);
-    undoBtn.setBounds(391,66,51,27);redoBtn.setBounds(445,66,51,27);clearBtn.setBounds(editing?499:881,66,61,27);
+    undoBtn.setBounds(editing?391:770,66,51,27);
+    redoBtn.setBounds(editing?445:824,66,51,27);
+    clearBtn.setBounds(editing?499:881,66,61,27);
     stripsToggle.setBounds(567,66,69,27);themeBtn.setBounds(642,66,69,27);bypassBtn.setBounds(editing?827:1062,66,76,27);
     editToggle.setBounds(editing?911:1150,66,editing?81:87,27);
-    scaleBtn.setBounds(1005,66,92,27);outputOptions.setBounds(1105,66,126,27);
+    scaleBtn.setBounds(1005,66,62,27);
+    outputOptions.setBounds(1073,66,76,27);
+    updateBtn.setBounds(1155,66,76,27);
     stripDrawer.setBounds(8,105,1244,49);
     stripsLabel.setBounds(10,9,104,30);defaultStrip.setBounds(116,9,82,30);
     for(int k=0;k<stripButtons.size();++k)stripButtons[k]->setBounds(203+k*110,9,105,30);
@@ -2153,6 +2165,10 @@ void RackUI::paintChassis(Graphics& g) {
     g.setColour(Colour(0xfff4e5c8));g.setFont(font(24.f,true).withExtraKerningFactor(.065f));
     g.setColour(juce::Colours::black.withAlpha(.75f));g.drawFittedText("SKELLIERE RACK",Rectangle<int>(65,11,349,43),juce::Justification::centredLeft,1);
     g.setColour(Colour(0xfff4e5c8));g.drawFittedText("SKELLIERE RACK",Rectangle<int>(65,10,349,43),juce::Justification::centredLeft,1);
+    const int betaX = 65 + textWidth(g.getCurrentFont(), "SKELLIERE RACK") + 14;
+    g.setFont(font(14.f, true));
+    g.setColour(Colour(0xffd6af70));
+    g.drawText("BETA", betaX, 11, 420 - betaX, 43, juce::Justification::centredLeft);
     g.setColour(Colour(0xffc8b99c).withAlpha(.52f));
     g.drawVerticalLine(54,14,49);g.drawVerticalLine(427,14,49);g.drawVerticalLine(754,14,49);
     const float railLeft=float(rackgeo::chassisLeft(libraryVisible));

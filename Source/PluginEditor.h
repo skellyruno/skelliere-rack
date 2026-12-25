@@ -387,6 +387,7 @@ private:
     juce::TextButton prevPreset{"<"}, nextPreset{">"}, snapA{"A"}, snapB{"B"}, snapCopy{"COPY"},
         undoBtn{"UNDO"}, redoBtn{"REDO"}, clearBtn{"CLEAR"}, bypassBtn{"BYPASS"};
     juce::TextButton scaleBtn{"SIZE"}, outputOptions{"LEVELS"},themeBtn{"THEME"};
+    juce::TextButton updateBtn{"UPDATE"};
     int shownTheme=-2;
     float currentScale=.7f;
     juce::TextButton stripsToggle{"STRIPS"}, editToggle{"EDIT"}, libraryToggle{"HIDE LIBRARY"};
