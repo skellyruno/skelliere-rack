@@ -31,7 +31,7 @@ struct PackedSprite {
         // Keep even 2x atlases below common GPU texture dimension limits.
         columns=std::min(9,frames);
         const int rows=(frames+columns-1)/columns;
-        atlas=juce::Image(juce::Image::ARGB, dims.frameWidth*columns, dims.frameHeight*rows, true);
+        atlas=juce::Image(juce::Image::ARGB, dims.frameWidth*columns, dims.frameHeight*rows, true, juce::SoftwareImageType());
         if (!atlas.isValid()) { layout={}; return; }
         juce::Image::BitmapData source(raw, juce::Image::BitmapData::readOnly);
         juce::Image::BitmapData dest(atlas, juce::Image::BitmapData::writeOnly);

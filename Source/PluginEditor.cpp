@@ -1377,7 +1377,7 @@ void ModuleTile::paint(Graphics& g) {
     static std::array<juce::Image,skl::kNumRackTypes> minis;
     auto& mini=minis[static_cast<size_t>(type)];
     if(!mini.isValid()){
-        mini=juce::Image(juce::Image::ARGB,84,70,true);Graphics mg(mini);
+        mini=juce::Image(juce::Image::ARGB,84,70,true, juce::SoftwareImageType());Graphics mg(mini);
         mg.addTransform(juce::AffineTransform::scale(2.f));if(signatureEffect(type))paintSignatureMini(mg,Rectangle<float>(0,0,42,35),type);else if(identityMeter(type)||identityArt(type))paintIdentityMini(mg,Rectangle<float>(0,0,42,35),type);else paintOriginalMini(mg,Rectangle<float>(0,0,42,35),type);
     }
     g.setOpacity(1.f);g.drawImage(mini,sw);

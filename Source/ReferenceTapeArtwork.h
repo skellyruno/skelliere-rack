@@ -136,7 +136,7 @@ inline const juce::Image& referenceTapeArtwork(){
         ;
         juce::MemoryOutputStream bytes;
         if(!juce::Base64::convertFromBase64(bytes,encoded))return juce::Image{};
-        return juce::ImageFileFormat::loadFrom(bytes.getData(),bytes.getDataSize());
+        return juce::SoftwareImageType().convert(juce::ImageFileFormat::loadFrom(bytes.getData(),bytes.getDataSize()));
     }();
     return image;
 }

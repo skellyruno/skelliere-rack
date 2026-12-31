@@ -31,6 +31,7 @@ static void visit(juce::Component& component, const std::function<void(juce::Com
 }
 
 #include "../tests/ManagedPresetUiRegression.h"
+#include "../tests/LifecycleRegression.h"
 #include "RackInteractionFilm.h"
 #include "RackPerformanceCampaign.h"
 
@@ -218,6 +219,7 @@ static int captureHardwarePolish(const char* directory) {
     std::puts("Hardware polish: 10 actual editor captures, geometry and Soother alignment passed");return 0;
 }
 int main(int argc, char** argv) {
+    if (argc == 2 && juce::String(argv[1]) == "--lifecycle-test") return lifecycleRegression();
     if(argc==3&&juce::String(argv[1])=="--hardware-polish-preview")return captureHardwarePolish(argv[2]);
     if(argc==3&&juce::String(argv[1])=="--skellay-preview")return captureSkellay(argv[2]);
     if(argc==3&&juce::String(argv[1])=="--preset-save-test")return managedPresetUiRegression(argv[2]);

@@ -91,7 +91,7 @@ inline juce::String knobText(const Knob& k, float norm) {
 // Seamless, anisotropic microstructure without the previous repeating lines.
 inline const juce::Image& brushedImage() {
     static const juce::Image img=[]{
-        constexpr int n=512;juce::Image im(juce::Image::ARGB,n,n,true);
+        constexpr int n=512;juce::Image im(juce::Image::ARGB,n,n,true, juce::SoftwareImageType());
         juce::Image::BitmapData pixels(im,juce::Image::BitmapData::writeOnly);
         auto noise=[](unsigned x,unsigned y){
             unsigned h=x*0x9e3779b9u+y*0x85ebca6bu+0x12345u;
@@ -115,7 +115,7 @@ inline const juce::Image& brushedImage() {
 // composed into the static 2x faceplate raster, never on the audio thread.
 inline const juce::Image& peenedMetal() {
     static const juce::Image img=[]{
-        constexpr int n=256;juce::Image im(juce::Image::ARGB,n,n,true);
+        constexpr int n=256;juce::Image im(juce::Image::ARGB,n,n,true, juce::SoftwareImageType());
         juce::Image::BitmapData data(im,juce::Image::BitmapData::writeOnly);
         juce::Random rng(32671);
         for(int y=0;y<n;++y)for(int x=0;x<n;++x){
@@ -274,7 +274,7 @@ inline const juce::Image& machinedCap(Colour colour) {
     const auto key=colour.getARGB();
     if(auto it=cache.find(key);it!=cache.end())return it->second;
     constexpr int n=256;
-    juce::Image image(juce::Image::ARGB,n,n,true);
+    juce::Image image(juce::Image::ARGB,n,n,true, juce::SoftwareImageType());
     juce::Image::BitmapData pixels(image,juce::Image::BitmapData::writeOnly);
     const float lightAngle=-1.94f;   // atan2(-1,-1): up and to the left
     const bool darkCap=colour.getPerceivedBrightness()<.25f;
@@ -317,8 +317,8 @@ inline const juce::Image& machinedCap(Colour colour) {
 // Necromancer ReanimateDial's original cap, directly reused at rack size.
 // The original PNG remains unchanged; no substitute skull or well.
 inline const juce::Image& necroCap(){
-    static const auto image=juce::ImageFileFormat::loadFrom(
-        SkelliereKnobData::knob_cap_big_png,SkelliereKnobData::knob_cap_big_pngSize);
+    static const auto image=juce::SoftwareImageType().convert(juce::ImageFileFormat::loadFrom(
+        SkelliereKnobData::knob_cap_big_png,SkelliereKnobData::knob_cap_big_pngSize));
     return image;
 }
 inline bool necromancerArtworkReady(){
@@ -328,7 +328,7 @@ inline bool necromancerArtworkReady(){
 inline const juce::Image& litNecroCap(){
     static const auto image=[]{
         const auto& src=necroCap();if(!src.isValid())return juce::Image{};
-        juce::Image im(juce::Image::ARGB,src.getWidth(),src.getHeight(),true);
+        juce::Image im(juce::Image::ARGB,src.getWidth(),src.getHeight(),true, juce::SoftwareImageType());
         juce::Image::BitmapData pixels(im,juce::Image::BitmapData::writeOnly);
         const float centre=im.getWidth()*.5f;
         for(int y=0;y<im.getHeight();++y)for(int x=0;x<im.getWidth();++x){
@@ -351,7 +351,7 @@ inline const juce::Image& litNecroCap(){
 inline const juce::Image& necroEngraving(bool highlight=false){
     static const auto image=[]{
         const auto& src=necroCap();if(!src.isValid())return juce::Image{};
-        juce::Image im(juce::Image::ARGB,src.getWidth(),src.getHeight(),true);
+        juce::Image im(juce::Image::ARGB,src.getWidth(),src.getHeight(),true, juce::SoftwareImageType());
         juce::Image::BitmapData pixels(im,juce::Image::BitmapData::writeOnly);
         const float centre=im.getWidth()*.5f;
         for(int y=0;y<im.getHeight();++y)for(int x=0;x<im.getWidth();++x){
@@ -410,7 +410,7 @@ inline void paintNecromancerCap(Graphics& g,float cx,float cy,float radius,float
 inline const juce::Image& capMount(){
     static const juce::Image cached=[]{
         constexpr int n=384;constexpr float c=192.f,rad=132.f;
-        juce::Image im(juce::Image::ARGB,n,n,true);Graphics g(im);
+        juce::Image im(juce::Image::ARGB,n,n,true, juce::SoftwareImageType());Graphics g(im);
         for(int i=20;i>=0;--i){
             const float rr=rad*.94f+float(i)*1.85f;
             g.setColour(juce::Colours::black.withAlpha(i>10?.026f:.075f));

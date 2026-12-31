@@ -556,7 +556,7 @@ inline void paintDemonVectorFallback(Graphics& g,juce::Rectangle<float> r,float 
 }
 // Original baked perspective relief. The nine frames share one decoded atlas.
 inline const juce::Image& demonReliefAtlas(){
-    static const auto atlas=juce::ImageFileFormat::loadFrom(SkelliereKnobData::demon_relief_atlas_png,SkelliereKnobData::demon_relief_atlas_pngSize);
+    static const auto atlas=juce::SoftwareImageType().convert(juce::ImageFileFormat::loadFrom(SkelliereKnobData::demon_relief_atlas_png,SkelliereKnobData::demon_relief_atlas_pngSize));
     return atlas;
 }
 inline bool demonReliefIsValid(){const auto& a=demonReliefAtlas();return a.isValid()&&a.hasAlphaChannel()&&a.getWidth()==1296&&a.getHeight()==1488;}
@@ -633,7 +633,7 @@ inline const juce::Image& infernalBackdrop(){
 // Original cached mineral-oxide finish: layered cloudy corrosion, cool
 // exposed steel, warm lacquer and fine granular abrasion. No copied pixels.
 inline const juce::Image& impactOxideSurface(){
-    static const auto image=[](){constexpr int w=320,h=760;juce::Image im(juce::Image::RGB,w,h,true);juce::Image::BitmapData px(im,juce::Image::BitmapData::writeOnly);
+    static const auto image=[](){constexpr int w=320,h=760;juce::Image im(juce::Image::RGB,w,h,true, juce::SoftwareImageType());juce::Image::BitmapData px(im,juce::Image::BitmapData::writeOnly);
         auto hash=[](int x,int y){uint32_t v=uint32_t(x)*0x9e3779b9u+uint32_t(y)*0x85ebca6bu+0x63d83595u;v^=v>>16;v*=0x7feb352du;v^=v>>15;v*=0x846ca68bu;v^=v>>16;return float(v&0xffffu)/65535.f;};
         auto noise=[&](float x,float y){int ix=int(std::floor(x)),iy=int(std::floor(y));float a=x-ix,b=y-iy;a=a*a*(3-2*a);b=b*b*(3-2*b);float p=hash(ix,iy)+(hash(ix+1,iy)-hash(ix,iy))*a,q=hash(ix,iy+1)+(hash(ix+1,iy+1)-hash(ix,iy+1))*a;return p+(q-p)*b;};
         for(int y=0;y<h;++y)for(int x=0;x<w;++x){float u=x*.018f,v=y*.018f,n=0,amp=.52f;for(int o=0;o<6;++o){n+=amp*noise(u,v);u=u*2.04f+7;v=v*2.04f+11;amp*=.49f;}const float steel=std::clamp((n-.40f)*4.5f,0.f,1.f);const float grain=(hash(x,y)-.5f)*.12f;auto c=Colour(0xffe4d4b6).interpolatedWith(Colour(0xff788b98),steel*.92f);c=c.interpolatedWith(Colour(0xfff8f2df),std::clamp(.25f+.17f*noise(x*.13f,y*.13f)+grain,0.f,1.f));px.setPixelColour(x,y,c);}

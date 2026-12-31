@@ -15,7 +15,7 @@ inline juce::Image decodeRackPanel(const juce::Image& raw, bool rgbPadded=false)
     if(!raw.isValid()) return {};
     const auto layout=panelPacking(raw.getWidth(),raw.getHeight(),rgbPadded);
     if(!layout.valid()) return {};
-    juce::Image panel(juce::Image::ARGB,layout.width,layout.rows,true);
+    juce::Image panel(juce::Image::ARGB,layout.width,layout.rows,true, juce::SoftwareImageType());
     juce::Image::BitmapData source(raw,juce::Image::BitmapData::readOnly);
     juce::Image::BitmapData destination(panel,juce::Image::BitmapData::writeOnly);
     if(rgbPadded) {
@@ -70,7 +70,7 @@ inline const juce::Image& rackPanel(int type,int choice) {
 inline juce::Image materialTile(const juce::Image& panel, juce::Rectangle<int> sample) {
     if (!panel.isValid() || !panel.getBounds().contains(sample) || sample.isEmpty()) return {};
     const int w = sample.getWidth(), h = sample.getHeight();
-    juce::Image result(juce::Image::ARGB, w * 2, h * 2, true);
+    juce::Image result(juce::Image::ARGB, w * 2, h * 2, true, juce::SoftwareImageType());
     juce::Image::BitmapData source(panel, juce::Image::BitmapData::readOnly);
     juce::Image::BitmapData dest(result, juce::Image::BitmapData::writeOnly);
     for (int y = 0; y < h * 2; ++y)

@@ -134,7 +134,7 @@ inline void paintSignedInstrument(Graphics& g,juce::Rectangle<float> r,int t,flo
 }
 // A cached spherical dielectric material, original procedural art. The glow
 // responds to aggregate audio level only, never represents a detected note.
-inline const juce::Image& tuneOrbMaterial(){static const auto im=[](){constexpr int n=256;juce::Image out(juce::Image::ARGB,n,n,true);juce::Image::BitmapData px(out,juce::Image::BitmapData::writeOnly);for(int y=0;y<n;++y)for(int x=0;x<n;++x){const float u=(x-n*.5f)/(n*.49f),v=(y-n*.5f)/(n*.49f),d=u*u+v*v;if(d>=1)continue;const float z=std::sqrt(1-d);const float diffuse=std::max(0.f,-u*.45f-v*.65f+z*.48f),fresnel=std::pow(1-z,2.8f);const float veins=std::pow(.5f+.5f*std::sin(26*u+8*std::sin(7*v+3*z)+5*std::sin(12*z)),8.f)*(.28f+.72f*z);const float nebula=.5f+.5f*std::sin(9*u+3*v+2*std::sin(8*v+z));auto c=Colour(0xff020906).interpolatedWith(Colour(0xff405b29),std::clamp(diffuse*.70f+nebula*.12f,0.f,1.f));c=c.interpolatedWith(Colour(0xffb9ec83),std::clamp(veins*.33f+fresnel*.52f,0.f,1.f));const float spec=std::exp(-((u+.33f)*(u+.33f)+(v+.49f)*(v+.49f))*22.f);c=c.interpolatedWith(Colour(0xffd1e9c8),spec*.84f);px.setPixelColour(x,y,c.withAlpha(std::clamp((1-d)*35.f,0.f,1.f)));}return out;}();return im;}
+inline const juce::Image& tuneOrbMaterial(){static const auto im=[](){constexpr int n=256;juce::Image out(juce::Image::ARGB,n,n,true, juce::SoftwareImageType());juce::Image::BitmapData px(out,juce::Image::BitmapData::writeOnly);for(int y=0;y<n;++y)for(int x=0;x<n;++x){const float u=(x-n*.5f)/(n*.49f),v=(y-n*.5f)/(n*.49f),d=u*u+v*v;if(d>=1)continue;const float z=std::sqrt(1-d);const float diffuse=std::max(0.f,-u*.45f-v*.65f+z*.48f),fresnel=std::pow(1-z,2.8f);const float veins=std::pow(.5f+.5f*std::sin(26*u+8*std::sin(7*v+3*z)+5*std::sin(12*z)),8.f)*(.28f+.72f*z);const float nebula=.5f+.5f*std::sin(9*u+3*v+2*std::sin(8*v+z));auto c=Colour(0xff020906).interpolatedWith(Colour(0xff405b29),std::clamp(diffuse*.70f+nebula*.12f,0.f,1.f));c=c.interpolatedWith(Colour(0xffb9ec83),std::clamp(veins*.33f+fresnel*.52f,0.f,1.f));const float spec=std::exp(-((u+.33f)*(u+.33f)+(v+.49f)*(v+.49f))*22.f);c=c.interpolatedWith(Colour(0xffd1e9c8),spec*.84f);px.setPixelColour(x,y,c.withAlpha(std::clamp((1-d)*35.f,0.f,1.f)));}return out;}();return im;}
 inline juce::Rectangle<float> tuneOrbBounds(juce::Rectangle<float> detail){return detail.withHeight(216.f);}
 inline juce::Rectangle<float> tuneRootBounds(juce::Rectangle<float> detail){auto r=detail.reduced(6,0).withY(detail.getY()+229.f).withHeight(30.f);return r.withWidth(r.getWidth()*.39f);}
 inline juce::Rectangle<float> tuneScaleBounds(juce::Rectangle<float> detail){auto r=detail.reduced(6,0).withY(detail.getY()+229.f).withHeight(30.f);return r.withTrimmedLeft(r.getWidth()*.39f+5.f);}
@@ -156,7 +156,7 @@ inline int tuneKeyAt(juce::Rectangle<float> detail,juce::Point<float> p){
 inline const std::array<juce::Image,9>& tuneSkeletonFrames(){
     static const auto frames=[](){std::array<juce::Image,9> result{};if(!demonReliefIsValid())return result;
         const auto& atlas=demonReliefAtlas();
-        for(int i=0;i<9;++i){auto& im=result[i];im=juce::Image(juce::Image::ARGB,352,360,true);juce::Image::BitmapData dst(im,juce::Image::BitmapData::writeOnly);
+        for(int i=0;i<9;++i){auto& im=result[i];im=juce::Image(juce::Image::ARGB,352,360,true, juce::SoftwareImageType());juce::Image::BitmapData dst(im,juce::Image::BitmapData::writeOnly);
             for(int y=0;y<360;++y)for(int x=0;x<352;++x){const int sx=x+40,sy=y+62;const auto c=atlas.getPixelAt((i%3)*432+sx,(i/3)*496+sy);if(c.getAlpha()==0)continue;
                 const float d=std::abs(float(sx)-216.f);const float edge=sy<150?82.f+std::clamp((sy-90.f)/60.f,0.f,1.f)*29.f:190.f;
                 const float mask=std::clamp((edge-d)/9.f,0.f,1.f);const float tone=std::clamp((c.getFloatRed()*.78f+c.getFloatGreen()*.22f)*1.38f,0.f,1.f);
@@ -173,7 +173,7 @@ inline void paintOrbSkeleton(Graphics& g,juce::Rectangle<float> r,float phase,fl
 // Foreground bone fingers from the same sculpted Demon relief.
 inline const std::array<juce::Image,2>& tuneGripImages(){
     static const auto hands=[](){std::array<juce::Image,2> result{};if(!demonReliefIsValid())return result;const auto& atlas=demonReliefAtlas();
-        for(int side=0;side<2;++side){auto& im=result[side];im=juce::Image(juce::Image::ARGB,118,100,true);juce::Image::BitmapData dst(im,juce::Image::BitmapData::writeOnly);
+        for(int side=0;side<2;++side){auto& im=result[side];im=juce::Image(juce::Image::ARGB,118,100,true, juce::SoftwareImageType());juce::Image::BitmapData dst(im,juce::Image::BitmapData::writeOnly);
             for(int y=0;y<100;++y)for(int x=0;x<118;++x){const auto c=atlas.getPixelAt((side?288:24)+x,396+y);const float tone=std::clamp((c.getFloatRed()*.78f+c.getFloatGreen()*.22f)*1.38f,0.f,1.f);auto bone=Colour(0xff182119).interpolatedWith(Colour(0xffe1dfc5),std::pow(tone,.90f));dst.setPixelColour(x,y,bone.withAlpha(c.getFloatAlpha()*std::min(1.f,float(y)/8.f)));}}
         return result;}();return hands;
 }
