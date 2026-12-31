@@ -32,6 +32,7 @@ jobs:
             /tmp/$test-sanitized
           done
       - run: python -m unittest discover -s tests -p test_moduleinfo.py -v
+      - run: python -m unittest discover -s tests -p test_update_link.py -v
 
   plugin:
     needs: dsp-tests

@@ -1670,9 +1670,10 @@ RackUI::RackUI(SkellierProcessor& p)
     addAndMakeVisible(scaleBtn);addAndMakeVisible(outputOptions);
     addAndMakeVisible(updateBtn);
     updateBtn.setComponentID("rack.update");
-    updateBtn.setTooltip("Open Skelliere Rack updates on skellr.uno");
-    updateBtn.onClick = [this] {
-        if (!skellcore::openReleasePage(juce::URL("https://skellr.uno/skelliere/updates")))
+    const juce::URL rackUpdates("https://skellyr.uno/skelliere/updates");
+    updateBtn.setTooltip("Open Skelliere Rack updates on " + rackUpdates.getDomain());
+    updateBtn.onClick = [this, rackUpdates] {
+        if (!skellcore::openReleasePage(rackUpdates))
             say("Could not open the release page");
     };
     addChildComponent(themeBtn);themeBtn.setComponentID("rack.theme");themeBtn.setTooltip("Choose a finish for the entire rack");
