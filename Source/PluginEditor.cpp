@@ -2019,11 +2019,11 @@ RackUI::RackUI(SkellierProcessor& p)
         hookGlobalKnob(outKnob);
         struct BypassUndo final : juce::MouseListener {
             SkellierProcessor& p;
-            juce::Component& target;
+            juce::Component::SafePointer<juce::Component> target;
             juce::String snap;
             float before = 0.f;
-            BypassUndo(SkellierProcessor& procIn, juce::Component& t) : p(procIn), target(t) { target.addMouseListener(this, false); }
-            ~BypassUndo() override { target.removeMouseListener(this); }
+            BypassUndo(SkellierProcessor& procIn, juce::Component& t) : p(procIn), target(&t) { t.addMouseListener(this, false); }
+            ~BypassUndo() override { if (target != nullptr) target->removeMouseListener(this); }
             void mouseDown(const juce::MouseEvent& e) override {
                 if (!e.mods.isLeftButtonDown()) return;
                 snap = p.captureRackForUndo();
@@ -2189,7 +2189,7 @@ RackUI::RackUI(SkellierProcessor& p)
 }
 
 RackUI::~RackUI() {
-    stopTimer();proc.monitorCrypt(-1);viewport.onViewChanged={};rackScroll.onRelease={};rackScroll.removeListener(this);proc.apvts.removeParameterListener("bypass",this);
+    stopTimer();bypassUndoListener.reset();proc.monitorCrypt(-1);viewport.onViewChanged={};rackScroll.onRelease={};rackScroll.removeListener(this);proc.apvts.removeParameterListener("bypass",this);
     cancelPendingUpdate();
     for (int s = 0; s < kNumSlots; ++s) { proc.apvts.removeParameterListener(SkellierProcessor::typeId(s), this); proc.apvts.removeParameterListener(SkellierProcessor::extraId(s), this); proc.apvts.removeParameterListener(SkellierProcessor::onId(s), this); }
 }

@@ -5,15 +5,15 @@ on:
   workflow_dispatch:
 
 jobs:
-  repro:
+  verify-linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev xvfb gdb binutils
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev xvfb
       - name: Recover pinned Snap engine (fail closed)
         shell: bash
         run: |
@@ -33,63 +33,93 @@ jobs:
               raise SystemExit(f"SnapCore.h SHA mismatch: {got} != {exp}")
           print("Verified SnapCore.h SHA-256:", got)
           PY
-      - name: Configure and build Linux VST3 (RelWithDebInfo)
+      - name: Configure and build Linux VST3 + lifecycle harness (Release, CLASSIC)
         shell: bash
         run: |
           set -euo pipefail
           cmake -S . -B build \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g -fno-omit-frame-pointer" \
-            -DSKELLIERE_BUILD_UI_RENDERER=OFF \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSKELLIERE_BUILD_UI_RENDERER=ON \
             -DSKELLIERE_TUNE_ENGINE=CLASSIC \
             -DSKELLIERE_CRYSTAL_HEADER="$PWD/build-crystal-input/SnapCore.h"
-          cmake --build build --target SkellierRack_VST3 --config RelWithDebInfo --parallel 4
+          cmake --build build --target SkellierRack_VST3 SkelliereRackUIRenderer --config Release --parallel 4
           python3 tools/fix_vst3_moduleinfo.py build
-      - name: Reproduce under Xvfb with pluginval + gdb + addr2line
+      - name: Collect and ABI-check Linux VST3
         shell: bash
         run: |
-          set -uo pipefail
-          mkdir -p repro-logs pluginval
+          set -euo pipefail
+          mkdir -p out validation
+          cp -R "build/SkellierRack_artefacts/Release/VST3/Skelliere Rack.vst3" out/
+          git rev-parse HEAD > out/SOURCE_COMMIT.txt
+          python3 tools/check_linux_abi.py 'out/Skelliere Rack.vst3/Contents/x86_64-linux/Skelliere Rack.so' 2>&1 | tee validation/linux-abi.txt
+      - name: Run pluginval v2.0.0-beta3 strictness 5 & 8 WITH editor under Xvfb
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pluginval
           curl -fsSL 'https://github.com/Tracktion/pluginval/releases/download/v2.0.0-beta3/pluginval_Linux.zip' -o pluginval.zip
           unzip -q pluginval.zip -d pluginval
           exe="$(find pluginval -name pluginval -type f | head -n 1)"
           chmod +x "$exe"
-          so="build/SkellierRack_artefacts/RelWithDebInfo/VST3/Skelliere Rack.vst3/Contents/x86_64-linux/Skelliere Rack.so"
-          vst="build/SkellierRack_artefacts/RelWithDebInfo/VST3/Skelliere Rack.vst3"
-          echo "=== GDB BACKTRACE UNDER XVFB ===" | tee repro-logs/gdb.txt
+          vst="$PWD/out/Skelliere Rack.vst3"
+          for lvl in 5 8; do
+            xvfb-run -a -s "-screen 0 1920x1080x24" \
+              "$exe" validate "$vst" \
+                --strictness-level "$lvl" \
+                --timeout-ms 120000 \
+                --sample-rates 44100,48000,96000,192000 \
+                --block-sizes 64,128,256,512,1024 \
+                --json-results "$PWD/validation/pluginval-linux-vst3-l${lvl}.json" \
+              2>&1 | tee "validation/pluginval-linux-vst3-l${lvl}.txt"
+          done
+      - name: Run 100-processor / 200-editor lifecycle test under Xvfb
+        shell: bash
+        run: |
+          set -euo pipefail
           xvfb-run -a -s "-screen 0 1920x1080x24" \
-            gdb -batch \
-              -ex "set pagination off" \
-              -ex "set confirm off" \
-              -ex "run" \
-              -ex "bt full" \
-              -ex "info registers" \
-              -ex "thread apply all bt" \
-              --args "$exe" validate "$vst" --strictness-level 5 --sample-rates 48000 --block-sizes 512 2>&1 | tee -a repro-logs/gdb.txt || true
-          echo "=== PLUGINVAL DIRECT UNDER XVFB ===" | tee repro-logs/pluginval.txt
-          xvfb-run -a -s "-screen 0 1920x1080x24" \
-            "$exe" validate "$vst" --strictness-level 5 --sample-rates 48000 --block-sizes 512 2>&1 | tee -a repro-logs/pluginval.txt || true
-          echo "=== SYMBOLICATE Skelliere Rack.so FRAMES ===" | tee repro-logs/addr2line.txt
-          python3 - <<'PY' "$so" | tee -a repro-logs/addr2line.txt
-          import pathlib, re, subprocess, sys
-          so = sys.argv[1]
-          txt = pathlib.Path("repro-logs/pluginval.txt").read_text(errors="replace")
-          base = None
-          for m in re.finditer(r'(0x[0-9a-fA-F]+)\s+Skelliere Rack\.so', txt):
-              addr = int(m.group(1), 16)
-              if base is None:
-                  pass
-          m_base = re.search(r'Binary Images:.*?(0x[0-9a-fA-F]+)\s+Skelliere Rack\.so', txt, re.S)
-          if m_base:
-              base = int(m_base.group(1), 16)
-              for m in re.finditer(r'^\s*\d+\s+Skelliere Rack\.so\s+(0x[0-9a-fA-F]+)', txt, re.M):
-                  off = int(m.group(1), 16) - base
-                  out = subprocess.check_output(["addr2line", "-f", "-C", "-i", "-e", so, hex(off)], text=True, errors="replace").strip()
-                  print(f"OFFSET {hex(off)}:\n{out}\n")
+            ./build/SkelliereRackUIRenderer --lifecycle-test 2>&1 | tee validation/linux-lifecycle.txt
+      - name: Package verified Linux VST3 archives + SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar_archive="Skelliere-Beta-0.2-Linux-x86_64.tar.gz"
+          zip_archive="Skelliere-Beta-0.2-Linux-x86_64.zip"
+          tar -czf "$tar_archive" -C out .
+          python3 - <<'PY' "$zip_archive"
+          import os, pathlib, sys, zipfile
+          out_dir = pathlib.Path("out")
+          zpath = sys.argv[1]
+          with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(out_dir.rglob("*")):
+                  rel = p.relative_to(out_dir).as_posix()
+                  if p.is_symlink():
+                      zi = zipfile.ZipInfo(rel)
+                      zi.create_system = 3
+                      zi.external_attr = (0o120777 << 16)
+                      z.writestr(zi, os.readlink(p))
+                  elif p.is_file():
+                      zi = zipfile.ZipInfo.from_file(p, rel)
+                      zi.create_system = 3
+                      zi.external_attr = ((p.stat().st_mode & 0o7777 | 0o100000) << 16)
+                      z.writestr(zi, p.read_bytes())
+          with zipfile.ZipFile(zpath) as z:
+              if z.testzip() is not None:
+                  raise SystemExit("Corrupt zip archive")
           PY
+          python3 -c 'import hashlib, pathlib, sys; [print(hashlib.sha256(pathlib.Path(a).read_bytes()).hexdigest().upper(), a) for a in sys.argv[1:]]' "$tar_archive" "$zip_archive" > SHA256SUMS-linux.txt
+          cat SHA256SUMS-linux.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: linux-editor-repro-logs
-          path: repro-logs/
+          name: linux-verified-vst3
+          path: |
+            Skelliere-Beta-0.2-Linux-x86_64.tar.gz
+            Skelliere-Beta-0.2-Linux-x86_64.zip
+            SHA256SUMS-linux.txt
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-verified-logs
+          path: validation/
           if-no-files-found: warn
