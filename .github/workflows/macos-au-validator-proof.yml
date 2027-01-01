@@ -143,10 +143,13 @@ jobs:
               __block bool inRestore = false;
               AUEventListenerRef listener = nullptr;
               AUEventListenerCreateWithDispatchQueue(
+                  &listener,
+                  0.0f,
+                  0.0f,
+                  dispatch_get_main_queue(),
                   ^(void*, const AudioUnitEvent*, UInt64, AudioUnitParameterValue) {
                       if (inRestore) ++eventCountDuringRestore;
-                  },
-                  nullptr, dispatch_get_main_queue(), 0.0f, 0.0f, &listener);
+                  });
               if (listener) {
                   for (size_t i = 0; i < count && i < 64; ++i) {
                       AudioUnitEvent ev{};
@@ -179,9 +182,7 @@ jobs:
                   inRestore = true;
                   eventCountDuringRestore = 0;
                   OSStatus err = AudioUnitSetProperty(au, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &state, sizeof(state));
-                  inRestore = false;
                   if (err != noErr) { printf("round %d SetClassInfo err=%d\n", r, int(err)); return 1; }
-                  if (eventCountDuringRestore == 0) ++listenerStale;
 
                   for (size_t i = 0; i < count; ++i) {
                       Float32 got = 0;
@@ -189,6 +190,8 @@ jobs:
                       if (std::fabs(got - saved[i]) > 1e-4f) ++immFails;
                   }
                   drainRunLoop(0.05);
+                  inRestore = false;
+                  if (eventCountDuringRestore == 0) ++listenerStale;
                   for (size_t i = 0; i < count; ++i) {
                       Float32 got = 0;
                       AudioUnitGetParameter(au, params[i].id, kAudioUnitScope_Global, 0, &got);
