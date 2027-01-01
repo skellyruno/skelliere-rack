@@ -250,70 +250,45 @@ jobs:
         run: |
           set -euo pipefail
           PV_SRC="$RUNNER_TEMP/pv-src"
-          # Locate juce_AudioUnitPluginFormat.mm whether vendored as a submodule or fetched by CMake FetchContent
-          AU_MM="$(find "$PV_SRC" "$RUNNER_TEMP/pv-base" -name 'juce_AudioUnitPluginFormat.mm' -type f | head -n 1)"
-          if [ -z "$AU_MM" ]; then
-            echo "ERROR: could not locate juce_AudioUnitPluginFormat.mm"
+          # Locate JUCE 9.0.3's juce_AudioUnitPluginFormatImpl.h inside CPM/FetchContent build dir
+          AU_IMPL="$(find "$PV_SRC" "$RUNNER_TEMP/pv-base" -name 'juce_AudioUnitPluginFormatImpl.h' -type f | head -n 1)"
+          if [ -z "$AU_IMPL" ]; then
+            echo "ERROR: could not locate juce_AudioUnitPluginFormatImpl.h"
             exit 1
           fi
-          echo "Found juce_AudioUnitPluginFormat.mm at: $AU_MM" | tee proof-logs/juce-au-param-lines.txt
-          # Record the exact JUCE git root for diffing
-          JUCE_ROOT="$(git -C "$(dirname "$AU_MM")" rev-parse --show-toplevel)"
+          echo "Found juce_AudioUnitPluginFormatImpl.h at: $AU_IMPL" | tee proof-logs/juce-au-param-lines.txt
+          JUCE_ROOT="$(git -C "$(dirname "$AU_IMPL")" rev-parse --show-toplevel)"
           echo "JUCE_ROOT=$JUCE_ROOT" | tee -a proof-logs/juce-au-param-lines.txt
-          grep -n -C 5 "AUInstanceParameter::getValue\|float getValue() const override" "$AU_MM" \
-            | tee -a proof-logs/juce-au-param-lines.txt || true
-          grep -n -C 4 "class AUInstanceParameter" "$AU_MM" \
-            | head -n 40 | tee -a proof-logs/juce-au-param-lines.txt || true
+          grep -n -C 6 "return cachedValue;" "$AU_IMPL" | tee -a proof-logs/juce-au-param-lines.txt || true
 
-          python3 - "$PV_SRC" "$AU_MM" <<'PY'
-          import pathlib, re, sys
+          python3 - "$PV_SRC" "$AU_IMPL" <<'PY'
+          import pathlib, sys
           root = pathlib.Path(sys.argv[1])
-          au_mm = pathlib.Path(sys.argv[2])
-          text = au_mm.read_text()
+          au_impl = pathlib.Path(sys.argv[2])
+          text = au_impl.read_text()
 
-          # Fix 1: In AudioUnitPluginInstanceHeadless::AUInstanceParameter::getValue(),
-          # query authoritative AudioUnitGetParameter() directly instead of returning
-          # a stale cached float that can lag behind JuceAU::RestoreState() (which
-          # suppresses kAudioUnitEvent_ParameterValueChange notifications).
-          old_get = "        float getValue() const override\n        {\n            return value.get();\n        }"
+          # Fix 1: In JUCE 9.0.3 AUInstanceParameter::getValue(), call the existing
+          # syncCachedValue() helper (locks pluginInstance.lock, queries authoritative
+          # AudioUnitGetParameter(), normalises via normaliseParamValue()) instead of
+          # returning a stale cachedValue that lags behind JuceAU::RestoreState().
+          old_get = (
+              "        float getValue() const override\n"
+              "        {\n"
+              "            return cachedValue;\n"
+              "        }"
+          )
           new_get = (
               "        float getValue() const override\n"
               "        {\n"
-              "            if (owner.audioUnit != nullptr)\n"
-              "            {\n"
-              "                Float32 raw = 0.0f;\n"
-              "                if (AudioUnitGetParameter (owner.audioUnit, paramID, kAudioUnitScope_Global, 0, &raw) == noErr)\n"
-              "                    return range.convertTo0to1 (raw);\n"
-              "            }\n"
-              "            return value.get();\n"
+              "            const_cast<AUInstanceParameter*> (this)->syncCachedValue();\n"
+              "            return cachedValue;\n"
               "        }"
           )
-          if old_get in text:
-              text = text.replace(old_get, new_get, 1)
-              print("Patched AUInstanceParameter::getValue() -> authoritative AudioUnitGetParameter()")
-          else:
-              m = re.search(r'(?P<indent>[ \t]*)float getValue\s*\(\)\s*const\s*override\s*\{(?P<body>[^}]*)\}', text)
-              if not m:
-                  raise SystemExit("ERROR: could not find AUInstanceParameter::getValue() in " + str(au_mm))
-              ind = m.group("indent")
-              body = m.group("body").strip()
-              print("Found getValue body:", repr(body))
-              replacement = (
-                  f"{ind}float getValue() const override\n"
-                  f"{ind}{{\n"
-                  f"{ind}    if (owner.audioUnit != nullptr)\n"
-                  f"{ind}    {{\n"
-                  f"{ind}        Float32 raw = 0.0f;\n"
-                  f"{ind}        if (AudioUnitGetParameter (owner.audioUnit, paramID, kAudioUnitScope_Global, 0, &raw) == noErr)\n"
-                  f"{ind}            return range.convertTo0to1 (raw);\n"
-                  f"{ind}    }}\n"
-                  f"{ind}    {body}\n"
-                  f"{ind}}}"
-              )
-              text = text[:m.start()] + replacement + text[m.end():]
-              print("Patched AUInstanceParameter::getValue() via regex match")
-
-          au_mm.write_text(text)
+          if old_get not in text:
+              raise SystemExit("ERROR: exact AUInstanceParameter::getValue() block not found in " + str(au_impl))
+          text = text.replace(old_get, new_get, 1)
+          au_impl.write_text(text)
+          print("Patched AUInstanceParameter::getValue() -> syncCachedValue() (authoritative AudioUnitGetParameter)")
 
           # Fix 2: In BasicTests.cpp EditorAutomationTest, keep ALL iterations (100 / 1000)
           # and ALL parameters; drain the main-thread message queue every 64 AU parameter
@@ -339,20 +314,21 @@ jobs:
               "                }\n"
               "            }"
           )
-          if old_loop in bt:
-              bt = bt.replace(old_loop, new_loop, 1)
-              basic.write_text(bt)
-              print("Patched EditorAutomationTest to drain main-thread queue every 64 params (0 skips, 0 sleeps)")
-          else:
+          if old_loop not in bt:
               raise SystemExit("ERROR: EditorAutomationTest loop not found in BasicTests.cpp")
+          bt = bt.replace(old_loop, new_loop, 1)
+          basic.write_text(bt)
+          print("Patched EditorAutomationTest to drain main-thread queue every 64 params (0 skips, 0 sleeps)")
           PY
           git -C "$PV_SRC" diff > proof-logs/validator-fix-pluginval.patch || true
           git -C "$JUCE_ROOT" diff > proof-logs/validator-fix-juce.patch || true
+          echo "=== validator-fix-pluginval.patch ==="
           cat proof-logs/validator-fix-pluginval.patch
+          echo "=== validator-fix-juce.patch ==="
           cat proof-logs/validator-fix-juce.patch
-          # Rebuild incrementally from the patched JUCE source tree so FetchContent doesn't overwrite our patch
+          # Rebuild using the patched JUCE source tree via CPM_JUCE_SOURCE
           cmake -S "$PV_SRC" -B "$RUNNER_TEMP/pv-fixed" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DFETCHCONTENT_SOURCE_DIR_JUCE="$JUCE_ROOT"
+            -DCPM_JUCE_SOURCE="$JUCE_ROOT"
           cmake --build "$RUNNER_TEMP/pv-fixed" --target pluginval --parallel 4
           echo "PV_FIXED=$RUNNER_TEMP/pv-fixed/pluginval_artefacts/Release/pluginval.app/Contents/MacOS/pluginval" >> "$GITHUB_ENV"
 
