@@ -243,9 +243,21 @@ jobs:
           }
 
           int main() {
-              testAU("SkellRefAU", 'RfAu', 'SkAu', 10);
-              testAU("Skelliere Rack", 'SkRk', 'SkAu', 5);
-              return 0;
+              testAU("SkellRefAU", 'RfAu', 'SkAu', 100);
+              testAU("Skelliere Rack", 'SkRk', 'SkAu', 100);
+              // 100 AU open/close lifecycle cycles
+              AudioComponentDescription desc{kAudioUnitType_Effect, 'SkRk', 'SkAu', 0, 0};
+              AudioComponent comp = AudioComponentFindNext(nullptr, &desc);
+              int openCloseFails = 0;
+              for (int i = 0; i < 100; ++i) {
+                  AudioUnit au = nullptr;
+                  if (AudioComponentInstanceNew(comp, &au) != noErr || !au) { ++openCloseFails; continue; }
+                  if (AudioUnitInitialize(au) != noErr) ++openCloseFails;
+                  AudioUnitUninitialize(au);
+                  AudioComponentInstanceDispose(au);
+              }
+              printf("\nRESULT Skelliere Rack 100 AU open/close cycles: fails=%d\n", openCloseFails);
+              return openCloseFails == 0 ? 0 : 1;
           }
           OBJCEOF
           clang++ -std=c++17 -O2 -ObjC++ "$RUNNER_TEMP/au_diag.mm" -framework AudioToolbox -framework CoreFoundation -o "$RUNNER_TEMP/au_diag"
@@ -261,13 +273,13 @@ jobs:
           chmod +x "$exe"
           echo "=== RefAU pluginval L8 headless seed 0x1d18b7e ==="
           "$exe" validate "$HOME/Library/Audio/Plug-Ins/Components/SkellRefAU.component" \
-            --strictness-level 8 --skip-gui-tests --seed 0x1d18b7e --timeout-ms 90000 \
+            --strictness-level 8 --skip-gui-tests --random-seed 0x1d18b7e --timeout-ms 90000 \
             --sample-rates 48000 --block-sizes 512 \
             --json-results "$PWD/diag-logs/refau-l8.json" \
             2>&1 | tee diag-logs/refau-l8.txt || true
           echo "=== Skelliere Rack AU pluginval L8 headless seed 0x1d18b7e ==="
           "$exe" validate "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" \
-            --strictness-level 8 --skip-gui-tests --seed 0x1d18b7e --timeout-ms 90000 \
+            --strictness-level 8 --skip-gui-tests --random-seed 0x1d18b7e --timeout-ms 90000 \
             --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 \
             --json-results "$PWD/diag-logs/skelliere-au-l8.json" \
             2>&1 | tee diag-logs/skelliere-au-l8.txt || true
@@ -277,7 +289,7 @@ jobs:
           set -uo pipefail
           exe="$(find pluginval -path '*/Contents/MacOS/pluginval' -type f | head -n 1)"
           "$exe" validate "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" \
-            --strictness-level 5 --seed 0x39aa428 --timeout-ms 90000 \
+            --strictness-level 5 --random-seed 0x39aa428 --timeout-ms 90000 \
             --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 \
             > diag-logs/au-gui-l5.txt 2>&1 &
           pv_pid=$!
