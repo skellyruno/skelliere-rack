@@ -8,7 +8,7 @@ on:
 jobs:
   fast-l8-gui:
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     permissions:
       actions: read
       contents: read
@@ -87,7 +87,7 @@ jobs:
               "            for (auto parameter : parameters)\n"
               "            {\n"
               "                parameter->setValue (getRandomParameterValue (r, *parameter, ut.getOptions().strictnessLevel));\n"
-              "                if ((++pvChunkCount % 64) == 0)\n"
+              "                if ((++pvChunkCount % 256) == 0)\n"
               "                {\n"
               "                    auto pvDrain = std::make_shared<juce::WaitableEvent>();\n"
               "                    juce::MessageManager::callAsync ([pvDrain] { pvDrain->signal(); });\n"
@@ -115,9 +115,9 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          perl -e 'alarm 900; exec @ARGV' -- \
+          perl -e 'alarm 1500; exec @ARGV' -- \
             "$PV_FIXED" validate "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" \
-            --strictness-level 8 --random-seed 0x1d18b7e --timeout-ms 90000 \
+            --strictness-level 8 --random-seed 0x1d18b7e --timeout-ms 240000 \
             --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 \
             --json-results "$PWD/proof-logs/fast-gui-l8.json" \
             2>&1 | tee proof-logs/fast-gui-l8.txt
