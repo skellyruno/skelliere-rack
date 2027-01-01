@@ -307,9 +307,9 @@ jobs:
               "                parameter->setValue (getRandomParameterValue (r, *parameter, ut.getOptions().strictnessLevel));\n"
               "                if ((++pvChunkCount % 64) == 0)\n"
               "                {\n"
-              "                    juce::WaitableEvent pvDrain;\n"
-              "                    juce::MessageManager::callAsync ([&pvDrain] { pvDrain.signal(); });\n"
-              "                    pvDrain.wait (500);\n"
+              "                    auto pvDrain = std::make_shared<juce::WaitableEvent>();\n"
+              "                    juce::MessageManager::callAsync ([pvDrain] { pvDrain->signal(); });\n"
+              "                    pvDrain->wait (2000);\n"
               "                    ut.resetTimeout();\n"
               "                }\n"
               "            }"
@@ -320,8 +320,8 @@ jobs:
           basic.write_text(bt)
           print("Patched EditorAutomationTest to drain main-thread queue every 64 params (0 skips, 0 sleeps)")
           PY
-          git -C "$PV_SRC" diff > proof-logs/validator-fix-pluginval.patch || true
-          git -C "$JUCE_ROOT" diff > proof-logs/validator-fix-juce.patch || true
+          git -C "$PV_SRC" diff -w > proof-logs/validator-fix-pluginval.patch || true
+          git -C "$JUCE_ROOT" diff -w > proof-logs/validator-fix-juce.patch || true
           echo "=== validator-fix-pluginval.patch ==="
           cat proof-logs/validator-fix-pluginval.patch
           echo "=== validator-fix-juce.patch ==="
