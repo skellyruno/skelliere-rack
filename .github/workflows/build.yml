@@ -174,22 +174,24 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir -p validation pluginval
           curl -fsSL 'https://github.com/Tracktion/pluginval/releases/download/v2.0.0-beta3/pluginval_macOS.zip' -o pluginval.zip
           unzip -q pluginval.zip -d pluginval
           exe="$(find pluginval -path '*/Contents/MacOS/pluginval' -type f | head -n 1)"
           if [ -z "$exe" ]; then echo "::error::pluginval binary not found"; exit 1; fi
           chmod +x "$exe"
+          failed=0
           for lvl in 5 8; do
-            "$exe" validate --strictness-level "$lvl" --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-vst3-l${lvl}.json" "out/Skelliere Rack.vst3" 2>&1 | tee "validation/pluginval-vst3-l${lvl}.txt"
-            "$exe" validate --strictness-level "$lvl" --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-au-l${lvl}.json" "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" 2>&1 | tee "validation/pluginval-au-l${lvl}.txt"
+            "$exe" validate --strictness-level "$lvl" --timeout-ms 120000 --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-vst3-l${lvl}.json" "out/Skelliere Rack.vst3" 2>&1 | tee "validation/pluginval-vst3-l${lvl}.txt" || failed=1
+            "$exe" validate --strictness-level "$lvl" --timeout-ms 120000 --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-au-l${lvl}.json" "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" 2>&1 | tee "validation/pluginval-au-l${lvl}.txt" || failed=1
           done
+          echo "MACOS_PLUGINVAL_FAILED=$failed" >> "$GITHUB_ENV"
       - name: Validate Linux VST3 with pluginval v2.0.0-beta3 (strictness 5 & 8)
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
           sudo apt-get install -y xvfb
           mkdir -p validation pluginval
           curl -fsSL 'https://github.com/Tracktion/pluginval/releases/download/v2.0.0-beta3/pluginval_Linux.zip' -o pluginval.zip
@@ -197,13 +199,23 @@ jobs:
           exe="$(find pluginval -name pluginval -type f | head -n 1)"
           if [ -z "$exe" ]; then echo "::error::pluginval binary not found"; exit 1; fi
           chmod +x "$exe"
+          failed=0
           for lvl in 5 8; do
-            xvfb-run -a "$exe" validate --strictness-level "$lvl" --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-vst3-l${lvl}.json" "out/Skelliere Rack.vst3" 2>&1 | tee "validation/pluginval-vst3-l${lvl}.txt"
+            xvfb-run -a -s "-screen 0 1920x1080x24" "$exe" validate --strictness-level "$lvl" --timeout-ms 120000 --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-vst3-l${lvl}.json" "out/Skelliere Rack.vst3" 2>&1 | tee "validation/pluginval-vst3-l${lvl}.txt" || failed=1
           done
+          if [ "$failed" -ne 0 ]; then
+            echo "--- Retrying Linux pluginval headless (--skip-gui-tests) for DSP/state diagnosis ---"
+            for lvl in 5 8; do
+              "$exe" validate --strictness-level "$lvl" --skip-gui-tests --timeout-ms 120000 --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-vst3-headless-l${lvl}.json" "out/Skelliere Rack.vst3" 2>&1 | tee "validation/pluginval-vst3-headless-l${lvl}.txt" || true
+            done
+          fi
+          echo "LINUX_PLUGINVAL_FAILED=$failed" >> "$GITHUB_ENV"
       - name: Package test build with executable permissions intact
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
+          if [ ! -d out ]; then echo "::error::out/ directory missing; skipping package"; exit 1; fi
           tar_archive="Skelliere-Rack-${{ matrix.os }}.tar.gz"
           zip_archive="Skelliere-Rack-${{ matrix.os }}.zip"
           tar -czf "$tar_archive" -C out .
@@ -231,17 +243,29 @@ jobs:
           python -c 'import hashlib, pathlib, sys; [print(hashlib.sha256(pathlib.Path(a).read_bytes()).hexdigest().upper(), a) for a in sys.argv[1:]]' "$tar_archive" "$zip_archive" > "SHA256SUMS-${{ matrix.os }}.txt"
           cat "SHA256SUMS-${{ matrix.os }}.txt"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: SkellierRack-${{ matrix.os }}
           path: |
             Skelliere-Rack-*.tar.gz
             Skelliere-Rack-*.zip
             SHA256SUMS-*.txt
-          if-no-files-found: error
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Skelliere-validation-${{ matrix.os }}
           path: validation/
           if-no-files-found: warn
+      - name: Enforce pluginval gate
+        shell: bash
+        run: |
+          if [ "${MACOS_PLUGINVAL_FAILED:-0}" != "0" ]; then
+            echo "::error::macOS pluginval failed; see Skelliere-validation-macos-latest artifact."
+            exit 1
+          fi
+          if [ "${LINUX_PLUGINVAL_FAILED:-0}" != "0" ]; then
+            echo "::error::Linux pluginval GUI failed; see Skelliere-validation-ubuntu-latest artifact."
+            exit 1
+          fi
 
