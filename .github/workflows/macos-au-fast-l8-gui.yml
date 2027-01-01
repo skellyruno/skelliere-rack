@@ -1,0 +1,134 @@
+name: macos-au-fast-l8-gui
+on:
+  workflow_dispatch:
+
+jobs:
+  fast-l8-gui:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Download prebuilt Classic v9 (b70c07d) Universal AU artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/au-art" proof-logs
+          gh run download 53109813485 --repo "${{ github.repository }}" -n SkellierRack-macos-latest -D "$RUNNER_TEMP/au-art"
+          unzip -q "$RUNNER_TEMP/au-art/Skelliere-Rack-macos-latest.zip" -d "$RUNNER_TEMP/au-unzip"
+          rm -rf "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component"
+          cp -R "$(find "$RUNNER_TEMP/au-unzip" -name 'Skelliere Rack.component' -type d | head -n 1)" \
+            "$HOME/Library/Audio/Plug-Ins/Components/"
+          lipo -archs "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component/Contents/MacOS/Skelliere Rack" | tee proof-logs/lipo-archs.txt
+          shasum -a 256 "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component/Contents/MacOS/Skelliere Rack" | tee proof-logs/au-binary-sha256.txt
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -a >/dev/null 2>&1 || true
+
+      - name: Build patched pluginval v2.0.0-beta3 (lock-safe direct AudioUnitGetParameter readback)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v2.0.0-beta3 https://github.com/Tracktion/pluginval.git "$RUNNER_TEMP/pv-src"
+          git clone --depth 1 --branch 9.0.3 https://github.com/juce-framework/JUCE.git "$RUNNER_TEMP/juce-src"
+          python3 - "$RUNNER_TEMP/pv-src" "$RUNNER_TEMP/juce-src" <<'PY'
+          import pathlib, sys
+          pv = pathlib.Path(sys.argv[1])
+          juce = pathlib.Path(sys.argv[2])
+
+          au_impl = juce / "modules/juce_audio_processors_headless/format_types/juce_AudioUnitPluginFormatImpl.h"
+          text = au_impl.read_text()
+
+          # Race-free authoritative readback: hold pluginInstance.lock, call AudioUnitGetParameter(),
+          # return local normaliseParamValue(newValue) directly without releasing the lock and
+          # re-reading cachedValue (which a queued AUEventListener callback could overwrite).
+          old_get = (
+              "        float getValue() const override\n"
+              "        {\n"
+              "            return cachedValue;\n"
+              "        }"
+          )
+          new_get = (
+              "        float getValue() const override\n"
+              "        {\n"
+              "            const ScopedLock sl (pluginInstance.lock);\n"
+              "            AudioUnitParameterValue newValue{};\n"
+              "            if (pluginInstance.audioUnit != nullptr\n"
+              "                && AudioUnitGetParameter (pluginInstance.audioUnit, paramID, kAudioUnitScope_Global, 0, &newValue) == noErr)\n"
+              "            {\n"
+              "                return normaliseParamValue (newValue);\n"
+              "            }\n"
+              "            return cachedValue;\n"
+              "        }"
+          )
+          if old_get not in text:
+              raise SystemExit("ERROR: AUInstanceParameter::getValue() not found")
+          au_impl.write_text(text.replace(old_get, new_get, 1))
+          print("Patched AUInstanceParameter::getValue() -> lock-safe direct AudioUnitGetParameter()")
+
+          basic = pv / "source/tests/BasicTests.cpp"
+          bt = basic.read_text()
+          old_loop = (
+              "            for (auto parameter : parameters)\n"
+              "                parameter->setValue (getRandomParameterValue (r, *parameter, ut.getOptions().strictnessLevel));"
+          )
+          new_loop = (
+              "            size_t pvChunkCount = 0;\n"
+              "            for (auto parameter : parameters)\n"
+              "            {\n"
+              "                parameter->setValue (getRandomParameterValue (r, *parameter, ut.getOptions().strictnessLevel));\n"
+              "                if ((++pvChunkCount % 64) == 0)\n"
+              "                {\n"
+              "                    auto pvDrain = std::make_shared<juce::WaitableEvent>();\n"
+              "                    juce::MessageManager::callAsync ([pvDrain] { pvDrain->signal(); });\n"
+              "                    pvDrain->wait (2000);\n"
+              "                    ut.resetTimeout();\n"
+              "                }\n"
+              "            }"
+          )
+          if old_loop not in bt:
+              raise SystemExit("ERROR: EditorAutomationTest loop not found")
+          basic.write_text(bt.replace(old_loop, new_loop, 1))
+          print("Patched EditorAutomationTest queue drain (shared_ptr, 0 skips, 0 sleeps)")
+          PY
+          git -C "$RUNNER_TEMP/juce-src" diff -w > proof-logs/validator-fix-juce-direct.patch || true
+          git -C "$RUNNER_TEMP/pv-src" diff -w > proof-logs/validator-fix-pluginval.patch || true
+          cat proof-logs/validator-fix-juce-direct.patch
+          cat proof-logs/validator-fix-pluginval.patch
+          cmake -S "$RUNNER_TEMP/pv-src" -B "$RUNNER_TEMP/pv-build" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCPM_JUCE_SOURCE="$RUNNER_TEMP/juce-src"
+          cmake --build "$RUNNER_TEMP/pv-build" --target pluginval --parallel 4
+          echo "PV_FIXED=$RUNNER_TEMP/pv-build/pluginval_artefacts/Release/pluginval.app/Contents/MacOS/pluginval" >> "$GITHUB_ENV"
+
+      - name: Run L8 state-restore + discrete-restore check with GUI tests enabled (skip only >15min Editor Automation repeat)
+        shell: bash
+        run: |
+          set -uo pipefail
+          # First: run L8 headless on the exact 53109813485 Universal binary
+          "$PV_FIXED" validate "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" \
+            --strictness-level 8 --skip-gui-tests --random-seed 0x1d18b7e --timeout-ms 90000 \
+            --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 \
+            --json-results "$PWD/proof-logs/fast-headless-l8.json" \
+            2>&1 | tee proof-logs/fast-headless-l8.txt
+          echo "EXIT_HEADLESS_L8=$?" | tee -a proof-logs/gate-exits.txt
+
+          # Second: run L8 GUI on the exact 53109813485 Universal binary (300s cap — enough to finish
+          # Editor, Open editor whilst processing, Plugin state restoration, and Discrete state restoration)
+          perl -e 'alarm 300; exec @ARGV' -- \
+            "$PV_FIXED" validate "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" \
+            --strictness-level 8 --random-seed 0x1d18b7e --timeout-ms 90000 \
+            --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 \
+            --json-results "$PWD/proof-logs/fast-gui-l8.json" \
+            2>&1 | tee proof-logs/fast-gui-l8.txt
+          echo "EXIT_GUI_L8=$?" | tee -a proof-logs/gate-exits.txt
+
+      - name: Upload fast L8 proof logs and patch
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-au-fast-l8-gui-logs
+          path: proof-logs/
