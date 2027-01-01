@@ -1,0 +1,94 @@
+name: linux-editor-repro
+on:
+  push:
+    branches: ['fix/linux-xvfb-editor']
+  workflow_dispatch:
+
+jobs:
+  repro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev xvfb gdb binutils
+      - name: Recover pinned Snap engine (fail closed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          snap_dir="$RUNNER_TEMP/snap"
+          trap 'rm -rf "$snap_dir"' EXIT
+          git init -q "$snap_dir"
+          GIT_TERMINAL_PROMPT=0 git -C "$snap_dir" fetch --depth 1 https://github.com/skellyruno/skell-snap.git 8a4876259ebf30dd100204be1cf9beae2c3b5f03
+          git -C "$snap_dir" -c core.autocrlf=false checkout --detach FETCH_HEAD
+          mkdir -p build-crystal-input
+          python3 tools/prepare_crystal.py "$snap_dir" build-crystal-input/SnapCore.h
+          python3 - <<'PY'
+          import hashlib, pathlib
+          got = hashlib.sha256(pathlib.Path("build-crystal-input/SnapCore.h").read_bytes()).hexdigest().lower()
+          exp = "ca46212c500efe397968a2ef9869050f26b0ea015b5f462fd8ac99ffb6b3672b"
+          if got != exp:
+              raise SystemExit(f"SnapCore.h SHA mismatch: {got} != {exp}")
+          print("Verified SnapCore.h SHA-256:", got)
+          PY
+      - name: Configure and build Linux VST3 (RelWithDebInfo)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g -fno-omit-frame-pointer" \
+            -DSKELLIERE_BUILD_UI_RENDERER=OFF \
+            -DSKELLIERE_TUNE_ENGINE=CLASSIC \
+            -DSKELLIERE_CRYSTAL_HEADER="$PWD/build-crystal-input/SnapCore.h"
+          cmake --build build --target SkellierRack_VST3 --config RelWithDebInfo --parallel 4
+          python3 tools/fix_vst3_moduleinfo.py build
+      - name: Reproduce under Xvfb with pluginval + gdb + addr2line
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p repro-logs pluginval
+          curl -fsSL 'https://github.com/Tracktion/pluginval/releases/download/v2.0.0-beta3/pluginval_Linux.zip' -o pluginval.zip
+          unzip -q pluginval.zip -d pluginval
+          exe="$(find pluginval -name pluginval -type f | head -n 1)"
+          chmod +x "$exe"
+          so="build/SkellierRack_artefacts/RelWithDebInfo/VST3/Skelliere Rack.vst3/Contents/x86_64-linux/Skelliere Rack.so"
+          vst="build/SkellierRack_artefacts/RelWithDebInfo/VST3/Skelliere Rack.vst3"
+          echo "=== GDB BACKTRACE UNDER XVFB ===" | tee repro-logs/gdb.txt
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            gdb -batch \
+              -ex "set pagination off" \
+              -ex "run validate --strictness-level 5 --sample-rates 48000 --block-sizes 512 \"$vst\"" \
+              -ex "bt full" \
+              -ex "info registers" \
+              -ex "thread apply all bt" \
+              "$exe" 2>&1 | tee -a repro-logs/gdb.txt || true
+          echo "=== PLUGINVAL DIRECT UNDER XVFB ===" | tee repro-logs/pluginval.txt
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            "$exe" validate --strictness-level 5 --sample-rates 48000 --block-sizes 512 "$vst" 2>&1 | tee -a repro-logs/pluginval.txt || true
+          echo "=== SYMBOLICATE Skelliere Rack.so FRAMES ===" | tee repro-logs/addr2line.txt
+          python3 - <<'PY' "$so" | tee -a repro-logs/addr2line.txt
+          import pathlib, re, subprocess, sys
+          so = sys.argv[1]
+          txt = pathlib.Path("repro-logs/pluginval.txt").read_text(errors="replace")
+          base = None
+          for m in re.finditer(r'(0x[0-9a-fA-F]+)\s+Skelliere Rack\.so', txt):
+              addr = int(m.group(1), 16)
+              if base is None:
+                  pass
+          m_base = re.search(r'Binary Images:.*?(0x[0-9a-fA-F]+)\s+Skelliere Rack\.so', txt, re.S)
+          if m_base:
+              base = int(m_base.group(1), 16)
+              for m in re.finditer(r'^\s*\d+\s+Skelliere Rack\.so\s+(0x[0-9a-fA-F]+)', txt, re.M):
+                  off = int(m.group(1), 16) - base
+                  out = subprocess.check_output(["addr2line", "-f", "-C", "-i", "-e", so, hex(off)], text=True, errors="replace").strip()
+                  print(f"OFFSET {hex(off)}:\n{out}\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-editor-repro-logs
+          path: repro-logs/
+          if-no-files-found: warn
