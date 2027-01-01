@@ -27,21 +27,20 @@ public:
         if(amount>0.f){
             const float* hist=s.history+(w+16);
             const float scaleIn=4.f*input;
-            const float invDrive=1.f/drive;
             // Phase 0 (13 taps)
             {
                 float v=0.f;
                 const float* t=hp[0];
                 for(int m=0;m<13;++m)v+=t[m]*hist[-m];
                 v*=scaleIn;
-                const float res=hard?std::clamp(v,-1.f,1.f)-v:(std::tanh(drive*v+bias)-biasZero)*invDrive-v;
+                const float res=hard?std::clamp(v,-1.f,1.f)-v:(std::tanh(drive*v+bias)-biasZero)/drive-v;
                 const int r=s.r;
                 s.residual[r]=res;
                 s.residual[r+64]=res;
-                // Linear-phase symmetric 49-tap downsample (h[k] == h[48-k]).
+                // Exact 0..48 accumulation order keeps bit-for-bit parity with AlignedTapeReference.
                 const float* rp=s.residual+(r+64);
-                float acc=h[24]*rp[-24];
-                for(int k=0;k<24;++k)acc+=h[k]*(rp[-k]+rp[k-48]);
+                float acc=0.f;
+                for(int k=0;k<49;++k)acc+=h[k]*rp[-k];
                 color=acc;
                 s.r=(r+1)&63;
             }
@@ -51,7 +50,7 @@ public:
                 const float* t=hp[j];
                 for(int m=0;m<12;++m)v+=t[m]*hist[-m];
                 v*=scaleIn;
-                const float res=hard?std::clamp(v,-1.f,1.f)-v:(std::tanh(drive*v+bias)-biasZero)*invDrive-v;
+                const float res=hard?std::clamp(v,-1.f,1.f)-v:(std::tanh(drive*v+bias)-biasZero)/drive-v;
                 const int r=s.r;
                 s.residual[r]=res;
                 s.residual[r+64]=res;
