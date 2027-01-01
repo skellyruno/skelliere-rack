@@ -1,5 +1,8 @@
 name: macos-au-fast-l8-gui
 on:
+  push:
+    branches: ['fix/macos-au-state-gui']
+    paths: ['.github/workflows/macos-au-fast-l8-gui.yml']
   workflow_dispatch:
 
 jobs:
