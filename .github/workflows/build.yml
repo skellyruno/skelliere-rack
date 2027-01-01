@@ -36,6 +36,7 @@ jobs:
 
   plugin:
     needs: dsp-tests
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -181,11 +182,30 @@ jobs:
           exe="$(find pluginval -path '*/Contents/MacOS/pluginval' -type f | head -n 1)"
           if [ -z "$exe" ]; then echo "::error::pluginval binary not found"; exit 1; fi
           chmod +x "$exe"
-          failed=0
+          run_cap() {
+            local secs="$1"; shift
+            perl -e 'my $t = shift; $SIG{ALRM} = sub { kill "TERM", $pid if $pid; sleep 2; kill "KILL", $pid if $pid; exit 124; }; $pid = fork(); die "fork failed" unless defined $pid; if ($pid == 0) { exec @ARGV or exit 127; } alarm $t; waitpid($pid, 0); exit($? == -1 ? 127 : ($? & 127 ? 128 + ($? & 127) : $? >> 8));' "$secs" "$@"
+          }
+          vst_failed=0
+          au_gui_failed=0
+          au_headless_failed=0
           for lvl in 5 8; do
-            "$exe" validate --strictness-level "$lvl" --timeout-ms 120000 --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-vst3-l${lvl}.json" "out/Skelliere Rack.vst3" 2>&1 | tee "validation/pluginval-vst3-l${lvl}.txt" || failed=1
-            "$exe" validate --strictness-level "$lvl" --timeout-ms 120000 --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-au-l${lvl}.json" "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" 2>&1 | tee "validation/pluginval-au-l${lvl}.txt" || failed=1
+            run_cap 300 "$exe" validate --strictness-level "$lvl" --timeout-ms 90000 --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-vst3-l${lvl}.json" "out/Skelliere Rack.vst3" 2>&1 | tee "validation/pluginval-vst3-l${lvl}.txt" || vst_failed=1
           done
+          for lvl in 5 8; do
+            run_cap 120 "$exe" validate --strictness-level "$lvl" --timeout-ms 45000 --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-au-l${lvl}.json" "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" 2>&1 | tee "validation/pluginval-au-l${lvl}.txt" || au_gui_failed=1
+          done
+          if [ "$au_gui_failed" -ne 0 ]; then
+            echo "--- Retrying macOS AU pluginval headless (--skip-gui-tests) for DSP/state/fuzz diagnosis ---"
+            for lvl in 5 8; do
+              run_cap 300 "$exe" validate --strictness-level "$lvl" --skip-gui-tests --timeout-ms 90000 --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-au-headless-l${lvl}.json" "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" 2>&1 | tee "validation/pluginval-au-headless-l${lvl}.txt" || au_headless_failed=1
+            done
+          fi
+          failed=0
+          if [ "$vst_failed" -ne 0 ] || [ "$au_gui_failed" -ne 0 ] || [ "$au_headless_failed" -ne 0 ]; then failed=1; fi
+          echo "MACOS_PLUGINVAL_VST3_FAILED=$vst_failed" >> "$GITHUB_ENV"
+          echo "MACOS_PLUGINVAL_AU_GUI_FAILED=$au_gui_failed" >> "$GITHUB_ENV"
+          echo "MACOS_PLUGINVAL_AU_HEADLESS_FAILED=$au_headless_failed" >> "$GITHUB_ENV"
           echo "MACOS_PLUGINVAL_FAILED=$failed" >> "$GITHUB_ENV"
       - name: Validate Linux VST3 with pluginval v2.0.0-beta3 (strictness 5 & 8)
         if: runner.os == 'Linux'
