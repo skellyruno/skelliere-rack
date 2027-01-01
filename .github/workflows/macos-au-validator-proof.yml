@@ -246,11 +246,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import pathlib, sys
-
-          pv = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
-          PY
           PV_SRC="$RUNNER_TEMP/pv-src"
           # Inspect exact AU parameter getValue implementation in pluginval's bundled JUCE
           grep -n -C 5 "AUInstanceParameter::getValue\|float getValue() const override" \
@@ -260,7 +255,7 @@ jobs:
             "$PV_SRC/modules/juce/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm" \
             | head -n 40 | tee -a proof-logs/juce-au-param-lines.txt || true
           python3 - "$PV_SRC" <<'PY'
-          import pathlib, sys
+          import pathlib, re, sys
           root = pathlib.Path(sys.argv[1])
           au_mm = root / "modules/juce/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm"
           text = au_mm.read_text()
@@ -269,58 +264,53 @@ jobs:
           # query authoritative AudioUnitGetParameter() directly instead of returning
           # a stale cached float that can lag behind JuceAU::RestoreState() (which
           # suppresses kAudioUnitEvent_ParameterValueChange notifications).
-          old_get = """        float getValue() const override
-        {
-            return value.get();
-        }"""
-          new_get = """        float getValue() const override
-        {
-            if (owner.audioUnit != nullptr)
-            {
-                Float32 raw = 0.0f;
-                if (AudioUnitGetParameter (owner.audioUnit, paramID, kAudioUnitScope_Global, 0, &raw) == noErr)
-                    return range.convertTo0to1 (raw);
-            }
-            return value.get();
-        }"""
+          old_get = "        float getValue() const override\n        {\n            return value.get();\n        }"
+          new_get = (
+              "        float getValue() const override\n"
+              "        {\n"
+              "            if (owner.audioUnit != nullptr)\n"
+              "            {\n"
+              "                Float32 raw = 0.0f;\n"
+              "                if (AudioUnitGetParameter (owner.audioUnit, paramID, kAudioUnitScope_Global, 0, &raw) == noErr)\n"
+              "                    return range.convertTo0to1 (raw);\n"
+              "            }\n"
+              "            return value.get();\n"
+              "        }"
+          )
           if old_get in text:
               text = text.replace(old_get, new_get, 1)
               print("Patched AUInstanceParameter::getValue() -> authoritative AudioUnitGetParameter()")
           else:
               print("WARNING: exact AUInstanceParameter::getValue() pattern not found; checking alt...")
-              # Fallback: check getValue() with owner.audioUnit vs cached
-              import re
               m = re.search(r'float getValue\s*\(\)\s*const\s*override\s*\{[^}]*\}', text)
               print("Found getValue:", m.group(0) if m else "NONE")
 
-          # Fix 2: In AudioUnitPluginInstanceHeadless::setStateInformation() / setCurrentProgramStateInformation(),
-          # refreshParameterList/sendChangedMessage is not enough if JUCE's AUParameterSet is hammering
-          # AUEventListener. Check if AUInstanceParameter::setValue uses AUParameterSet.
-          old_set = "AUParameterSet (nullptr, owner.audioUnit, paramID, kAudioUnitScope_Global, 0, newValue, 0);"
-          if old_set in text:
-              print("Found AUParameterSet in AUInstanceParameter::setValue")
           au_mm.write_text(text)
 
-          # Check BasicTests.cpp EditorAutomationTest
+          # Fix 2: In BasicTests.cpp EditorAutomationTest, keep ALL iterations (100 / 1000)
+          # and ALL parameters; drain the main-thread message queue every 64 AU parameter
+          # writes so macOS CoreAudioKit's AUAdvancedParameterStrip AUEventListener cannot
+          # starve on os_unfair_lock. Zero skips, zero arbitrary sleeps.
           basic = root / "source/tests/BasicTests.cpp"
           bt = basic.read_text()
-          # Keep ALL iterations (100 / 1000) and ALL parameters; flush the main-thread
-          # message queue after each chunk of 64 AU parameter writes so macOS CoreAudioKit's
-          # AUAdvancedParameterStrip AUEventListener cannot starve on os_unfair_lock.
-          old_loop = """            for (auto parameter : parameters)
-                parameter->setValue (getRandomParameterValue (r, *parameter, ut.getOptions().strictnessLevel));"""
-          new_loop = """            size_t pvChunkCount = 0;
-            for (auto parameter : parameters)
-            {
-                parameter->setValue (getRandomParameterValue (r, *parameter, ut.getOptions().strictnessLevel));
-                if ((++pvChunkCount % 64) == 0)
-                {
-                    juce::WaitableEvent pvDrain;
-                    juce::MessageManager::callAsync ([&pvDrain] { pvDrain.signal(); });
-                    pvDrain.wait (500);
-                    ut.resetTimeout();
-                }
-            }"""
+          old_loop = (
+              "            for (auto parameter : parameters)\n"
+              "                parameter->setValue (getRandomParameterValue (r, *parameter, ut.getOptions().strictnessLevel));"
+          )
+          new_loop = (
+              "            size_t pvChunkCount = 0;\n"
+              "            for (auto parameter : parameters)\n"
+              "            {\n"
+              "                parameter->setValue (getRandomParameterValue (r, *parameter, ut.getOptions().strictnessLevel));\n"
+              "                if ((++pvChunkCount % 64) == 0)\n"
+              "                {\n"
+              "                    juce::WaitableEvent pvDrain;\n"
+              "                    juce::MessageManager::callAsync ([&pvDrain] { pvDrain.signal(); });\n"
+              "                    pvDrain.wait (500);\n"
+              "                    ut.resetTimeout();\n"
+              "                }\n"
+              "            }"
+          )
           if old_loop in bt:
               bt = bt.replace(old_loop, new_loop, 1)
               basic.write_text(bt)
