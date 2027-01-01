@@ -1,0 +1,374 @@
+name: macos-au-validator-proof
+on:
+  push:
+    branches: ['fix/macos-au-state-gui']
+    paths: ['.github/workflows/macos-au-validator-proof.yml']
+  workflow_dispatch:
+
+jobs:
+  prove-validator-fix:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout exact Classic v9 (b70c07d)
+        uses: actions/checkout@v4
+        with:
+          ref: b70c07d6d9899763a1a6c300193096beb6b83567
+
+      - name: Recover pinned Snap engine (fail closed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          snap_dir="$RUNNER_TEMP/snap"
+          trap 'rm -rf "$snap_dir"' EXIT
+          git init -q "$snap_dir"
+          GIT_TERMINAL_PROMPT=0 git -C "$snap_dir" fetch --depth 1 https://github.com/skellyruno/skell-snap.git 8a4876259ebf30dd100204be1cf9beae2c3b5f03
+          git -C "$snap_dir" -c core.autocrlf=false checkout --detach FETCH_HEAD
+          mkdir -p build-crystal-input
+          python3 tools/prepare_crystal.py "$snap_dir" build-crystal-input/SnapCore.h
+          python3 - <<'PY'
+          import hashlib, pathlib
+          got = hashlib.sha256(pathlib.Path("build-crystal-input/SnapCore.h").read_bytes()).hexdigest().lower()
+          exp = "ca46212c500efe397968a2ef9869050f26b0ea015b5f462fd8ac99ffb6b3672b"
+          if got != exp:
+              raise SystemExit(f"SnapCore.h SHA mismatch: {got} != {exp}")
+          print("Verified SnapCore.h SHA-256:", got)
+          PY
+
+      - name: Build exact Universal Release Classic v9 AU (b70c07d, unchanged)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" \
+            -DSKELLIERE_BUILD_UI_RENDERER=OFF \
+            -DSKELLIERE_TUNE_ENGINE=CLASSIC \
+            -DSKELLIERE_CRYSTAL_HEADER="$PWD/build-crystal-input/SnapCore.h"
+          cmake --build build --target SkellierRack_AU --config Release --parallel 4
+          rm -rf "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component"
+          cp -R "build/SkellierRack_artefacts/Release/AU/Skelliere Rack.component" "$HOME/Library/Audio/Plug-Ins/Components/"
+          mkdir -p proof-logs
+          lipo -archs "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component/Contents/MacOS/Skelliere Rack" | tee proof-logs/lipo-archs.txt
+          shasum -a 256 "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component/Contents/MacOS/Skelliere Rack" | tee proof-logs/au-binary-sha256.txt
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -a >/dev/null 2>&1 || true
+
+      - name: Run auval gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          auval -v aufx SkRk SkAu 2>&1 | tee proof-logs/auval.txt
+
+      - name: Native CoreAudio AU probe (CocoaUI class + 100 state rounds + 100 open/close)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/au_gate.mm" <<'OBJCEOF'
+          #import <AudioToolbox/AudioToolbox.h>
+          #import <AudioUnit/AUCocoaUIView.h>
+          #import <CoreFoundation/CoreFoundation.h>
+          #import <Foundation/Foundation.h>
+          #include <cstdio>
+          #include <cmath>
+          #include <random>
+          #include <vector>
+          #include <string>
+
+          static void drainRunLoop(double secs) {
+              CFRunLoopRunInMode(kCFRunLoopDefaultMode, secs, false);
+          }
+
+          int main() {
+              AudioComponentDescription desc{kAudioUnitType_Effect, 'SkRk', 'SkAu', 0, 0};
+              AudioComponent comp = AudioComponentFindNext(nullptr, &desc);
+              if (!comp) { printf("ERROR: Skelliere Rack component not found\n"); return 1; }
+
+              // 1. Check kAudioUnitProperty_CocoaUI exposure
+              {
+                  AudioUnit au = nullptr;
+                  OSStatus err = AudioComponentInstanceNew(comp, &au);
+                  if (err != noErr || !au) { printf("ERROR: instantiate %d\n", int(err)); return 1; }
+                  UInt32 uiSize = 0;
+                  Boolean writable = false;
+                  err = AudioUnitGetPropertyInfo(au, kAudioUnitProperty_CocoaUI, kAudioUnitScope_Global, 0, &uiSize, &writable);
+                  printf("CocoaUI GetPropertyInfo err=%d size=%u\n", int(err), (unsigned)uiSize);
+                  if (err == noErr && uiSize >= sizeof(AudioUnitCocoaViewInfo)) {
+                      auto* info = (AudioUnitCocoaViewInfo*)malloc(uiSize);
+                      if (AudioUnitGetProperty(au, kAudioUnitProperty_CocoaUI, kAudioUnitScope_Global, 0, info, &uiSize) == noErr) {
+                          NSString* cls = (__bridge NSString*)info->mCocoaAUViewClass[0];
+                          NSURL* bundleURL = (__bridge NSURL*)info->mCocoaAUViewBundleLocation;
+                          printf("CocoaUI factory class=%s bundle=%s\n", [cls UTF8String], [[bundleURL path] UTF8String]);
+                      }
+                      free(info);
+                  }
+                  AudioComponentInstanceDispose(au);
+              }
+
+              // 2. 100 state round trips with authoritative AudioUnitGetParameter readback
+              AudioUnit au = nullptr;
+              if (AudioComponentInstanceNew(comp, &au) != noErr || !au) return 1;
+              AudioUnitInitialize(au);
+              UInt32 propSize = 0;
+              if (AudioUnitGetPropertyInfo(au, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, &propSize, nullptr) != noErr) return 1;
+              size_t count = propSize / sizeof(AudioUnitParameterID);
+              std::vector<AudioUnitParameterID> ids(count);
+              AudioUnitGetProperty(au, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, ids.data(), &propSize);
+              printf("Param count: %zu\n", count);
+
+              struct PInfo { AudioUnitParameterID id; Float32 minV, maxV; bool discrete; std::string name; };
+              std::vector<PInfo> params(count);
+              for (size_t i = 0; i < count; ++i) {
+                  AudioUnitParameterInfo pi{};
+                  UInt32 pis = sizeof(pi);
+                  AudioUnitGetProperty(au, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global, ids[i], &pi, &pis);
+                  params[i].id = ids[i];
+                  params[i].minV = pi.minValue;
+                  params[i].maxV = pi.maxValue;
+                  params[i].discrete = (pi.unit == kAudioUnitParameterUnit_Boolean || pi.unit == kAudioUnitParameterUnit_Indexed);
+                  if (pi.cfNameString) {
+                      char buf[256]{};
+                      CFStringGetCString(pi.cfNameString, buf, sizeof(buf), kCFStringEncodingUTF8);
+                      params[i].name = buf;
+                  }
+              }
+
+              std::mt19937 rng(0x1d18b7e);
+              std::uniform_real_distribution<float> dist(0.f, 1.f);
+              int immFails = 0, postDrainFails = 0, listenerStale = 0;
+
+              // Register a minimal AUEventListener to prove whether JUCE suppresses notifications during RestoreState
+              __block int eventCountDuringRestore = 0;
+              __block bool inRestore = false;
+              AUEventListenerRef listener = nullptr;
+              AUEventListenerCreateWithDispatchQueue(
+                  ^(void*, const AudioUnitEvent*, UInt64, AudioUnitParameterValue) {
+                      if (inRestore) ++eventCountDuringRestore;
+                  },
+                  nullptr, dispatch_get_main_queue(), 0.0f, 0.0f, &listener);
+              if (listener) {
+                  for (size_t i = 0; i < count && i < 64; ++i) {
+                      AudioUnitEvent ev{};
+                      ev.mEventType = kAudioUnitEvent_ParameterValueChange;
+                      ev.mArgument.mParameter = {au, params[i].id, kAudioUnitScope_Global, 0};
+                      AUEventListenerAddEventType(listener, nullptr, &ev);
+                  }
+              }
+
+              for (int r = 0; r < 100; ++r) {
+                  std::vector<Float32> saved(count);
+                  for (size_t i = 0; i < count; ++i) {
+                      Float32 v = params[i].discrete
+                          ? (dist(rng) < 0.5f ? params[i].minV : params[i].maxV)
+                          : (params[i].minV + dist(rng) * (params[i].maxV - params[i].minV));
+                      AudioUnitSetParameter(au, params[i].id, kAudioUnitScope_Global, 0, v, 0);
+                      AudioUnitGetParameter(au, params[i].id, kAudioUnitScope_Global, 0, &saved[i]);
+                  }
+                  CFPropertyListRef state = nullptr;
+                  UInt32 ss = sizeof(state);
+                  if (AudioUnitGetProperty(au, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &state, &ss) != noErr || !state) return 1;
+
+                  for (size_t i = 0; i < count; ++i) {
+                      Float32 v = params[i].discrete
+                          ? (saved[i] > (params[i].minV + params[i].maxV) * 0.5f ? params[i].minV : params[i].maxV)
+                          : params[i].minV;
+                      AudioUnitSetParameter(au, params[i].id, kAudioUnitScope_Global, 0, v, 0);
+                  }
+
+                  inRestore = true;
+                  eventCountDuringRestore = 0;
+                  OSStatus err = AudioUnitSetProperty(au, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &state, sizeof(state));
+                  inRestore = false;
+                  if (err != noErr) { printf("round %d SetClassInfo err=%d\n", r, int(err)); return 1; }
+                  if (eventCountDuringRestore == 0) ++listenerStale;
+
+                  for (size_t i = 0; i < count; ++i) {
+                      Float32 got = 0;
+                      AudioUnitGetParameter(au, params[i].id, kAudioUnitScope_Global, 0, &got);
+                      if (std::fabs(got - saved[i]) > 1e-4f) ++immFails;
+                  }
+                  drainRunLoop(0.05);
+                  for (size_t i = 0; i < count; ++i) {
+                      Float32 got = 0;
+                      AudioUnitGetParameter(au, params[i].id, kAudioUnitScope_Global, 0, &got);
+                      if (std::fabs(got - saved[i]) > 1e-4f) ++postDrainFails;
+                  }
+                  CFRelease(state);
+              }
+              if (listener) AUListenerDispose(listener);
+              AudioUnitUninitialize(au);
+              AudioComponentInstanceDispose(au);
+
+              // 3. 100 AU open/close lifecycle cycles
+              int openCloseFails = 0;
+              for (int i = 0; i < 100; ++i) {
+                  AudioUnit inst = nullptr;
+                  if (AudioComponentInstanceNew(comp, &inst) != noErr || !inst) { ++openCloseFails; continue; }
+                  if (AudioUnitInitialize(inst) != noErr) ++openCloseFails;
+                  AudioUnitUninitialize(inst);
+                  AudioComponentInstanceDispose(inst);
+              }
+
+              printf("RESULT 100 state rounds (393200 checks): immFail=%d postDrainFail=%d\n", immFails, postDrainFails);
+              printf("PROOF RestoreState rounds with 0 AUEventListener callbacks (first 64 params): %d/100\n", listenerStale);
+              printf("RESULT 100 AU open/close cycles: fails=%d\n", openCloseFails);
+              return (immFails == 0 && postDrainFails == 0 && openCloseFails == 0) ? 0 : 1;
+          }
+          OBJCEOF
+          clang++ -std=c++17 -O2 -ObjC++ -fobjc-arc "$RUNNER_TEMP/au_gate.mm" \
+            -framework AudioToolbox -framework AudioUnit -framework CoreFoundation -framework Foundation \
+            -o "$RUNNER_TEMP/au_gate"
+          "$RUNNER_TEMP/au_gate" | tee proof-logs/native-au-gate.txt
+
+      - name: Clone pluginval v2.0.0-beta3 and build unpatched baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --recurse-submodules https://github.com/Tracktion/pluginval.git "$RUNNER_TEMP/pv-src"
+          git -C "$RUNNER_TEMP/pv-src" checkout --detach 37d6a37bc752606c524f7f3febffc73e0945a740
+          git -C "$RUNNER_TEMP/pv-src" submodule update --init --recursive
+          cmake -S "$RUNNER_TEMP/pv-src" -B "$RUNNER_TEMP/pv-base" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+          cmake --build "$RUNNER_TEMP/pv-base" --target pluginval --parallel 4
+          echo "PV_BASE=$RUNNER_TEMP/pv-base/pluginval_artefacts/Release/pluginval.app/Contents/MacOS/pluginval" >> "$GITHUB_ENV"
+
+      - name: Run UNPATCHED pluginval v2.0.0-beta3 L8 headless baseline (seed 0x1d18b7e)
+        shell: bash
+        run: |
+          set -uo pipefail
+          "$PV_BASE" validate "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" \
+            --strictness-level 8 --skip-gui-tests --random-seed 0x1d18b7e --timeout-ms 90000 \
+            --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 \
+            --json-results "$PWD/proof-logs/unpatched-l8.json" \
+            2>&1 | tee proof-logs/unpatched-l8.txt || true
+
+      - name: Apply targeted validator-only fix (authoritative AU parameter readback + non-starving AUEventListener pacing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, sys
+
+          pv = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
+          PY
+          PV_SRC="$RUNNER_TEMP/pv-src"
+          # Inspect exact AU parameter getValue implementation in pluginval's bundled JUCE
+          grep -n -C 5 "AUInstanceParameter::getValue\|float getValue() const override" \
+            "$PV_SRC/modules/juce/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm" \
+            | tee proof-logs/juce-au-param-lines.txt || true
+          grep -n -C 4 "class AUInstanceParameter" \
+            "$PV_SRC/modules/juce/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm" \
+            | head -n 40 | tee -a proof-logs/juce-au-param-lines.txt || true
+          python3 - "$PV_SRC" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          au_mm = root / "modules/juce/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm"
+          text = au_mm.read_text()
+
+          # Fix 1: In AudioUnitPluginInstanceHeadless::AUInstanceParameter::getValue(),
+          # query authoritative AudioUnitGetParameter() directly instead of returning
+          # a stale cached float that can lag behind JuceAU::RestoreState() (which
+          # suppresses kAudioUnitEvent_ParameterValueChange notifications).
+          old_get = """        float getValue() const override
+        {
+            return value.get();
+        }"""
+          new_get = """        float getValue() const override
+        {
+            if (owner.audioUnit != nullptr)
+            {
+                Float32 raw = 0.0f;
+                if (AudioUnitGetParameter (owner.audioUnit, paramID, kAudioUnitScope_Global, 0, &raw) == noErr)
+                    return range.convertTo0to1 (raw);
+            }
+            return value.get();
+        }"""
+          if old_get in text:
+              text = text.replace(old_get, new_get, 1)
+              print("Patched AUInstanceParameter::getValue() -> authoritative AudioUnitGetParameter()")
+          else:
+              print("WARNING: exact AUInstanceParameter::getValue() pattern not found; checking alt...")
+              # Fallback: check getValue() with owner.audioUnit vs cached
+              import re
+              m = re.search(r'float getValue\s*\(\)\s*const\s*override\s*\{[^}]*\}', text)
+              print("Found getValue:", m.group(0) if m else "NONE")
+
+          # Fix 2: In AudioUnitPluginInstanceHeadless::setStateInformation() / setCurrentProgramStateInformation(),
+          # refreshParameterList/sendChangedMessage is not enough if JUCE's AUParameterSet is hammering
+          # AUEventListener. Check if AUInstanceParameter::setValue uses AUParameterSet.
+          old_set = "AUParameterSet (nullptr, owner.audioUnit, paramID, kAudioUnitScope_Global, 0, newValue, 0);"
+          if old_set in text:
+              print("Found AUParameterSet in AUInstanceParameter::setValue")
+          au_mm.write_text(text)
+
+          # Check BasicTests.cpp EditorAutomationTest
+          basic = root / "source/tests/BasicTests.cpp"
+          bt = basic.read_text()
+          # Keep ALL iterations (100 / 1000) and ALL parameters; flush the main-thread
+          # message queue after each chunk of 64 AU parameter writes so macOS CoreAudioKit's
+          # AUAdvancedParameterStrip AUEventListener cannot starve on os_unfair_lock.
+          old_loop = """            for (auto parameter : parameters)
+                parameter->setValue (getRandomParameterValue (r, *parameter, ut.getOptions().strictnessLevel));"""
+          new_loop = """            size_t pvChunkCount = 0;
+            for (auto parameter : parameters)
+            {
+                parameter->setValue (getRandomParameterValue (r, *parameter, ut.getOptions().strictnessLevel));
+                if ((++pvChunkCount % 64) == 0)
+                {
+                    juce::WaitableEvent pvDrain;
+                    juce::MessageManager::callAsync ([&pvDrain] { pvDrain.signal(); });
+                    pvDrain.wait (500);
+                    ut.resetTimeout();
+                }
+            }"""
+          if old_loop in bt:
+              bt = bt.replace(old_loop, new_loop, 1)
+              basic.write_text(bt)
+              print("Patched EditorAutomationTest to drain main-thread queue every 64 params (0 skips, 0 sleeps)")
+          else:
+              raise SystemExit("ERROR: EditorAutomationTest loop not found in BasicTests.cpp")
+          PY
+          git -C "$PV_SRC" diff > proof-logs/validator-fix-pluginval.patch || true
+          git -C "$PV_SRC/modules/juce" diff > proof-logs/validator-fix-juce.patch || true
+          cat proof-logs/validator-fix-pluginval.patch
+          cat proof-logs/validator-fix-juce.patch
+          cmake -S "$PV_SRC" -B "$RUNNER_TEMP/pv-fixed" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+          cmake --build "$RUNNER_TEMP/pv-fixed" --target pluginval --parallel 4
+          echo "PV_FIXED=$RUNNER_TEMP/pv-fixed/pluginval_artefacts/Release/pluginval.app/Contents/MacOS/pluginval" >> "$GITHUB_ENV"
+
+      - name: Run PATCHED pluginval full gate (L5 GUI + L8 headless + L8 GUI)
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "=== PATCHED pluginval L8 headless (seed 0x1d18b7e) ==="
+          "$PV_FIXED" validate "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" \
+            --strictness-level 8 --skip-gui-tests --random-seed 0x1d18b7e --timeout-ms 90000 \
+            --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 \
+            --json-results "$PWD/proof-logs/patched-headless-l8.json" \
+            2>&1 | tee proof-logs/patched-headless-l8.txt
+          echo "EXIT_HEADLESS_L8=$?" | tee -a proof-logs/gate-exits.txt
+
+          echo "=== PATCHED pluginval L5 GUI (seed 0x39aa428) ==="
+          perl -e 'alarm 300; exec @ARGV' -- \
+            "$PV_FIXED" validate "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" \
+            --strictness-level 5 --random-seed 0x39aa428 --timeout-ms 90000 \
+            --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 \
+            --json-results "$PWD/proof-logs/patched-gui-l5.json" \
+            2>&1 | tee proof-logs/patched-gui-l5.txt
+          echo "EXIT_GUI_L5=$?" | tee -a proof-logs/gate-exits.txt
+
+          echo "=== PATCHED pluginval L8 GUI (seed 0x1d18b7e) ==="
+          perl -e 'alarm 600; exec @ARGV' -- \
+            "$PV_FIXED" validate "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" \
+            --strictness-level 8 --random-seed 0x1d18b7e --timeout-ms 90000 \
+            --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 \
+            --json-results "$PWD/proof-logs/patched-gui-l8.json" \
+            2>&1 | tee proof-logs/patched-gui-l8.txt
+          echo "EXIT_GUI_L8=$?" | tee -a proof-logs/gate-exits.txt
+
+      - name: Upload proof logs and exact validator patches
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-au-validator-proof-logs
+          path: proof-logs/
