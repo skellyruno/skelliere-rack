@@ -335,7 +335,7 @@ inline void paintReferenceTapeMotion(Graphics& g,juce::Rectangle<float> r,float 
         if(std::abs(angles[i])<.0001f)continue;
         const float cx=centres[i];
         {juce::Graphics::ScopedSaveState face(g);juce::Path clip;clip.addEllipse(cx-faceRadius,cy-faceRadius,2*faceRadius,2*faceRadius);g.reduceClipRegion(clip);
-        g.setOpacity(1.f);g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.setOpacity(1.f);g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
         g.drawImage(referenceReelFrame(i,angles[i]),juce::Rectangle<float>(cx-52.f,cy-52.f,104.f,104.f));}
         {juce::Graphics::ScopedSaveState hub(g);juce::Path clip;clip.addEllipse(cx-hubRadius,cy-hubRadius,2*hubRadius,2*hubRadius);g.reduceClipRegion(clip);g.setOpacity(1.f);g.drawImageAt(art,0,0);}
     }
@@ -347,7 +347,7 @@ inline void paintTapeDetail(Graphics& g,juce::Rectangle<float> r,bool useReferen
     if(useReference&&art.isValid()){
         g.setColour(juce::Colours::black.withAlpha(.65f));g.fillRoundedRectangle(r.expanded(.6f).translated(0,2.5f),7.f);
         juce::Graphics::ScopedSaveState save(g);juce::Path clip;clip.addRoundedRectangle(r.getX(),r.getY(),r.getWidth(),r.getHeight(),6.f);g.reduceClipRegion(clip);
-        g.setOpacity(1.f);g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);g.drawImage(art,r);
+        g.setOpacity(1.f);g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);g.drawImage(art,r);
         paintReferenceTapeMotion(g,r,left,right);
         // Retain the small original Skell mechanic on the transport plate.
         paintEngravedFigure(g,{r.getX()+15.f,r.getBottom()-15.f,7.f,12.f},Colour(0xffd8c19e).withAlpha(.65f),BonePose::stand,phase);
@@ -421,7 +421,7 @@ inline void paintTapeDetail(Graphics& g,juce::Rectangle<float> r,bool useReferen
         g.fillEllipse(cx-radius,cy-radius,2*radius,2*radius);                         // wound tape
         g.setColour(Colour(0xff000000).withAlpha(.5f));g.drawEllipse(cx-radius,cy-radius,2*radius,2*radius,1.2f);
         const float fr=radius*.98f;
-        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
         g.setOpacity(1.f);
         // Flat reel flange with shared turned-metal light, not a grooved knob.
         g.setGradientFill(juce::ColourGradient(Colour(0xfff0d7ac),cx-fr*.70f,cy-fr*.68f,Colour(0xff655445),cx+fr*.76f,cy+fr*.80f,false));
@@ -707,7 +707,7 @@ inline void paintOriginalMini(Graphics& g,juce::Rectangle<float> r,int type) {
     if(type==SkellDemon&&demonReliefIsValid()){
         g.setColour(Colour(0xff460d0b));g.fillRoundedRectangle(f,2.f);
         const auto dst=f.withSizeKeepingCentre(f.getHeight()*432.f/496.f,f.getHeight());
-        g.setOpacity(1.f);g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.setOpacity(1.f);g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
         g.drawImage(demonReliefAtlas(),dst.getX(),dst.getY(),dst.getWidth(),dst.getHeight(),432,496,432,496);return;
     }
     if(type==SkellRubyQ){
@@ -754,6 +754,75 @@ inline void paintOriginalMini(Graphics& g,juce::Rectangle<float> r,int type) {
         for(int k=0;k<3;++k)g.drawVerticalLine(int(inner.getX()+k*inner.getWidth()/2.f),inner.getY(),inner.getBottom());
         g.setColour(Colour(0xfff0c789));g.drawHorizontalLine(int(tube.getBottom()-5),tube.getX()+2,tube.getRight()-2);
         g.fillRoundedRectangle(tube.withY(tube.getBottom()-2.f).withHeight(3.f),1.f);return;
+    }
+    if(type==ProgramOpto){
+        // Warm backlit optical T4B cell + amber VU arc, distinct from legacy Comp.
+        f=r.reduced(3.5f);
+        g.setColour(Colour(0xff14110c));g.fillRoundedRectangle(f,3.f);
+        auto inner=f.reduced(2.f);
+        g.setGradientFill(juce::ColourGradient(Colour(0xffffe3a3),inner.getCentreX(),inner.getY()+inner.getHeight()*.2f,Colour(0xff8c551f),inner.getRight(),inner.getBottom(),true));
+        g.fillRoundedRectangle(inner,2.f);
+        const float cx=inner.getCentreX(),cy=inner.getBottom()-2.f,rad=inner.getHeight()*.72f;
+        g.setColour(Colour(0xff2c1a0d).withAlpha(.65f));
+        g.drawEllipse(cx-rad*.45f,cy-rad*.92f,rad*.90f,rad*.90f,.9f);
+        g.setColour(Colour(0xfffff2cf).withAlpha(.55f));
+        g.fillEllipse(cx-rad*.22f,cy-rad*.69f,rad*.44f,rad*.44f);
+        g.setColour(Colour(0xff7a2216));
+        g.drawLine(cx,cy,inner.getX()+inner.getWidth()*.68f,inner.getY()+2.f,1.25f);
+        g.setColour(Colour(0xff21160d));g.fillEllipse(cx-2.f,cy-2.f,4.f,4.f);
+        return;
+    }
+    if(type==VocalComp){
+        // Studio condenser capsule + glowing mint/gold GR bar.
+        f=r.reduced(3.5f);
+        g.setColour(Colour(0xff121514));g.fillRoundedRectangle(f,3.f);
+        g.setColour(Colour(0xff4a5952).withAlpha(.6f));g.drawRoundedRectangle(f.reduced(.5f),2.5f,.6f);
+        const float cx=f.getCentreX()-3.f,cy=f.getCentreY();
+        auto cap=juce::Rectangle<float>(cx-6.f,cy-8.5f,12.f,13.f);
+        g.setGradientFill(juce::ColourGradient::vertical(Colour(0xffdcc38c),cap.getY(),Colour(0xff6b5632),cap.getBottom()));
+        g.fillRoundedRectangle(cap,5.f);
+        g.setColour(Colour(0xff262018));
+        for(int i=0;i<3;++i)g.drawHorizontalLine(int(cap.getY()+3.5f+i*3.f),cap.getX()+2.f,cap.getRight()-2.f);
+        g.setColour(Colour(0xff92846c));g.drawLine(cx,cap.getBottom(),cx,f.getBottom()-2.5f,1.2f);
+        g.drawLine(cx-3.5f,f.getBottom()-2.5f,cx+3.5f,f.getBottom()-2.5f,1.1f);
+        // Right-side GR meter strip
+        const float gx=f.getRight()-7.5f,gy=f.getY()+3.f,gh=f.getHeight()-6.f;
+        for(int i=0;i<5;++i){
+            auto seg=juce::Rectangle<float>(gx,gy+i*(gh/5.f)+.6f,4.f,gh/5.f-1.2f);
+            g.setColour(i<2?Colour(0xff96e0a8):i==2?Colour(0xffe5c27a):Colour(0xff27302c));
+            g.fillRoundedRectangle(seg,.6f);
+        }
+        return;
+    }
+    if(type==UpwardComp){
+        // Dark slate readout with upward lift bars rising above baseline.
+        f=r.reduced(3.5f);
+        g.setColour(Colour(0xff0f1417));g.fillRoundedRectangle(f,3.f);
+        const float base=f.getBottom()-4.5f;
+        g.setColour(Colour(0xff526873).withAlpha(.6f));g.drawHorizontalLine(int(base),f.getX()+3.f,f.getRight()-3.f);
+        for(int i=0;i<4;++i){
+            const float bx=f.getX()+4.5f+i*6.5f,bh=5.f+i*3.8f;
+            g.setColour(Colour(i>=2?0xff8de0c0:0xff5a9b88));
+            g.fillRoundedRectangle(bx,base-bh,4.f,bh,1.f);
+        }
+        juce::Path arrow;arrow.startNewSubPath(f.getX()+5.f,f.getBottom()-9.f);arrow.lineTo(f.getX()+5.f,f.getY()+5.f);arrow.lineTo(f.getX()+2.5f,f.getY()+8.f);
+        g.setColour(Colour(0xfff0f5d8));g.strokePath(arrow,juce::PathStrokeType(1.1f));
+        return;
+    }
+    if(type==PhraseRider){
+        // Teal vocal waveform syllables + hovering ivory rider trace.
+        f=r.reduced(3.5f);
+        g.setColour(Colour(0xff0d1413));g.fillRoundedRectangle(f,3.f);
+        const float mid=f.getCentreY()+1.f,w=f.getWidth()-6.f,x0=f.getX()+3.f;
+        const float amp[9]={.22f,.72f,.48f,.85f,.30f,.18f,.64f,.45f,.20f};
+        g.setColour(Colour(0xff67b39e).withAlpha(.75f));
+        for(int i=0;i<9;++i){
+            const float xx=x0+(i+.5f)*w/9.f,hh=amp[i]*(f.getHeight()*.42f);
+            g.drawLine(xx,mid-hh,xx,mid+hh,1.5f);
+        }
+        juce::Path ride;ride.startNewSubPath(x0,mid-2.f);ride.quadraticTo(x0+w*.28f,f.getY()+4.f,x0+w*.52f,mid+1.f);ride.quadraticTo(x0+w*.76f,f.getY()+5.f,x0+w,mid-1.f);
+        g.setColour(Colour(0xfff2e3b6));g.strokePath(ride,juce::PathStrokeType(1.3f));
+        return;
     }
     if(info(type).hasVU||hasOutputPeak(type)){
         // A legible meter icon, not a reduced full-size scale.

@@ -68,12 +68,9 @@ jobs:
       - name: Configure
         shell: bash
         run: |
-          root="$PWD"
-          if [[ "$RUNNER_OS" == Windows ]]; then root=$(cygpath -m "$PWD"); fi
-          export CXXFLAGS="${CXXFLAGS:-} -DSKELLIERE_SNAP_TRIAL=1 -I$root/build-crystal-input -I$root/SkellCore/include/SkellCore/backends/tune"
           args=()
           if [[ "$RUNNER_OS" == macOS ]]; then args+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"); fi
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSKELLIERE_BUILD_UI_RENDERER=OFF "${args[@]}"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSKELLIERE_BUILD_UI_RENDERER=OFF -DSKELLIERE_TUNE_ENGINE=CLASSIC -DSKELLIERE_CRYSTAL_HEADER="$PWD/build-crystal-input/SnapCore.h" "${args[@]}"
       - name: Build
         run: cmake --build build --config Release --parallel 2
       - name: Normalize and validate VST3 moduleinfo

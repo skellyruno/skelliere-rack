@@ -181,7 +181,21 @@ inline void paintSignatureMini(Graphics& g,juce::Rectangle<float> r,int t){
     auto ink=signatureInk(t);paintRecessedWindow(g,r.reduced(2),3);auto a=r.reduced(7);float x=a.getX(),y=a.getY(),w=a.getWidth(),h=a.getHeight(),cx=a.getCentreX(),cy=a.getCentreY();g.setColour(ink);
     if(t==BusComp){for(int j=0;j<3;++j){g.drawLine(x,y+j*h*.5f,cx,cy,.9f);g.drawLine(x+w,y+j*h*.5f,cx,cy,.9f);}g.fillRoundedRectangle(cx-4,cy-4,8,8,1);}
     else if(t==DualFilter){g.drawLine(x,y+h,x+w,y,1.8f);g.drawLine(x,y,x+w,y+h,1.2f);}
-    else if(t==LevelUnified){g.setColour(Colour(0xff0b100e));g.fillRoundedRectangle(cx-2,y,4.f,h,1.f);g.setColour(ink.withAlpha(.7f));for(int j=0;j<5;++j){g.drawHorizontalLine(int(y+j*h/4),cx-8,cx-4);g.drawHorizontalLine(int(y+j*h/4),cx+4,cx+8);}auto cap=Rectangle<float>(cx-7,cy-3,14,6);g.setGradientFill(juce::ColourGradient::vertical(Colour(0xffe9e0c9),cap.getY(),Colour(0xff7b7060),cap.getBottom()));g.fillRoundedRectangle(cap,1.3f);g.setColour(Colour(0xff413a30));g.drawHorizontalLine(int(cy),cx-5,cx+5);}
+    else if(t==LevelUnified){
+        auto screen=r.reduced(3.5f);
+        g.setColour(Colour(0xff0b120e));g.fillRoundedRectangle(screen,2.5f);
+        g.setColour(Colour(0xff385141).withAlpha(.65f));g.drawRoundedRectangle(screen.reduced(.5f),2.f,.65f);
+        const float sx=screen.getX()+2.f,sy=screen.getY()+3.f,sw=screen.getWidth()-4.f,sh=screen.getHeight()-6.f;
+        g.setColour(Colour(0xff92bfa0).withAlpha(.30f));g.drawHorizontalLine(int(sy+sh*.5f),sx,sx+sw);
+        juce::Path curve;
+        curve.startNewSubPath(sx,sy+sh*.66f);
+        curve.cubicTo(sx+sw*.22f,sy+sh*.18f,sx+sw*.38f,sy+sh*.82f,sx+sw*.58f,sy+sh*.36f);
+        curve.cubicTo(sx+sw*.74f,sy+sh*.08f,sx+sw*.86f,sy+sh*.54f,sx+sw,sy+sh*.42f);
+        g.setColour(Colour(0xffd7b76c).withAlpha(.95f));g.strokePath(curve,juce::PathStrokeType(1.45f));
+        const float px=sx+sw*.58f,py=sy+sh*.36f;
+        g.setColour(Colour(0xff9fe08b));g.fillEllipse(px-2.6f,py-2.6f,5.2f,5.2f);
+        g.setColour(Colour(0xfff4f7de));g.fillEllipse(px-1.1f,py-1.1f,2.2f,2.2f);
+    }
     else if(t==DeEsserUnified){g.setColour(ink.withAlpha(.6f));for(int i=0;i<7;++i){const float xx=x+(i+.5f)*w/7.f,amp=h*(.15f+.66f*std::exp(-.5f*std::pow((i-4)/1.35f,2.f)));g.drawLine(xx,cy-amp*.5f,xx,cy+amp*.5f,1.15f);}g.setColour(Colour(0xffe7bb7f));g.drawLine(x+w*.60f,y+h*.12f,x+w*.60f,y+h*.88f,1.25f);g.drawLine(x+w*.60f,y+h*.88f,x+w*.83f,y+h*.88f,1.25f);}
     else if(t==ClipUnified){signatureGem(g,cx,cy,h*.58f,0);}
     else if(t==RoomUnified){for(int j=0;j<3;++j){juce::Path arch;float ww=w*(.5f-.13f*j);arch.startNewSubPath(cx-ww,y+h);arch.lineTo(cx-ww,cy);arch.quadraticTo(cx-ww,y+j*3,cx,y+j*3);arch.quadraticTo(cx+ww,y+j*3,cx+ww,cy);arch.lineTo(cx+ww,y+h);g.strokePath(arch,juce::PathStrokeType(.8f));}}

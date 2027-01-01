@@ -19,6 +19,13 @@ public:
              double resetValue, double step = 0.0, bool compact = false);
     void resized() override;
     void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
+    void openInlineEditor();
+    void dismissInlineEditor(bool commit);
     void setLightFace(bool light);
     void setSprite(int id);
     void setNativeFace(bool native, bool side=false) { nativeFace_=native; sideReadout_=side; resized(); repaint(); }
@@ -32,14 +39,21 @@ public:
         bool isChoice(){return getProperties().contains("modeChoices");}
         bool choicePopupGesture=false;
         std::function<bool(const juce::String&,float&)> typedParser;
+        std::function<void()> onInlineEdit;
+        std::function<void(bool coalesce)> onBeforeDiscreteEdit;
         void showTypedEntry(){
+            if (onInlineEdit) { onInlineEdit(); return; }
             auto* dialog=new juce::AlertWindow(getTitle(),"Enter an exact value with its unit",juce::MessageBoxIconType::NoIcon,this);
+            dialog->setAccessible(false);
             dialog->addTextEditor("value",getTextFromValue(getValue()));
             dialog->addButton("Apply",1,juce::KeyPress(juce::KeyPress::returnKey));dialog->addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
             juce::Component::SafePointer<ControlSlider> safe(this);juce::Component::SafePointer<juce::AlertWindow> box(dialog);
             dialog->enterModalState(true,juce::ModalCallbackFunction::create([safe,box](int result){
                 if(result!=1||safe==nullptr||box==nullptr||!safe->typedParser)return;
-                float value=0.f;if(safe->typedParser(box->getTextEditorContents("value"),value))safe->setValue(value,juce::sendNotificationSync);
+                float value=0.f;if(safe->typedParser(box->getTextEditorContents("value"),value)){
+                    if(std::abs(double(value)-safe->getValue())>1e-6&&safe->onBeforeDiscreteEdit)safe->onBeforeDiscreteEdit(false);
+                    safe->setValue(value,juce::sendNotificationSync);
+                }
                 else juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Invalid value","Use a valid number and unit within the control's range.");
             }),true);
         }
@@ -49,11 +63,19 @@ public:
         void selectSwitchAt(juce::Point<float> point) {
             const bool horizontal=bool(getProperties().getWithDefault("tapeSelector",false))||bool(getProperties().getWithDefault("sslSwitch",false));
             const auto selected=skl::ui::rackgeo::binaryPosition(point.x,point.y,float(getWidth()),float(getHeight()),horizontal);
-            if(selected>=0)setValue(double(selected),juce::sendNotificationSync);
+            if(selected>=0){
+                if(std::abs(double(selected)-getValue())>1e-6&&onBeforeDiscreteEdit)onBeforeDiscreteEdit(false);
+                setValue(double(selected),juce::sendNotificationSync);
+            }
         }
         void mouseDown(const juce::MouseEvent& e) override {
             choicePopupGesture=false;
-            if(getProperties().contains("fetRatio")&&!e.mods.isPopupMenu()){grabKeyboardFocus();setValue(std::clamp(int(e.position.y*5/std::max(1,getHeight())),0,4)*.25,juce::sendNotificationSync);}
+            if(getProperties().contains("fetRatio")&&!e.mods.isPopupMenu()){
+                grabKeyboardFocus();
+                const double next=std::clamp(int(e.position.y*5/std::max(1,getHeight())),0,4)*.25;
+                if(std::abs(next-getValue())>1e-6&&onBeforeDiscreteEdit)onBeforeDiscreteEdit(false);
+                setValue(next,juce::sendNotificationSync);
+            }
             else if(isChoice()&&e.mods.isPopupMenu()){
                 choicePopupGesture=true;
                 const auto labels=juce::StringArray::fromTokens(getProperties()["modeChoices"].toString(),",","");
@@ -62,7 +84,13 @@ public:
                 juce::Component::SafePointer<ControlSlider> safe(this);
                 auto options=juce::PopupMenu::Options().withTargetComponent(this);
                 if(auto* parent=findParentComponentOfClass<juce::AudioProcessorEditor>())options=options.withParentComponent(parent);
-                menu.showMenuAsync(options,[safe,count=labels.size()](int item){if(safe!=nullptr&&item>0&&item<=count&&count>1)safe->setValue(double(item-1)/(count-1),juce::sendNotificationSync);});
+                menu.showMenuAsync(options,[safe,count=labels.size()](int item){
+                    if(safe!=nullptr&&item>0&&item<=count&&count>1){
+                        const double next=double(item-1)/(count-1);
+                        if(std::abs(next-safe->getValue())>1e-6&&safe->onBeforeDiscreteEdit)safe->onBeforeDiscreteEdit(false);
+                        safe->setValue(next,juce::sendNotificationSync);
+                    }
+                });
             }
             else if(e.mods.isPopupMenu()&&typedParser){choicePopupGesture=true;showTypedEntry();}
             else if(isSwitch() && !e.mods.isPopupMenu()){grabKeyboardFocus();selectSwitchAt(e.position);}
@@ -74,12 +102,53 @@ public:
             }else if(!isSwitch()&&!choicePopupGesture&&!e.mods.isPopupMenu()&&!getProperties().contains("fetRatio"))juce::Slider::mouseDrag(e);
         }
         void mouseUp(const juce::MouseEvent& e) override { if(!isSwitch()&&!choicePopupGesture&&!e.mods.isPopupMenu()&&!getProperties().contains("fetRatio"))juce::Slider::mouseUp(e);choicePopupGesture=false; }
-        void mouseDoubleClick(const juce::MouseEvent& e) override { if(!isSwitch()&&!isChoice()&&!getProperties().contains("fetRatio"))juce::Slider::mouseDoubleClick(e); }
+        void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override {
+            if (getProperties().contains("tuneDetune") && isEnabled() && !e.mods.isAnyMouseButtonDown()) {
+                const float raw = std::abs(wheel.deltaX) > std::abs(wheel.deltaY) ? -wheel.deltaX : wheel.deltaY;
+                const float dir = raw * (wheel.isReversed ? -1.0f : 1.0f);
+                if (std::abs(dir) > 1e-4f) {
+                    const double notches = juce::jlimit(0.15, 2.0, std::abs(double(dir)) / 0.125);
+                    const double stepHz = (e.mods.isShiftDown() ? 0.5 : 1.0) * (std::abs(double(dir)) >= 0.08 ? std::max(1.0, std::round(notches)) : notches);
+                    const double stepNorm = (stepHz / 80.0) * (dir > 0.f ? 1.0 : -1.0);
+                    const double next = juce::jlimit(0.0, 1.0, getValue() + stepNorm);
+                    if (std::abs(next - getValue()) > 1e-6 && onBeforeDiscreteEdit) onBeforeDiscreteEdit(true);
+                    setValue(next, juce::sendNotificationSync);
+                    return;
+                }
+            }
+            if (isScrollWheelEnabled() && isEnabled() && !e.mods.isAnyMouseButtonDown() && (std::abs(wheel.deltaX) > 1e-4f || std::abs(wheel.deltaY) > 1e-4f)) {
+                if (onBeforeDiscreteEdit) onBeforeDiscreteEdit(true);
+            }
+            juce::Slider::mouseWheelMove(e, wheel);
+        }
+        void mouseDoubleClick(const juce::MouseEvent& e) override {
+            if (getProperties().contains("tuneDetune") && !e.mods.isPopupMenu()) {
+                if (isEnabled()) {
+                    if (std::abs(0.5 - getValue()) > 1e-6 && onBeforeDiscreteEdit) onBeforeDiscreteEdit(false);
+                    setValue(0.5, juce::sendNotificationSync);
+                }
+                return;
+            }
+            if(!isSwitch()&&!isChoice()&&!getProperties().contains("fetRatio")){
+                if (isDoubleClickReturnEnabled() && isEnabled() && std::abs(getDoubleClickReturnValue() - getValue()) > 1e-6 && onBeforeDiscreteEdit)
+                    onBeforeDiscreteEdit(false);
+                juce::Slider::mouseDoubleClick(e);
+            }
+        }
     } slider;
 private:
     juce::String label_, text_, rangeLow, rangeHigh;
     Fmt fmt_;
     bool compact_, lightFace_ = false, nativeFace_ = false, sideReadout_ = false;
+    bool a4Dragging_ = false;
+    float a4DragStartY_ = 0.f;
+    double a4DragStartVal_ = 0.5;
+    juce::String pendingUndoSnap_;
+    double pendingUndoVal_ = 0.0;
+    juce::RangedAudioParameter* a4Param_ = nullptr;
+    std::unique_ptr<juce::TextEditor> inlineEditor;
+    struct OutsideClickCatcher;
+    std::unique_ptr<OutsideClickCatcher> outsideCatcher;
     juce::SliderParameterAttachment attachment;
 };
 
@@ -116,6 +185,22 @@ private:
 class PowerButton final : public juce::Button {
 public:
     PowerButton() : juce::Button("Power") { setClickingTogglesState(true); }
+    std::function<void(bool shiftHeld)> onRightClick;
+    std::function<void()> onBeforeLeftClick;
+    bool soloed = false;
+    bool dimmedBySolo = false;
+    void mouseDown(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu()) {
+            if (onRightClick) onRightClick(e.mods.isShiftDown());
+            return;
+        }
+        if (e.mods.isLeftButtonDown() && onBeforeLeftClick) onBeforeLeftClick();
+        juce::Button::mouseDown(e);
+    }
+    void mouseUp(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu()) return;
+        juce::Button::mouseUp(e);
+    }
     void paintButton(juce::Graphics&, bool hover, bool down) override;
 };
 
@@ -145,6 +230,7 @@ public:
     void paintOverChildren(juce::Graphics&) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
     bool keyPressed(const juce::KeyPress&) override;
     void focusGained(FocusChangeType) override { repaint(); }
     void focusLost(FocusChangeType) override { repaint(); }
@@ -156,6 +242,8 @@ public:
     bool acceptsDrop(const SourceDetails&,bool copy) const;
     void showSlotMenu(juce::Point<int> anchor={-1,-1},bool context=false);
     void setSelectedCrypt(bool selected){if(selectedCrypt!=selected){selectedCrypt=selected;repaint();}}
+    void prewarmPanelWidth(int width);
+    void setFastResize(bool fast) noexcept { fastResize=fast; }
     std::function<void(int)> onRemoveCrypt;
     void showModulePresetMenu();
     void chooseEffectPresetFile(bool save);
@@ -181,6 +269,7 @@ private:
     void paintEmpty(juce::Graphics&, juce::Rectangle<float>);
     void paintFaceplate(juce::Graphics&, juce::Rectangle<float>);
     void paintNativeFace(juce::Graphics&);
+    void ensurePanelCached(int width,int height,bool editMode,juce::Image& out) const;
     void selectPanelCache(int width,int height);
 
     SkellierProcessor& proc;
@@ -200,8 +289,8 @@ private:
     DropAction libraryDropAction(juce::Point<int>) const;
     DropAction dropAction=DropAction::none;
     int shownKeyState=0;
-    bool selectedCrypt=false;
-    bool dragOver = false, dragging = false, shownPower=true, editing=false;
+    bool selectedCrypt=false, dimmedBySolo=false;
+    bool dragOver = false, dragging = false, shownPower=true, editing=false, fastResize=false;
     uint32_t observedRevision=0, calloutRevision=0;
     juce::Component::SafePointer<juce::CallOutBox> activeCallout;
     bool actionStillValid(int expected,uint32_t revision) const noexcept {return proc.slotType(index)==expected&&proc.slotRevision(index)==revision;}
@@ -241,6 +330,7 @@ public:
     static constexpr int kGap = rackgeo::gap, kPad = rackgeo::pad;
     void setLibraryMode(bool visible){if(libraryMode!=visible){libraryMode=visible;resized();}}
     void resized() override;
+    void paint(juce::Graphics&) override;
     void paintOverChildren(juce::Graphics&) override;
     rackgeo::PackedRack geometry() const;
     int displayedCount=4;
@@ -339,12 +429,16 @@ public:
     ~RackUI() override;
     void paint(juce::Graphics&) override;
     void resized() override;
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     std::function<void(float)> onScale;
     // Same live update used by the timer; lets the real-editor test capture measured I/O.
     void refreshLiveState(){const juce::ScopedValueSetter<bool> capture(captureIdentitySignal,true);timerCallback();}
     void clearNotice(){lcd.clearNotice();}
     void clearDragFeedback();
+    void syncAllSolo();
     void syncScaleButtons(float);
+    void setFastResizeMode(bool fast);
+    void ensureChassisCached(bool libVisible);
     void setEditMode(bool enabled);
     void setLibraryVisible(bool visible);
     bool isLibraryVisible() const noexcept { return libraryVisible; }
@@ -357,6 +451,7 @@ private:
     void selectCrypt(int);
     void removeCryptAt(int);
     int selectedSlot=-1;
+    std::unique_ptr<juce::MouseListener> bypassUndoListener;
     void scrollBarMoved(juce::ScrollBar*,double start) override;
     void pageRack(int direction);
     void paintChassis(juce::Graphics&);
@@ -382,21 +477,21 @@ private:
     juce::String pendingRackSnapshot;
     std::unique_ptr<juce::AlertWindow> namedRackDialog;
     SkellierProcessor& proc;
-    int shownSolo=-1,presetRefreshTicks=0;
+    int shownSolo=-1,presetRefreshTicks=0,scrollSettleTicks=0;
     float inShown = -90.0f, outShown = -90.0f;
     juce::TextButton prevPreset{"<"}, nextPreset{">"}, snapA{"A"}, snapB{"B"}, snapCopy{"COPY"},
         undoBtn{"UNDO"}, redoBtn{"REDO"}, clearBtn{"CLEAR"}, bypassBtn{"BYPASS"};
     juce::TextButton scaleBtn{"SIZE"}, outputOptions{"LEVELS"},themeBtn{"THEME"};
     juce::TextButton updateBtn{"UPDATE"};
     int shownTheme=-2;
-    float currentScale=.7f;
-    juce::TextButton stripsToggle{"STRIPS"}, editToggle{"EDIT"}, libraryToggle{"HIDE LIBRARY"};
-    bool editing=false, libraryVisible=true;
+    float currentScale=.8f;
+    juce::TextButton stripsToggle{"STRIPS"}, editToggle{"EDIT"}, libraryToggle{"HIDE LIBRARY"}, soloClearBtn{"SOLO"};
+    bool editing=false, libraryVisible=true, fastResize=false;
     struct StripDrawer final : juce::Component {
         void paint(juce::Graphics& g) override {
             if(getWidth()<=0||getHeight()<=0)return;
             if(!shell.isValid()||shell.getWidth()!=getWidth()*2||shell.getHeight()!=getHeight()*2){
-                shell=juce::Image(juce::Image::ARGB,getWidth()*2,getHeight()*2,true);
+                shell=juce::Image(juce::Image::ARGB,getWidth()*2,getHeight()*2,true,juce::SoftwareImageType());
                 juce::Graphics cached(shell);cached.addTransform(juce::AffineTransform::scale(2.f));
                 auto r=getLocalBounds().toFloat();paintHardwarePlate(cached,r.reduced(1.f),Colour(0xff3b342b),true,5.f,3.f);
                 paintRecessedWindow(cached,r.reduced(5.f),3.f);
@@ -425,12 +520,20 @@ private:
     RackStrip strip;
     struct RackViewport final : juce::Viewport {
         std::function<void()> onViewChanged;
+        void paint(juce::Graphics& g) override { g.fillAll(Colour(0xff070605)); }
         void visibleAreaChanged(const juce::Rectangle<int>&) override {if(onViewChanged)onViewChanged();}
     } viewport;
     struct RackScroll final : juce::ScrollBar {
         RackScroll():juce::ScrollBar(false){}
         std::function<void()> onRelease;
         void mouseUp(const juce::MouseEvent& e) override {juce::ScrollBar::mouseUp(e);if(onRelease)onRelease();}
+        void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override {
+            if (!isEnabled() || getMaximumRangeLimit() <= getCurrentRangeSize()) return;
+            const float raw = std::abs(wheel.deltaX) > std::abs(wheel.deltaY) ? wheel.deltaX : wheel.deltaY;
+            const float d = raw * (wheel.isReversed ? -1.0f : 1.0f);
+            if (std::abs(d) > 1e-4f)
+                setCurrentRangeStart(getCurrentRangeStart() - double(d) * 360.0);
+        }
     } rackScroll;
     juce::TextButton rackPrev{"<"}, rackNext{">"};
     juce::Label rackPosition;
@@ -439,15 +542,33 @@ private:
 
 } // namespace skl::ui
 
-class SkellierEditor final : public juce::AudioProcessorEditor, public juce::DragAndDropContainer {
+class SkellierEditor final : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, private juce::Timer {
 public:
     explicit SkellierEditor(SkellierProcessor&);
     ~SkellierEditor() override;
     void paint(juce::Graphics& g) override { g.fillAll(skl::ui::pal::chassis); }
-    void resized() override {}
+    void resized() override;
     void dragOperationEnded(const juce::DragAndDropTarget::SourceDetails&) override;
+    void parentHierarchyChanged() override;
 private:
-    void applyScale(float z);
+    void timerCallback() override;
+    void applyScale(float z, bool persist = false);
+    static void saveUserUiScale(float z);
+    struct ResizeOverlay final : juce::Component {
+        ResizeOverlay() { setOpaque(true); setInterceptsMouseClicks(false, false); }
+        void setImage(juce::Image im) { snap = std::move(im); }
+        void clear() { snap = {}; }
+        void paint(juce::Graphics& g) override {
+            if (!snap.isValid()) { g.fillAll(skl::ui::pal::chassis); return; }
+            g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+            g.setOpacity(1.f);
+            g.drawImage(snap, getLocalBounds().toFloat());
+        }
+        juce::Image snap;
+    } resizeOverlay;
+    float pendingResizeScale = 1.0f;
+    bool hasPendingResizeScale = false;
+    bool applyingScale = false, scaleDirty = false, resizingOverlay = false;
     skl::ui::SkellierLook look;
     std::unique_ptr<skl::ui::RackUI> ui;
 };

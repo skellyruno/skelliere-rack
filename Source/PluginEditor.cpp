@@ -127,12 +127,12 @@ static void paintDopePeak(Graphics& g,Rectangle<float> r,float db,bool plate){
 // =================================================================== KnobCell
 KnobCell::KnobCell(const juce::String& label, juce::RangedAudioParameter& param, Fmt fmt, juce::Colour cap, juce::Colour pointer,
                    double resetValue, double step, bool compact)
-    : label_(label.toUpperCase()), fmt_(std::move(fmt)), compact_(compact), attachment(param, slider) {
+    : label_(label.toUpperCase()), fmt_(std::move(fmt)), compact_(compact), a4Param_(&param), attachment(param, slider) {
     slider.setSliderStyle(juce::Slider::RotaryVerticalDrag);
     slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     slider.setRotaryParameters(juce::degreesToRadians(225.0f), juce::degreesToRadians(495.0f), true);
     slider.setMouseDragSensitivity(180);
-    slider.setScrollWheelEnabled(false);
+    slider.setScrollWheelEnabled(true);
     slider.setDoubleClickReturnValue(true, resetValue);
     slider.setTitle(label);
     slider.getProperties().set("cap", (int) cap.getARGB());
@@ -143,6 +143,134 @@ KnobCell::KnobCell(const juce::String& label, juce::RangedAudioParameter& param,
     addAndMakeVisible(slider);
 }
 
+void KnobCell::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) {
+    if (slider.getProperties().contains("tuneDetune")) { slider.mouseWheelMove(e.getEventRelativeTo(&slider), wheel); return; }
+    juce::Component::mouseWheelMove(e, wheel);
+}
+struct KnobCell::OutsideClickCatcher final : juce::MouseListener {
+    KnobCell& owner;
+    juce::Component::SafePointer<juce::Component> host;
+    OutsideClickCatcher(KnobCell& o, juce::Component* h) : owner(o), host(h) {
+        if (host != nullptr) host->addMouseListener(this, true);
+    }
+    ~OutsideClickCatcher() override {
+        if (host != nullptr) host->removeMouseListener(this);
+    }
+    void mouseDown(const juce::MouseEvent& e) override {
+        if (!owner.inlineEditor) return;
+        const auto* hit = e.originalComponent;
+        if (hit != &owner && !owner.isParentOf(hit) && hit != owner.inlineEditor.get() && !owner.inlineEditor->isParentOf(hit))
+            owner.dismissInlineEditor(false);
+    }
+};
+void KnobCell::dismissInlineEditor(bool commit) {
+    if (!inlineEditor) return;
+    auto closing = std::move(inlineEditor);
+    closing->onReturnKey = {};
+    closing->onEscapeKey = {};
+    closing->onFocusLost = {};
+    outsideCatcher.reset();
+    const auto txt = closing->getText();
+    if (commit && slider.isEnabled() && slider.typedParser) {
+        float norm = 0.f;
+        if (slider.typedParser(txt, norm)) {
+            if (std::abs(double(norm) - slider.getValue()) > 1e-6 && slider.onBeforeDiscreteEdit)
+                slider.onBeforeDiscreteEdit(false);
+            slider.setValue(norm, juce::sendNotificationSync);
+        }
+    }
+    closing->setVisible(false);
+    auto sharedClosing = std::make_shared<std::unique_ptr<juce::TextEditor>>(std::move(closing));
+    juce::Component::SafePointer<KnobCell> safe(this);
+    juce::MessageManager::callAsync([safe, sharedClosing] {
+        sharedClosing->reset();
+        if (safe != nullptr) safe->repaint();
+    });
+}
+void KnobCell::openInlineEditor() {
+    a4Dragging_ = false;
+    if (!slider.getProperties().contains("tuneDetune") || !slider.isEnabled() || !slider.typedParser) return;
+    if (inlineEditor) { inlineEditor->grabKeyboardFocus(); inlineEditor->selectAll(); return; }
+    inlineEditor = std::make_unique<juce::TextEditor>("a4_inline");
+    auto& ed = *inlineEditor;
+    ed.setAccessible(false);
+    ed.setMultiLine(false);
+    ed.setReturnKeyStartsNewLine(false);
+    ed.setFont(font(10.5f, true));
+    ed.setColour(juce::TextEditor::backgroundColourId, Colour(0xff0b140d));
+    ed.setColour(juce::TextEditor::textColourId, Colour(0xffc7f59a));
+    ed.setColour(juce::TextEditor::highlightColourId, Colour(0xff355c32));
+    ed.setColour(juce::TextEditor::highlightedTextColourId, Colour(0xfff2ffe0));
+    ed.setColour(juce::TextEditor::outlineColourId, Colour(0xff6da360));
+    ed.setColour(juce::TextEditor::focusedOutlineColourId, Colour(0xffc7f59a));
+    ed.setJustification(juce::Justification::centred);
+    ed.setIndents(2, 0);
+    ed.setInputRestrictions(12, "0123456789.hzHZ ");
+    ed.setText(slider.getTextFromValue(slider.getValue()), false);
+    ed.setBounds(getLocalBounds().withTrimmedLeft(juce::jmax(0, getWidth() - 65)).reduced(2, 1));
+    juce::Component::SafePointer<KnobCell> safe(this);
+    ed.onReturnKey = [safe] { if (safe != nullptr) safe->dismissInlineEditor(true); };
+    ed.onEscapeKey = [safe] { if (safe != nullptr) safe->dismissInlineEditor(false); };
+    ed.onFocusLost = [safe] { if (safe != nullptr) safe->dismissInlineEditor(false); };
+    addAndMakeVisible(ed);
+    ed.grabKeyboardFocus();
+    ed.selectAll();
+    repaint();
+    // Defer OutsideClickCatcher attachment to the next message-loop tick so the
+    // mouseDown event that opened the inline editor doesn't immediately dismiss it.
+    auto* edPtr = &ed;
+    juce::MessageManager::callAsync([safe, edPtr] {
+        if (safe == nullptr || safe->inlineEditor.get() != edPtr) return;
+        safe->outsideCatcher = std::make_unique<OutsideClickCatcher>(*safe, safe->getTopLevelComponent());
+    });
+}
+void KnobCell::mouseDown(const juce::MouseEvent& e) {
+    if (slider.getProperties().contains("tuneDetune") && slider.isEnabled()) {
+        if (e.mods.isPopupMenu()) { openInlineEditor(); return; }
+        if (e.mods.isLeftButtonDown() && e.x >= getWidth() - 65) {
+            a4Dragging_ = true;
+            a4DragStartY_ = e.position.y;
+            a4DragStartVal_ = slider.getValue();
+            if (a4Param_ != nullptr) a4Param_->beginChangeGesture();
+            if (slider.onDragStart) slider.onDragStart();
+            return;
+        }
+    }
+    juce::Component::mouseDown(e);
+}
+void KnobCell::mouseDrag(const juce::MouseEvent& e) {
+    if (a4Dragging_ && slider.getProperties().contains("tuneDetune") && slider.isEnabled()) {
+        const float dy = a4DragStartY_ - e.position.y;
+        const double hzPerPx = e.mods.isShiftDown() ? 0.1 : 0.4;
+        const double newVal = juce::jlimit(0.0, 1.0, a4DragStartVal_ + (double(dy) * hzPerPx) / 80.0);
+        slider.setValue(newVal, juce::sendNotificationSync);
+        return;
+    }
+    juce::Component::mouseDrag(e);
+}
+void KnobCell::mouseUp(const juce::MouseEvent& e) {
+    if (a4Dragging_) {
+        a4Dragging_ = false;
+        if (slider.onDragEnd) slider.onDragEnd();
+        if (a4Param_ != nullptr) a4Param_->endChangeGesture();
+        return;
+    }
+    juce::Component::mouseUp(e);
+}
+void KnobCell::mouseDoubleClick(const juce::MouseEvent& e) {
+    if (slider.getProperties().contains("tuneDetune")) {
+        if (slider.isEnabled() && !e.mods.isPopupMenu()) {
+            if (e.x >= getWidth() - 65) openInlineEditor();
+            else {
+                if (std::abs(0.5 - slider.getValue()) > 1e-6 && slider.onBeforeDiscreteEdit)
+                    slider.onBeforeDiscreteEdit(false);
+                slider.setValue(0.5, juce::sendNotificationSync);
+            }
+        }
+        return;
+    }
+    juce::Component::mouseDoubleClick(e);
+}
 void KnobCell::setLightFace(bool light) {
     lightFace_ = light;
     slider.getProperties().set("lightFace", light);
@@ -153,7 +281,7 @@ void KnobCell::setLightFace(bool light) {
 void KnobCell::setSprite(int) { slider.setSliderStyle(juce::Slider::RotaryVerticalDrag); }
 
 void KnobCell::resized() {
-    if(slider.getProperties().contains("tuneDetune")){slider.setBounds(getLocalBounds().withTrimmedLeft(35).withTrimmedRight(65).reduced(2,1));return;}
+    if(slider.getProperties().contains("tuneDetune")){slider.setBounds(getLocalBounds().withTrimmedLeft(35).withTrimmedRight(65).reduced(2,1));if(inlineEditor)inlineEditor->setBounds(getLocalBounds().withTrimmedLeft(juce::jmax(0,getWidth()-65)).reduced(2,1));return;}
     if(bool(slider.getProperties().getWithDefault("sslAux",false))&&!compact_){
         const int size=juce::jmax(1,juce::jmin(getWidth()/2,getHeight()-3,43));
         slider.setBounds(1,(getHeight()-size)/2,size,size);return;
@@ -214,7 +342,7 @@ void KnobCell::paint(Graphics& g) {
         g.excludeClipRegion(slider.getBounds());
         const int clipBottom=sideReadout_?getHeight():juce::jmin(getHeight(),slider.getBottom()+3);
         g.reduceClipRegion(0,0,getWidth(),clipBottom);
-        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
         g.setOpacity(1.f);
         g.drawImage(capMount(),Rectangle<float>(b.getCentreX()-shadowR,b.getCentreY()-shadowR,2*shadowR,2*shadowR));
     }
@@ -309,7 +437,14 @@ void LevelMeter::paint(Graphics& g) {
 }
 
 void PowerButton::paintButton(Graphics& g, bool hover, bool down) {
-    paintStatusLamp(g,getLocalBounds().toFloat().reduced(down?2.f:1.f),getToggleState(),Colour(0xffa4df65),hover||hasKeyboardFocus(false));
+    const auto b = getLocalBounds().toFloat().reduced(down ? 2.f : 1.f);
+    const bool lit = getToggleState() && !dimmedBySolo;
+    paintStatusLamp(g, b, lit, Colour(0xffa4df65), hover || hasKeyboardFocus(false));
+    if (soloed) {
+        const float r = std::min(b.getWidth(), b.getHeight()) * 0.44f;
+        g.setColour(Colour(0xfff0c25a));
+        g.drawEllipse(juce::Rectangle<float>(b.getCentreX() - r, b.getCentreY() - r, 2.f * r, 2.f * r), 1.6f);
+    }
 }
 
 void StripButton::mouseDown(const juce::MouseEvent& e) {
@@ -331,12 +466,14 @@ void StripButton::mouseDown(const juce::MouseEvent& e) {
 // =================================================================== SlotComponent
 SlotComponent::SlotComponent(SkellierProcessor& p, int i) : proc(p), index(i) {
     setWantsKeyboardFocus(true);setMouseClickGrabsKeyboardFocus(false);
+    setViewportIgnoreDragFlag(true);
+    setBufferedToImage(true);
     addAndMakeVisible(powerBtn);
     const char* modeNames[]={"Chorus","Flanger","Flangus","Dimension"};
     for(int mode=0;mode<4;++mode){auto& b=flangModes[size_t(mode)];addChildComponent(b);b.setTitle(modeNames[mode]);b.setComponentID("flang.mode."+juce::String(mode));b.onClick=[this,mode]{
-        if(type==FlangNative&&proc.slotType(index)==type&&!cells.empty())cells[0]->slider.setValue(double(mode)/3.,juce::sendNotificationSync);
+        if(type==FlangNative&&proc.slotType(index)==type&&!cells.empty()){const double next=double(mode)/3.;if(std::abs(next-cells[0]->slider.getValue())>1e-6&&cells[0]->slider.onBeforeDiscreteEdit)cells[0]->slider.onBeforeDiscreteEdit(false);cells[0]->slider.setValue(next,juce::sendNotificationSync);}
     };}
-    for(int mode=0;mode<2;++mode){auto& b=skellayModes[size_t(mode)];addChildComponent(b);b.setTitle(mode==0?"Delay 2":"Delay 3");b.setComponentID("skellay.mode."+juce::String(mode));b.onClick=[this,mode]{if(type==Skellay&&proc.slotType(index)==type&&!cells.empty())cells[0]->slider.setValue(double(mode),juce::sendNotificationSync);};}
+    for(int mode=0;mode<2;++mode){auto& b=skellayModes[size_t(mode)];addChildComponent(b);b.setTitle(mode==0?"Delay 2":"Delay 3");b.setComponentID("skellay.mode."+juce::String(mode));b.onClick=[this,mode]{if(type==Skellay&&proc.slotType(index)==type&&!cells.empty()){const double next=double(mode);if(std::abs(next-cells[0]->slider.getValue())>1e-6&&cells[0]->slider.onBeforeDiscreteEdit)cells[0]->slider.onBeforeDiscreteEdit(false);cells[0]->slider.setValue(next,juce::sendNotificationSync);}};}
     addChildComponent(modulePresetButton);modulePresetButton.setTooltip("Apply a starting-point preset to this effect only");modulePresetButton.getProperties().set("plain",true);modulePresetButton.getProperties().set("quiet",true);
     modulePresetButton.onClick=[this]{showModulePresetMenu();};
     addChildComponent(setupButton);setupButton.setComponentID("crypt.setup."+juce::String(index));
@@ -360,9 +497,29 @@ SlotComponent::SlotComponent(SkellierProcessor& p, int i) : proc(p), index(i) {
     removeBtn.onClick = [this] { proc.removeSlot(index); };
     soloBtn.setClickingTogglesState(true);
     soloBtn.getProperties().set("plain", true);
-    soloBtn.onClick = [this] { proc.soloSlot.store(soloBtn.getToggleState() ? index : -1); };
+    soloBtn.onClick = [this] {
+        proc.toggleSolo(index);
+        if (auto* rack = findParentComponentOfClass<RackUI>()) rack->syncAllSolo();
+        else syncSolo();
+    };
     for(auto* b:{&leftBtn,&rightBtn,&removeBtn,&soloBtn,&artButton}){b->getProperties().set("plain",true);b->getProperties().set("quiet",true);}
-    powerBtn.setTooltip("Enable or bypass this effect");
+    powerBtn.onBeforeLeftClick = [this] {
+        if (proc.slotType(index) != Empty) proc.commitUndoSnapshot(proc.captureRackForUndo());
+    };
+    auto lastSoloRightMs = std::make_shared<double>(0.0);
+    powerBtn.onRightClick = [this, lastSoloRightMs](bool shiftHeld) {
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        const bool doubleRight = (*lastSoloRightMs > 0.0 && (now - *lastSoloRightMs) <= 350.0);
+        *lastSoloRightMs = doubleRight ? 0.0 : now;
+        if (shiftHeld || doubleRight) proc.clearSolo();
+        else proc.toggleSolo(index);
+        if (auto* rack = findParentComponentOfClass<RackUI>()) rack->syncAllSolo();
+        else if (auto* strip = findParentComponentOfClass<RackStrip>())
+            for (auto& s : strip->slots) if (s) s->syncSolo();
+        else
+            syncSolo();
+    };
+    powerBtn.setTooltip("Left-click: enable or bypass / Right-click: toggle solo / Double-right-click: clear all solos");
     leftBtn.setTooltip("Move module left"); rightBtn.setTooltip("Move module right");
     removeBtn.getProperties().set("moduleClose",true);removeBtn.setTooltip("Remove module (Undo restores it)"); soloBtn.setTooltip("Solo this slot");
     rebuild();
@@ -403,6 +560,30 @@ void SlotComponent::rebuild() {
                 if(k.unit==Unit::Scalar)return juce::String(v,1);
                 return knobText(k,float(n));},capColour(mi.cat),pointerColour(mi.cat),double(detune?.5f:human?0.f:ext?sslDefault(extIndex):defaultNorm(type,j)),
                                                    k.steps > 1 ? 1.0 / (double) (k.steps - 1) : 0.0);
+            {
+                auto dragSnap = std::make_shared<juce::String>();
+                auto dragVal = std::make_shared<double>(0.0);
+                auto wheelTime = std::make_shared<double>(0.0);
+                auto* sl = &cell->slider;
+                sl->onDragStart = [this, sl, dragSnap, dragVal] {
+                    *dragSnap = proc.captureRackForUndo();
+                    *dragVal = sl->getValue();
+                };
+                sl->onDragEnd = [this, sl, dragSnap, dragVal] {
+                    if (dragSnap->isNotEmpty() && std::abs(sl->getValue() - *dragVal) > 1e-6)
+                        proc.commitUndoSnapshot(*dragSnap);
+                    dragSnap->clear();
+                };
+                sl->onBeforeDiscreteEdit = [this, wheelTime](bool coalesce) {
+                    const double now = juce::Time::getMillisecondCounterHiRes();
+                    if (coalesce && *wheelTime > 0.0 && (now - *wheelTime) < 450.0) {
+                        *wheelTime = now;
+                        return;
+                    }
+                    *wheelTime = coalesce ? now : 0.0;
+                    proc.commitUndoSnapshot(proc.captureRackForUndo());
+                };
+            }
             if(k.steps==0&&type!=SkellSSL){
                 cell->slider.textFromValueFunction=[k](double n){return juce::String(typedControlText(k,float(n)));};
                 cell->slider.typedParser=[k](const juce::String& text,float& value){return typedControlValue(k,text.toStdString(),value);};
@@ -415,6 +596,7 @@ void SlotComponent::rebuild() {
                 cell->slider.setTooltip("Drag to adjust / right-click to enter milliseconds or a synced note division");
             }
             if(k.steps==2&&type!=Tune){
+                cell->slider.setScrollWheelEnabled(false);
                 cell->slider.getProperties().set("colorSwitch",true);
                 cell->slider.getProperties().set("dopeSwitch",type==SkellDope);
                 if(type==SkellMixHead)cell->slider.getProperties().set("tapeSelector",true);
@@ -422,11 +604,32 @@ void SlotComponent::rebuild() {
                 cell->slider.setTooltip("Click the desired labeled position");
                 cell->slider.setWantsKeyboardFocus(true);
             }
-            if(k.steps>2&&k.names&&type!=Tune&&!(type==FastComp&&j==1)&&!(type==FlangNative&&j==0))cell->slider.getProperties().set("modeChoices",juce::String(k.names));
-            if(detune){cell->slider.getProperties().set("tuneDetune",true);cell->slider.setSliderStyle(juce::Slider::LinearHorizontal);cell->slider.setTooltip("A4 tuning reference, 400–480 Hz. Double-click to restore 440 Hz.");}
-            if(type==FastComp&&j==1){cell->slider.getProperties().set("fetRatio",true);cell->slider.setTooltip("Select ratio: 4, 8, 12, 20 or ALL");}
+            if(k.steps>2&&k.names&&type!=Tune&&!(type==FastComp&&j==1)&&!(type==FlangNative&&j==0)){cell->slider.getProperties().set("modeChoices",juce::String(k.names));cell->slider.setScrollWheelEnabled(false);}
+            if(detune){
+                cell->slider.getProperties().set("tuneDetune",true);
+                cell->slider.setSliderStyle(juce::Slider::LinearHorizontal);
+                cell->slider.setScrollWheelEnabled(true);
+                cell->slider.textFromValueFunction=[](double n){return juce::String(tuneReferenceHz(float(n)),1);};
+                cell->slider.typedParser=[](const juce::String& text,float& norm){
+                    auto s=text.trim().toLowerCase();
+                    if(s.endsWith("hz"))s=s.dropLastCharacters(2).trim();
+                    if(s.isEmpty()||!s.containsOnly("0123456789.")||s.indexOfChar('.')!=s.lastIndexOfChar('.'))return false;
+                    const double hz=s.getDoubleValue();
+                    if(!std::isfinite(hz)||hz<400.0||hz>480.0)return false;
+                    norm=float((hz-400.0)/80.0);
+                    return true;
+                };
+                cell->slider.onInlineEdit=[c=cell.get()]{c->openInlineEditor();};
+                cell->slider.setTooltip("A4 reference (400–480 Hz). Double-click or right-click number to type, drag number/scroll to adjust, double-click bar to reset 440 Hz.");
+            }
+            if(type==FastComp&&j==1){cell->slider.setScrollWheelEnabled(false);cell->slider.getProperties().set("fetRatio",true);cell->slider.setTooltip("Select ratio: 4, 8, 12, 20 or ALL");}
             if(type==FastComp&&j==5){cell->slider.getProperties().set("fetRevision",true);auto previous=cell->slider.onValueChange;cell->slider.onValueChange=[this,previous]{if(previous)previous();syncArtwork();};}
             if(type==SkellDope&&j>0){cell->slider.getProperties().set("consoleCell",true);cell->slider.getProperties().set("dopeRow",true);}
+            if(type==SkellDemon&&j==2)cell->slider.setTooltip("Link ON: Formant automatically tracks Pitch (+ Formant offset). OFF: Pitch and Formant move independently.");
+            if(type==EchoUnified&&j==5){
+                auto previous=cell->slider.onValueChange;
+                cell->slider.onValueChange=[this,previous]{if(previous)previous();if(!cells.empty())cells[0]->refreshReadout();};
+            }
             if(type==SkellMixHead&&(j==0||j==1||j==3)){
                 auto previous=cell->slider.onValueChange;
                 cell->slider.onValueChange=[this,previous]{if(previous)previous();repaint(mixHeadBadgeBounds(getWidth()));};
@@ -435,7 +638,7 @@ void SlotComponent::rebuild() {
             if(type==SkellNoise&&j==1)cell->slider.setTooltip("Adaptive noise threshold: maximum tracked noise level in dB. Raise for louder background noise; lower to protect quiet vocal detail. Amount sets suppression strength.");
             if(type==SkellNoise&&j==2)cell->slider.setTooltip("Recovery time of the attenuation as signal level changes.");
             if((type==SkellNoise&&j==0)||(type==NoiseGateUnified&&j==1)){cell->slider.getProperties().set("hushFader",true);cell->slider.setSliderStyle(juce::Slider::LinearVertical);}
-            if(type==NoiseGateUnified&&j==5){cell->slider.getProperties().set("colorSwitch",true);cell->slider.getProperties().set("switchLabels",juce::String(k.names));cell->slider.setTooltip("Click Manual or Auto to select that gate mode");}
+            if(type==NoiseGateUnified&&j==5){cell->slider.setScrollWheelEnabled(false);cell->slider.getProperties().set("colorSwitch",true);cell->slider.getProperties().set("switchLabels",juce::String(k.names));cell->slider.setTooltip("Click Manual or Auto to select that gate mode");}
             if(type==SkellSSL){
                 cell->slider.getProperties().set("consoleCell",true);
                 if(k.steps==2)cell->slider.getProperties().set("sslSwitch",true);
@@ -573,7 +776,16 @@ bool SlotComponent::exerciseSpriteBindings() {
     return ok;
 }
 
-void SlotComponent::syncSolo() { soloBtn.setToggleState(proc.soloSlot.load() == index, juce::dontSendNotification); }
+void SlotComponent::syncSolo() {
+    const bool s = proc.isSlotSoloed(index);
+    const bool dim = proc.anySolo() && !s;
+    soloBtn.setToggleState(s, juce::dontSendNotification);
+    const bool changed = (powerBtn.soloed != s) || (powerBtn.dimmedBySolo != dim) || (dimmedBySolo != dim);
+    powerBtn.soloed = s;
+    powerBtn.dimmedBySolo = dim;
+    dimmedBySolo = dim;
+    if (changed) { powerBtn.repaint(); repaint(); }
+}
 void SlotComponent::syncPowerVisual() {
     const bool on=proc.slotOn(index);
     if(on!=shownPower){shownPower=on;repaint();}
@@ -602,7 +814,9 @@ void SlotComponent::setMeter(float gr) {
     const float elapsed=lastMeterTime>0?static_cast<float>((now-lastMeterTime)*.001):1.0f/30.0f;
     lastMeterTime=now;
     needle=(type==StereoUnified||type==VoxRider||type==LevelUnified)?gr+(needle-gr)*float(std::exp(-elapsed*15.f)):smoothReduction(needle,gr,elapsed);
-    if(type==Multiband&&hasAdvancedEngine(type)&&proc.apvts.getRawParameterValue(SkellierProcessor::advancedId(index,advMode))->load()>.5f)repaint(vuRect.expanded(2));
+    if(type==Multiband&&hasAdvancedEngine(type)&&proc.apvts.getRawParameterValue(SkellierProcessor::advancedId(index,advMode))->load()>.5f){
+        if(std::fabs(gr-shownNeedle)>.04f)repaint(vuRect.expanded(2));
+    }
     if (std::fabs(needle - shownNeedle) > (type==StereoUnified?.01f:.04f)) {
         shownNeedle = needle;
         repaint(vuRect.expanded(2));
@@ -684,7 +898,7 @@ void SlotComponent::paintEmpty(Graphics& g, Rectangle<float> b) {
         // Engraving is drawn outside the 1x texture cache below, so it
         // remains sharp at the existing 125/150% host scaling options.
     }
-    g.setOpacity(1.f);g.setImageResamplingQuality(Graphics::highResamplingQuality);g.drawImageAt(panelCache,0,0);
+    g.setOpacity(1.f);g.setImageResamplingQuality(Graphics::mediumResamplingQuality);g.drawImageAt(panelCache,0,0);
     const auto engraving=b.withY(30.f).withHeight(16.f);
     g.setFont(font(10.5f,true).withExtraKerningFactor(.12f));g.setColour(Colour(0xff0b0907));g.drawText("CRYPT  "+slotLetter(index),engraving.translated(0,1),juce::Justification::centred);
     g.setColour(Colour(0xffb6a994));g.drawText("CRYPT  "+slotLetter(index),engraving,juce::Justification::centred);
@@ -752,17 +966,36 @@ void SlotComponent::advanceArtworkMotion(float seconds,bool visible,bool enabled
     if(!artworkMotion.advance(seconds,visible,enabled,signal))return;
     repaint(bounds.expanded(1));
 }
-void SlotComponent::paintNativeFace(Graphics& g) {
+static std::map<std::tuple<int, int, int, int, bool>, juce::Image>& sharedPanelCache() {
+    static std::map<std::tuple<int, int, int, int, bool>, juce::Image> cache;
+    return cache;
+}
+void SlotComponent::prewarmPanelWidth(int width) {
+    if (type == Empty || width <= 0 || getHeight() <= 0) return;
+    juce::Image dummy;
+    ensurePanelCached(width, getHeight(), editing, dummy);
+}
+void SlotComponent::ensurePanelCached(int w,int h,bool editMode,juce::Image& out) const {
     const auto p=originalSpec(type,nativeChoice);const auto& mi=info(type);
-    const int w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
     const Colour ink=p.light?Colour(0xff292219):Colour(0xfff0e4cd);
     constexpr int rasterScale=2;
-    selectPanelCache(w*rasterScale,h*rasterScale);
-    if(!panelCache.isValid()||panelCache.getWidth()!=w*rasterScale||panelCache.getHeight()!=h*rasterScale){
-        panelCache=juce::Image(juce::Image::ARGB,w*rasterScale,h*rasterScale,true);Graphics pg(panelCache);
+    // Static software-backed faceplate cache shared across slots, library toggles,
+    // preset switches, undo/redo, editor reopen, and multiple plugin instances.
+    // SoftwareImageType holds zero GPU/Direct2D/COM resources (safe on DLL unload).
+    using PanelKey = std::tuple<int, int, int, int, bool>;
+    auto& sharedPanels = sharedPanelCache();
+    const PanelKey key{type, nativeChoice, w * rasterScale, h * rasterScale, editMode};
+    auto it = sharedPanels.find(key);
+    if (it != sharedPanels.end() && it->second.isValid()) {
+        out = it->second;
+    } else {
+        if (sharedPanels.size() >= 96) sharedPanels.clear();
+        out = juce::Image(juce::Image::ARGB, w * rasterScale, h * rasterScale, true, juce::SoftwareImageType());
+        Graphics pg(out);
         pg.addTransform(juce::AffineTransform::scale(float(rasterScale)));
-        paintOriginalSurface(pg,getLocalBounds().toFloat(),type,nativeChoice);
-        if(signatureEffect(type))paintSignatureBackdrop(pg,getLocalBounds().toFloat(),type,p.light);
+        const juce::Rectangle<float> panelBoundsF(0.f,0.f,float(w),float(h));
+        paintOriginalSurface(pg,panelBoundsF,type,nativeChoice);
+        if(signatureEffect(type))paintSignatureBackdrop(pg,panelBoundsF,type,p.light);
         // The utility controls are inset into the same original faceplate.
         // Do not paint a separate coloured strip or a seam across its top.
         if(type==SkellSSL){
@@ -788,11 +1021,11 @@ void SlotComponent::paintNativeFace(Graphics& g) {
             pg.drawHorizontalLine(63,left-18.f,left);pg.drawHorizontalLine(63,right,right+18.f);}
         }
         if(type==FastComp){pg.setFont(font(8.f,true).withExtraKerningFactor(.075f));pg.setColour(ink.withAlpha(.78f));pg.drawFittedText("FET LIMITING AMPLIFIER",Rectangle<int>(12,80,w-24,13),juce::Justification::centred,1);}
-        const auto layout=originalLayout(type,w,editing);
+        const auto layout=originalLayout(type,w,editMode);
         if(type==FastComp){auto collar=layout.meter.toFloat().expanded(8.f,9.f);const auto metal=nativeChoice==3?Colour(0xff222324):Colour(0xff227ca8);pg.setGradientFill(juce::ColourGradient::vertical(metal.brighter(.25f),collar.getY(),metal.darker(.55f),collar.getBottom()));pg.fillRoundedRectangle(collar,4);paintAnalogWear(pg,collar,false,763,.65f);pg.setColour(Colour(0xffb8c0b6).withAlpha(.6f));pg.drawRoundedRectangle(collar,4,.8f);}
         if(nativeChoice==1&&(type==BusComp||(type==Limiter||type==LookaheadLimit)||type==Multiband||type==DynamicEQ||type==Resonance||type==Exciter||type==Doubler||type==Trim||type==DualFilter)){
             // Recessed control bays and mechanical trim, never covering labels/knobs.
-            const int top=((type==Limiter||type==LookaheadLimit)?layout.cells[1]:layout.cells[0]).getY()-5, bottom=editing?h-54:h-23;
+            const int top=((type==Limiter||type==LookaheadLimit)?layout.cells[1]:layout.cells[0]).getY()-5, bottom=editMode?h-54:h-23;
             if(bottom>top+15){auto bay=Rectangle<float>(10.f,float(top),float(w-20),float(bottom-top));
                 pg.setGradientFill(juce::ColourGradient::vertical(Colour(0xff080b0a).withAlpha(.22f),bay.getY(),Colour(0xff080909).withAlpha(.05f),bay.getBottom()));pg.fillRoundedRectangle(bay,3.f);
                 pg.setColour(Colour(0xff080909).withAlpha(.6f));pg.drawRoundedRectangle(bay,3.f,.9f);pg.setColour(ink.withAlpha(.24f));pg.drawRoundedRectangle(bay.reduced(1),2.f,.6f);
@@ -853,16 +1086,24 @@ void SlotComponent::paintNativeFace(Graphics& g) {
             pg.drawHorizontalLine(int(y),float(layout.cells[4].getRight()+8),float(w-24));
         }
         // Sibilance: a small etched bone figure sits outside the centred lower control.
-        if((type==DeEss||type==SkellDeEsserFX)&&!editing&&mi.numKnobs==3){
+        if((type==DeEss||type==SkellDeEsserFX)&&!editMode&&mi.numKnobs==3){
             // A tactile etched grille, deliberately static, aligned with the original figure.
             for(int row=0;row<6;++row)for(int col=0;col<4;++col){const float xx=float(w)-45.f+col*5.f,yy=449.f+row*5.f;pg.setColour(juce::Colours::black.withAlpha(.35f));pg.fillEllipse(xx,yy+.65f,2.f,2.f);pg.setColour(ink.withAlpha(.40f));pg.fillEllipse(xx,yy,1.5f,1.5f);}
         }
         // Side-mounted value pills provide the separation; no extra grid lines.
-        if(editing){pg.setColour(ink.withAlpha(.24f));pg.drawHorizontalLine(h-52,20,w-20);
+        if(editMode){pg.setColour(ink.withAlpha(.24f));pg.drawHorizontalLine(h-52,20,w-20);
             pg.setColour(ink.withAlpha(.68f));pg.setFont(font(8.5f,true));
             pg.drawText(p.series,14,h-49,w-28,8,juce::Justification::centred,false);}
-        paintCryptHousing(pg,getLocalBounds().toFloat(),true);
+        paintCryptHousing(pg,panelBoundsF,true);
+        sharedPanels[key] = out;
     }
+}
+void SlotComponent::paintNativeFace(Graphics& g) {
+    const auto p=originalSpec(type,nativeChoice);const auto& mi=info(type);
+    const int w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
+    const Colour ink=p.light?Colour(0xff292219):Colour(0xfff0e4cd);
+    ensurePanelCached(w,h,editing,panelCache);
+    g.setImageResamplingQuality(fastResize?juce::Graphics::lowResamplingQuality:juce::Graphics::mediumResamplingQuality);
     g.setOpacity(1.f);g.drawImage(panelCache,getLocalBounds().toFloat());
     if(supportsExternalKey(type)&&proc.externalKey(index)){const auto* bus=proc.getBus(true,1);const bool enabled=bus&&bus->isEnabled();auto badge=Rectangle<float>(float(w)/2.f-44.f,80.f,88.f,14.f);g.setColour(Colour(0xff171a18));g.fillRoundedRectangle(badge,2.f);g.setColour(Colour(enabled?0xffb4e0b0:0xffeac387));g.setFont(font(9.f,true));g.drawFittedText(enabled?"EXT KEY":"EXT KEY / NO BUS",badge.toNearestInt(),juce::Justification::centred,1);}
     if(type==SkellMixHead&&cells.size()>=4&&g.clipRegionIntersects(mixHeadBadgeBounds(w))){
@@ -920,7 +1161,10 @@ void SlotComponent::paintNativeFace(Graphics& g) {
         paintVU(g,vuRect.toFloat(),needle,false,MeterLayer::needle);
 
     }
-    if(!powerBtn.getToggleState()){g.setColour(juce::Colours::black.withAlpha(.22f));g.fillRoundedRectangle(cryptSeatBounds(getLocalBounds().toFloat(),true),2.f);}
+    if(!powerBtn.getToggleState()||dimmedBySolo){
+        g.setColour(juce::Colours::black.withAlpha(dimmedBySolo?.38f:.22f));
+        g.fillRoundedRectangle(cryptSeatBounds(getLocalBounds().toFloat(),true),2.f);
+    }
 }
 
 void SlotComponent::paintFaceplate(Graphics& g,Rectangle<float>) {paintNativeFace(g);}
@@ -941,6 +1185,7 @@ void SlotComponent::paintOverChildren(Graphics& g){
 }
 
 SlotComponent::~SlotComponent(){
+    if(activeCallout!=nullptr){activeCallout->exitModalState(0);activeCallout->setVisible(false);activeCallout=nullptr;}
     if(keyAnalysis)keyAnalysis->cancelled.store(true,std::memory_order_relaxed);
     keyChooser.reset();keyWorker.reset();
 }
@@ -1016,17 +1261,27 @@ bool SlotComponent::showTuneMenu(juce::Point<float> point){
     menu.showMenuAsync(options,[safe,root,revision](int choice){
         if(safe==nullptr||safe->type!=Tune||!safe->actionStillValid(Tune,revision)||safe->cells.size()!=7||choice==0)return;
         if(root&&(choice==30||choice==31)){safe->proc.tuneFlats.store(choice==31,std::memory_order_relaxed);safe->repaint();return;}
-        if(choice>=1&&choice<=(root?12:3)){safe->cells[root?3:4]->slider.setValue(double(choice-1)/(root?11:2),juce::sendNotificationSync);safe->repaint();}
+        if(choice>=1&&choice<=(root?12:3)){
+            const double next=double(choice-1)/(root?11:2);
+            if(std::abs(next-safe->cells[root?3:4]->slider.getValue())>1e-6&&safe->cells[root?3:4]->slider.onBeforeDiscreteEdit)
+                safe->cells[root?3:4]->slider.onBeforeDiscreteEdit(false);
+            safe->cells[root?3:4]->slider.setValue(next,juce::sendNotificationSync);
+            safe->repaint();
+        }
     });return true;
 }
-void SlotComponent::mouseMove(const juce::MouseEvent& e){selectTuneKey(e.position,false);}
+void SlotComponent::mouseMove(const juce::MouseEvent& e){
+    selectTuneKey(e.position,false);
+    setMouseCursor(dragging ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+}
 void SlotComponent::mouseDown(const juce::MouseEvent& e) {
     dragging=false;
     if(!e.mods.isPopupMenu()&&!e.mods.isLeftButtonDown())return;
     if(!e.mods.isPopupMenu()&&(showTuneMenu(e.position)||selectTuneKey(e.position,true)))return;
     if(type!=Empty&&!e.mods.isPopupMenu()){
-        // Only the face background: controls and drag headers keep their own gestures.
-        if(e.getPosition().y>44&&proc.slotType(index)==type){
+        // Defer selection/monitoring for the drag header (y in [20, 92]) to mouseUp so dragging
+        // the effect title doesn't trigger a redundant monitor switch or repaint.
+        if(e.getPosition().y>92&&proc.slotType(index)==type){
             if(onSelected)onSelected(index);
             if(proc.monitoredCrypt()!=index)proc.monitorCrypt(index);
             if(onNotice)onNotice(juce::String(displayName(type))+" / Crypt "+slotLetter(index));
@@ -1034,6 +1289,15 @@ void SlotComponent::mouseDown(const juce::MouseEvent& e) {
         return;
     }
     showSlotMenu(e.getPosition(),e.mods.isPopupMenu());
+}
+void SlotComponent::mouseUp(const juce::MouseEvent& e) {
+    setMouseCursor(juce::MouseCursor::NormalCursor);
+    if(type==Empty||e.mods.isPopupMenu()||dragging||e.getDistanceFromDragStart()>=5)return;
+    if(e.getMouseDownY()>=20&&e.getMouseDownY()<=92&&proc.slotType(index)==type){
+        if(onSelected)onSelected(index);
+        if(proc.monitoredCrypt()!=index)proc.monitorCrypt(index);
+        if(onNotice)onNotice(juce::String(displayName(type))+" / Crypt "+slotLetter(index));
+    }
 }
 bool SlotComponent::keyPressed(const juce::KeyPress& key){if(key==juce::KeyPress::returnKey){showSlotMenu();return true;}return false;}
 void SlotComponent::showModulePresetMenu(){
@@ -1141,14 +1405,15 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor,bool context){
         monitor.addItem(11,"Dynamics",true,proc.monitoredCrypt()==index&&proc.monitoringDynamics());
         monitor.addItem(15,"Spectrum / Loudness",true,proc.monitoredCrypt()==index&&proc.monitoringSpectrum());
         monitor.addItem(12,"Off",proc.monitoredCrypt()==index);
-        menu.addItem(1,proc.slotOn(index)?"Bypass":"Enable");
+        menu.addItem(1,proc.slotOn(index)?"Mute / Bypass":"Unmute / Enable");
+        menu.addItem(2,proc.isSlotSoloed(index)?"Exit solo":"Solo",true,proc.isSlotSoloed(index));
+        if(proc.anySolo())menu.addItem(27,"Clear all solos");
         bool hasRoom=false;for(int i=0;i<kNumSlots;++i)hasRoom|=proc.slotType(i)==Empty;
         if(supportsExternalKey(type)){juce::PopupMenu key;key.addItem(13,"Internal",true,!proc.externalKey(index));key.addItem(14,"External (host sidechain)",true,proc.externalKey(index));settings.addSubMenu("Detector source",key);}
         if(type==VocalComp){juce::PopupMenu character;const char* labels[]={"Balanced","Peak Control","Smooth Leveling"};for(int i=0;i<3;++i)character.addItem(16+i,labels[i],true,proc.compCharacter(index)==i);settings.addSubMenu("Character",character);}
         if(type==Resonance){juce::PopupMenu engine;const bool adv=proc.apvts.getRawParameterValue(SkellierProcessor::advancedId(index,advMode))->load()>.5f;const int current=!adv?0:proc.resonancePrecision(index)?2:1;const char* labels[]={"Classic","Advanced","Precision"};for(int i=0;i<3;++i)engine.addItem(19+i,labels[i],true,current==i);settings.addSubMenu("Resonance engine",engine);}
         if(type==EchoUnified){juce::PopupMenu direction;direction.addItem(23,"Left first",true,!proc.echoRightFirst(index));direction.addItem(24,"Right first",true,proc.echoRightFirst(index));settings.addSubMenu("Ping-pong direction",direction);}
         if(type==Tune)settings.addItem(22,"Suggest key from WAV...",!keyAnalysis&&!keyChooser);
-        settings.addItem(2,proc.soloSlot.load()==index?"Exit solo":"Solo");
         settings.addItem(3,"Move left",index>0);
         settings.addItem(4,"Move right",index<kNumSlots-1);
         settings.addSeparator();
@@ -1213,7 +1478,21 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor,bool context){
             p.setExternalKey(slot,originalType,choice==14);
         }else if(choice==1){
             p.toggleSlotPower(slot,originalType);
-        }else if(choice==2)p.soloSlot.store(p.soloSlot.load()==slot?-1:slot);
+        }else if(choice==2){
+            p.toggleSolo(slot);
+            if(auto* rack=safe->findParentComponentOfClass<RackUI>())rack->syncAllSolo();
+            else if(auto* strip=safe->findParentComponentOfClass<RackStrip>())
+                for(auto& s:strip->slots)if(s)s->syncSolo();
+            else
+                safe->syncSolo();
+        }else if(choice==27){
+            p.clearSolo();
+            if(auto* rack=safe->findParentComponentOfClass<RackUI>())rack->syncAllSolo();
+            else if(auto* strip=safe->findParentComponentOfClass<RackStrip>())
+                for(auto& s:strip->slots)if(s)s->syncSolo();
+            else
+                safe->syncSolo();
+        }
         else if(choice==3||choice==4)p.moveSlot(slot,slot+(choice==3?-1:1),false);
         else if(choice==5){
             int free=-1;for(int i=0;i<kNumSlots;++i)if(p.slotType(i)==Empty){free=i;break;}
@@ -1227,12 +1506,76 @@ void SlotComponent::showSlotMenu(juce::Point<int> anchor,bool context){
     });
 }
 
+static juce::Image paintEffectMiniCached(int type) {
+    if (type < 0 || type >= skl::kNumRackTypes) return {};
+    static std::array<juce::Image, skl::kNumRackTypes> minis;
+    auto& mini = minis[static_cast<size_t>(type)];
+    if (!mini.isValid()) {
+        mini = juce::Image(juce::Image::ARGB, 84, 70, true, juce::SoftwareImageType());
+        Graphics mg(mini);
+        mg.addTransform(juce::AffineTransform::scale(2.f));
+        if (signatureEffect(type)) paintSignatureMini(mg, Rectangle<float>(0, 0, 42, 35), type);
+        else if (identityMeter(type) || identityArt(type)) paintIdentityMini(mg, Rectangle<float>(0, 0, 42, 35), type);
+        else paintOriginalMini(mg, Rectangle<float>(0, 0, 42, 35), type);
+    }
+    return mini;
+}
+static juce::Image paintEffectDragBadge(int type, const char* hint) {
+    juce::Image image(juce::Image::ARGB, 224, 66, true, juce::SoftwareImageType());
+    Graphics g(image);
+    auto r = image.getBounds().toFloat().reduced(3);
+    g.setColour(juce::Colours::black.withAlpha(.7f)); g.fillRoundedRectangle(r.translated(1, 2), 6);
+    g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff423b30), r.getY(), Colour(0xff171816), r.getBottom())); g.fillRoundedRectangle(r, 6);
+    const auto accent = effectDropColour(type); g.setColour(accent); g.drawRoundedRectangle(r, 6, 1.2f);
+    auto icon = r.removeFromLeft(70).reduced(8, 7);
+    g.setOpacity(1.f); g.drawImage(paintEffectMiniCached(type), icon);
+    auto text = r.reduced(5, 8); g.setColour(pal::ink); g.setFont(font(16.f, true));
+    g.drawFittedText(displayName(type), text.removeFromTop(22).toNearestInt(), juce::Justification::centredLeft, 1);
+    g.setColour(accent.brighter(.14f)); g.setFont(font(11.f));
+    g.drawFittedText(hint, text.toNearestInt(), juce::Justification::centredLeft, 1);
+    return image;
+}
+
 void SlotComponent::mouseDrag(const juce::MouseEvent& e) {
     if(e.mods.isPopupMenu()||!e.mods.isLeftButtonDown())return;
     if(type==Tune&&tuneKeyAt(originalLayout(type,getWidth(),editing).detail.toFloat(),e.getMouseDownPosition().toFloat())>=0){selectTuneKey(e.position,true);return;}
-    if (type == Empty || proc.slotType(index)!=type || dragging || e.mods.isPopupMenu() || !e.mods.isLeftButtonDown() || e.getMouseDownY() > 44 || e.getDistanceFromDragStart() < 6) return;
+    // Allow grabbing anywhere across the faceplate header (including SKELL and the effect title).
+    if (type == Empty || proc.slotType(index)!=type || dragging || e.mods.isPopupMenu() || !e.mods.isLeftButtonDown() || e.getMouseDownY() < 20 || e.getMouseDownY() > 92 || e.getDistanceFromDragStart() < 5) return;
     if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor(this))if(!c->isDragAndDropActive()){
-        dragging = true;c->startDragging(rackDragDescription(),this,juce::ScaledImage(),false,nullptr,&e.source);
+        const int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        dragging = true;
+        setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+        syncArtwork();
+        // Cached 0.65x translucent faceplate ghost: keeps the original look the user liked
+        // while avoiding JUCE's slow 2x (490x1324) snapshot + radial mask composite.
+        // Scale factor divides by editor zoom z so the ghost matches the exact on-screen
+        // slot size and tracks the cursor pixel-for-pixel at every scale (0.60x-1.50x).
+        ensurePanelCached(w, h, editing, panelCache);
+        using GhostKey = std::tuple<int,int,int,int,bool>;
+        static std::map<GhostKey, juce::Image> sharedGhosts;
+        const GhostKey key{type, w, h, nativeChoice, editing};
+        juce::Image ghost;
+        auto it = sharedGhosts.find(key);
+        if (it != sharedGhosts.end() && it->second.isValid()) {
+            ghost = it->second;
+        } else {
+            if (sharedGhosts.size() >= 32) sharedGhosts.clear();
+            const int gw = std::max(1, juce::roundToInt(w * 0.65f));
+            const int gh = std::max(1, juce::roundToInt(h * 0.65f));
+            ghost = juce::Image(juce::Image::ARGB, gw, gh, true, juce::SoftwareImageType());
+            Graphics gg(ghost);
+            gg.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+            gg.setOpacity(0.62f);
+            gg.drawImage(panelCache, 0.f, 0.f, float(gw), float(gh), 0.f, 0.f, float(panelCache.getWidth()), float(panelCache.getHeight()));
+            gg.setOpacity(0.85f);
+            gg.setColour(effectDropColour(type));
+            gg.drawRoundedRectangle(juce::Rectangle<float>(0.5f, 0.5f, float(gw) - 1.f, float(gh) - 1.f), 4.f, 1.5f);
+            sharedGhosts[key] = ghost;
+        }
+        const double zoom = std::max(0.25, double(proc.editorScale.load(std::memory_order_relaxed)));
+        const auto offset = juce::Point<int>(-e.getMouseDownX(), -e.getMouseDownY());
+        c->startDragging(rackDragDescription(), this, juce::ScaledImage(ghost, 0.65 / zoom), false, &offset, &e.source);
     }
 }
 
@@ -1240,7 +1583,7 @@ juce::String SlotComponent::rackDragDescription() const {return "slot:"+juce::St
 int SlotComponent::insertionBoundary() const noexcept {
     return !dragOver?-1:dropAction==DropAction::insertBefore?index:dropAction==DropAction::insertAfter?index+1:-1;
 }
-void SlotComponent::clearDragFeedback(){const bool dirty=dragOver||draggedModule!=0;dragOver=false;draggedModule=0;dragging=false;dropAction=DropAction::none;if(dirty){repaint();if(auto* parent=getParentComponent())parent->repaint(getBounds().expanded(9,0));}}
+void SlotComponent::clearDragFeedback(){const bool dirty=dragOver||draggedModule!=0;dragOver=false;draggedModule=0;dragging=false;dropAction=DropAction::none;setMouseCursor(juce::MouseCursor::NormalCursor);if(dirty){repaint();if(auto* parent=getParentComponent())parent->repaint(getBounds().expanded(9,0));}}
 void SlotComponent::syncTransientState(){
     pollKeyAnalysis();
     if(type==EchoUnified&&proc.slotType(index)==type&&!cells.empty())cells[0]->refreshReadout();
@@ -1295,12 +1638,14 @@ void SlotComponent::itemDropped(const SourceDetails& d) {
 }
 
 RackStrip::RackStrip(SkellierProcessor& p) {
+    setOpaque(true);
     for (int i = 0; i < kNumSlots; ++i) {
         slots[(size_t) i] = std::make_unique<SlotComponent>(p, i);
         addAndMakeVisible(*slots[(size_t) i]);
     }
     resized();
 }
+void RackStrip::paint(Graphics& g) { g.fillAll(Colour(0xff070605)); }
 
 rackgeo::PackedRack RackStrip::geometry() const {
     std::array<bool,kNumSlots> narrow{},fixed{};
@@ -1374,13 +1719,7 @@ void ModuleTile::paint(Graphics& g) {
     auto sw=r.reduced(6.f,8.f).removeFromLeft(38).withSizeKeepingCentre(38.f,32.f);
     g.setColour(juce::Colours::black.withAlpha(.55f));g.fillRoundedRectangle(sw.expanded(1.2f).translated(0,1),4);
     // Cache icon at fixed logical dimensions (not the whole tile or its hover state).
-    static std::array<juce::Image,skl::kNumRackTypes> minis;
-    auto& mini=minis[static_cast<size_t>(type)];
-    if(!mini.isValid()){
-        mini=juce::Image(juce::Image::ARGB,84,70,true, juce::SoftwareImageType());Graphics mg(mini);
-        mg.addTransform(juce::AffineTransform::scale(2.f));if(signatureEffect(type))paintSignatureMini(mg,Rectangle<float>(0,0,42,35),type);else if(identityMeter(type)||identityArt(type))paintIdentityMini(mg,Rectangle<float>(0,0,42,35),type);else paintOriginalMini(mg,Rectangle<float>(0,0,42,35),type);
-    }
-    g.setOpacity(1.f);g.drawImage(mini,sw);
+    g.setOpacity(1.f);g.drawImage(paintEffectMiniCached(type),sw);
     auto text=r.reduced(6.f,7.f).withTrimmedLeft(48);
     g.setColour(pal::ink);g.setFont(font(14.5f,true).withExtraKerningFactor(.012f));
     g.drawFittedText(juce::String(displayName(type)),text.removeFromTop(21).toNearestInt(),juce::Justification::centredLeft,1);
@@ -1389,16 +1728,10 @@ void ModuleTile::paint(Graphics& g) {
 }
 
 juce::Image ModuleTile::dragPreview(){
-    juce::Image image(juce::Image::ARGB,224,66,true);Graphics g(image);auto r=image.getBounds().toFloat().reduced(3);
-    g.setColour(juce::Colours::black.withAlpha(.7f));g.fillRoundedRectangle(r.translated(1,2),6);
-    g.setGradientFill(juce::ColourGradient::vertical(Colour(0xff423b30),r.getY(),Colour(0xff171816),r.getBottom()));g.fillRoundedRectangle(r,6);
-    const auto accent=effectDropColour(type);g.setColour(accent);g.drawRoundedRectangle(r,6,1.2f);auto icon=r.removeFromLeft(70).reduced(8,7);
-    if(signatureEffect(type))paintSignatureMini(g,icon,type);else if(identityMeter(type)||identityArt(type))paintIdentityMini(g,icon,type);else paintOriginalMini(g,icon,type);
-    auto text=r.reduced(5,8);g.setColour(pal::ink);g.setFont(font(16.f,true));g.drawFittedText(displayName(type),text.removeFromTop(22).toNearestInt(),juce::Justification::centredLeft,1);
-    g.setColour(accent.brighter(.14f));g.setFont(font(11.f));g.drawFittedText("Drop center / edge to replace / insert",text.toNearestInt(),juce::Justification::centredLeft,1);return image;
+    return paintEffectDragBadge(type, "Drop center / edge to replace / insert");
 }
 void ModuleTile::mouseDrag(const juce::MouseEvent& e) {
-    if(e.mods.isPopupMenu()||!e.mods.isLeftButtonDown()||e.getDistanceFromDragStart()<6)return;
+    if(e.mods.isPopupMenu()||!e.mods.isLeftButtonDown()||e.getDistanceFromDragStart()<5)return;
     if(auto* c=juce::DragAndDropContainer::findParentDragContainerFor(this))if(!c->isDragAndDropActive()){
         auto preview=dragPreview();const auto offset=juce::Point<int>(-20,-preview.getHeight()/2);
         c->startDragging("mod:"+juce::String(type),this,juce::ScaledImage(preview),false,&offset,&e.source);
@@ -1499,9 +1832,16 @@ void LibraryPanel::resized() {
 
 void LibraryPanel::paint(Graphics& g) {
     if(getWidth()<=0||getHeight()<=0)return;
-    if(!hardwareCache.isValid()){
-        hardwareCache=juce::Image(juce::Image::ARGB,getWidth()*2,getHeight()*2,true);
+    static std::map<std::pair<int,int>,juce::Image> sharedLibraryHw;
+    const auto key=std::make_pair(getWidth()*2,getHeight()*2);
+    auto it=sharedLibraryHw.find(key);
+    if(it!=sharedLibraryHw.end()&&it->second.isValid()){
+        hardwareCache=it->second;
+    }else{
+        if(sharedLibraryHw.size()>=4)sharedLibraryHw.clear();
+        hardwareCache=juce::Image(juce::Image::ARGB,key.first,key.second,true,juce::SoftwareImageType());
         Graphics cached(hardwareCache);cached.addTransform(juce::AffineTransform::scale(2.f));paintHardware(cached);
+        sharedLibraryHw[key]=hardwareCache;
     }
     g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);g.setOpacity(1.f);g.drawImage(hardwareCache,getLocalBounds().toFloat());
 }
@@ -1554,7 +1894,6 @@ void PathStrip::paint(Graphics& g) {
     g.setColour(pal::inkDim);g.setFont(font(12,true));g.drawText(rangeText,48,31,94,23,juce::Justification::centred,false);
     g.setColour(Colour(0xff8b7d66).withAlpha(.65f));g.drawVerticalLine(199,8,h-8);
     const bool bypass=proc.apvts.getRawParameterValue("bypass")->load()>.5f;
-    const int solo=proc.soloSlot.load();
     int count=0;for(int s=0;s<kNumSlots;++s)if(proc.slotType(s)!=Empty)++count;
     const auto geo=rackgeo::signalPath(getWidth(),count);
     const int port=geo.port,arrowWidth=geo.arrow,cell=geo.cell;int x=geo.x;
@@ -1597,7 +1936,7 @@ void PathStrip::paint(Graphics& g) {
             }
             label=juce::String(s+1)+"\n"+label;
         }
-        key(label,cell,!bypass&&proc.slotOn(s)&&(solo<0||solo==s),true,s==focusedSlot);}
+        key(label,cell,!bypass&&proc.slotOn(s)&&proc.soloAllows(s),true,s==focusedSlot);}
     arrow();key("OUT",port,true,false);
 }
 
@@ -1606,6 +1945,7 @@ static juce::String fmtDb(double v) { return juce::String(v > 0.05 ? "+" : "") +
 
 RackUI::RackUI(SkellierProcessor& p)
     : proc(p),
+      shownTheme(p.rackTheme()),
       inKnob("Input", *p.apvts.getParameter("in"), fmtDb, Colour(0xffc9cbce), Colour(0xff17181a), 0.0, 0.0, true),
       outKnob("Output", *p.apvts.getParameter("out"), fmtDb, Colour(0xffc9cbce), Colour(0xff17181a), 0.0, 0.0, true),
       library(p), strip(p) {
@@ -1613,7 +1953,7 @@ RackUI::RackUI(SkellierProcessor& p)
     for (auto* b : {&prevPreset, &nextPreset, &snapA, &snapB, &snapCopy, &undoBtn, &redoBtn, &clearBtn, &bypassBtn}) addAndMakeVisible(*b);
     // Keep factory IDs stable while showing the empty default first.
     presetBox.getProperties().set("rackPresetMenu",true);
-    proc.refreshPresetIndex();
+    if (!proc.presetIndex.hasSnapshot()) proc.refreshPresetIndex();
     rebuildRackPresetMenu(false);
     presetBox.setTextWhenNothingSelected("Custom Rack");
     presetBox.setSelectedId(proc.matchingFactoryPreset()+1,juce::dontSendNotification);
@@ -1624,12 +1964,12 @@ RackUI::RackUI(SkellierProcessor& p)
         if(id>=userPresetFirst){
             const auto j=size_t(id-userPresetFirst);if(j>=savedRackPresets.size())return;
             const auto file=savedRackPresets[j];
-            if(proc.loadRackPreset(file)){activeRackPreset=file;activeRackIdentity=proc.rackPresetIdentity();say("Rack preset: "+file.getFileNameWithoutExtension());}
+            if(proc.loadRackPreset(file)){activeRackPreset=file;activeRackIdentity=proc.rackPresetIdentity();viewport.setViewPosition(0,0);refreshRackNavigation();say("Rack preset: "+file.getFileNameWithoutExtension());}
             else {say("Invalid rack preset or file error");refreshPresetDisplay();}
             return;
         }
         const int selected=id-1;if(selected<0||selected>=SkellierProcessor::numFactory())return;
-        activeRackPreset=juce::File{};activeRackIdentity.reset();proc.applyFactory(selected);
+        activeRackPreset=juce::File{};activeRackIdentity.reset();proc.applyFactory(selected);viewport.setViewPosition(0,0);refreshRackNavigation();
         say("Rack preset: " + SkellierProcessor::factoryName(selected));
     };
     addAndMakeVisible(presetBox);
@@ -1651,12 +1991,53 @@ RackUI::RackUI(SkellierProcessor& p)
     snapB.onClick = [this] { proc.switchSnapshot(1); say("Snapshot B"); };
     snapCopy.onClick = [this] { proc.copySnapshotToOther(); say(proc.currentSnapshot() == 0 ? "Copied A to B" : "Copied B to A"); };
     undoBtn.setButtonText("UNDO");undoBtn.setTooltip("Undo rack change");
-    undoBtn.onClick = [this] { proc.undo(); say("Undo"); };
-    redoBtn.onClick = [this] { proc.redo(); say("Redo"); };
+    undoBtn.onClick = [this] { proc.undo(); handleAsyncUpdate(); say("Undo"); };
+    redoBtn.onClick = [this] { proc.redo(); handleAsyncUpdate(); say("Redo"); };
     clearBtn.setTooltip("Clear all modules (Undo restores the rack)");
     clearBtn.onClick = [this] { proc.clearRack(); say("Rack cleared. Undo brings it back."); };
     bypassBtn.setClickingTogglesState(true);
     bypassAtt = std::make_unique<juce::ButtonParameterAttachment>(*proc.apvts.getParameter("bypass"), bypassBtn);
+    {
+        auto hookGlobalKnob = [this](KnobCell& cell) {
+            auto snap = std::make_shared<juce::String>();
+            auto startVal = std::make_shared<double>(0.0);
+            auto wheelTime = std::make_shared<double>(0.0);
+            auto* sl = &cell.slider;
+            sl->onDragStart = [this, sl, snap, startVal] { *snap = proc.captureRackForUndo(); *startVal = sl->getValue(); };
+            sl->onDragEnd = [this, sl, snap, startVal] {
+                if (snap->isNotEmpty() && std::abs(sl->getValue() - *startVal) > 1e-6) proc.commitUndoSnapshot(*snap);
+                snap->clear();
+            };
+            sl->onBeforeDiscreteEdit = [this, wheelTime](bool coalesce) {
+                const double now = juce::Time::getMillisecondCounterHiRes();
+                if (coalesce && *wheelTime > 0.0 && (now - *wheelTime) < 450.0) { *wheelTime = now; return; }
+                *wheelTime = coalesce ? now : 0.0;
+                proc.commitUndoSnapshot(proc.captureRackForUndo());
+            };
+        };
+        hookGlobalKnob(inKnob);
+        hookGlobalKnob(outKnob);
+        struct BypassUndo final : juce::MouseListener {
+            SkellierProcessor& p;
+            juce::Component& target;
+            juce::String snap;
+            float before = 0.f;
+            BypassUndo(SkellierProcessor& procIn, juce::Component& t) : p(procIn), target(t) { target.addMouseListener(this, false); }
+            ~BypassUndo() override { target.removeMouseListener(this); }
+            void mouseDown(const juce::MouseEvent& e) override {
+                if (!e.mods.isLeftButtonDown()) return;
+                snap = p.captureRackForUndo();
+                before = p.apvts.getRawParameterValue("bypass")->load(std::memory_order_relaxed);
+            }
+            void mouseUp(const juce::MouseEvent&) override {
+                if (snap.isEmpty()) return;
+                const float after = p.apvts.getRawParameterValue("bypass")->load(std::memory_order_relaxed);
+                if (std::abs(after - before) > 1e-4f) p.commitUndoSnapshot(snap);
+                snap.clear();
+            }
+        };
+        bypassUndoListener = std::make_unique<BypassUndo>(proc, bypassBtn);
+    }
     scaleBtn.setComponentID("rack.size");scaleBtn.setTooltip("Choose editor size");
     scaleBtn.onClick=[this]{
         juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
@@ -1667,6 +2048,12 @@ RackUI::RackUI(SkellierProcessor& p)
             if(safe!=nullptr&&result>0&&safe->onScale)safe->onScale(result*.01f);
         });
     };
+    addChildComponent(soloClearBtn);
+    soloClearBtn.setComponentID("rack.solo.clear");
+    soloClearBtn.setTooltip("One or more effects are soloed. Click to clear all solos.");
+    soloClearBtn.setColour(juce::TextButton::buttonColourId, Colour(0xff4a3717));
+    soloClearBtn.setColour(juce::TextButton::textColourOffId, Colour(0xfff0c25a));
+    soloClearBtn.onClick = [this] { proc.clearSolo(); syncAllSolo(); say("Cleared all solos"); };
     addAndMakeVisible(scaleBtn);addAndMakeVisible(outputOptions);
     addAndMakeVisible(updateBtn);
     updateBtn.setComponentID("rack.update");
@@ -1715,6 +2102,7 @@ RackUI::RackUI(SkellierProcessor& p)
                 return;
             }
             if(choice!=1&&choice!=2)return;
+            safe->proc.commitUndoSnapshot(safe->proc.captureRackForUndo());
             auto* parameter=safe->proc.apvts.getParameter(choice==2?"recording_calibration":"output_guard");
             parameter->beginChangeGesture();parameter->setValueNotifyingHost(parameter->getValue()>.5f?0.f:1.f);parameter->endChangeGesture();
             if(choice==2)safe->say(parameter->getValue()>.5f?"Auto level calibration ON":"Auto level calibration OFF");
@@ -1732,7 +2120,7 @@ RackUI::RackUI(SkellierProcessor& p)
     stripsToggle.setComponentID("rack.strips.toggle");stripsToggle.setClickingTogglesState(true);stripsToggle.getProperties().set("plain",true);
     stripsToggle.onClick=[this]{stripDrawer.setVisible(stripsToggle.getToggleState());if(stripDrawer.isVisible()){rebuildStripButtons();stripDrawer.toFront(false);}};
     stripDrawer.addAndMakeVisible(stripsLabel);
-    defaultStrip.onClick = [this] { proc.applyFactory(3);presetBox.setSelectedId(4,juce::dontSendNotification);closeStripDrawer();say("Empty rack. Undo restores previous rack."); };
+    defaultStrip.onClick = [this] { proc.applyFactory(3);presetBox.setSelectedId(4,juce::dontSendNotification);viewport.setViewPosition(0,0);refreshRackNavigation();closeStripDrawer();say("Empty rack. Undo restores previous rack."); };
     stripDrawer.addAndMakeVisible(defaultStrip);
     stripDrawer.addChildComponent(moreStrips);moreStrips.setComponentID("rack.strips.more");moreStrips.setTooltip("Browse all saved Dream Strips");moreStrips.onClick=[this]{showMoreStrips();};
     stripName.setComponentID("rack.strips.name");stripName.setTextToShowWhenEmpty("Name this rack", pal::inkDim);
@@ -1747,7 +2135,8 @@ RackUI::RackUI(SkellierProcessor& p)
         menu.showMenuAsync(juce::PopupMenu::Options().withParentComponent(this).withTargetComponent(&saveStripBtn).withMinimumWidth(240),[safe,name](int choice){if(safe!=nullptr&&choice==1)safe->saveNamedStrip(name);});
     };
     stripDrawer.addAndMakeVisible(saveStripBtn);
-    rebuildStripButtons();
+    // Defer strip folder scan until the user opens the strip drawer.
+    setOpaque(true);
     addAndMakeVisible(library);
     library.onAdded=[this](int slot){handleUpdateNowIfNeeded();revealSlot(slot);};
     library.onNotice=[this](const juce::String& notice){say(notice);};
@@ -1756,14 +2145,16 @@ RackUI::RackUI(SkellierProcessor& p)
     libraryToggle.setTooltip("Hide the module library to see five full rack slots");
     libraryToggle.onClick=[this]{setLibraryVisible(!libraryVisible);};
     addAndMakeVisible(libraryToggle);
+    viewport.setOpaque(true);
     viewport.setViewedComponent(&strip, false);
-    viewport.setScrollBarsShown(false,false,false,true);
+    viewport.setScrollBarsShown(false,false,false,false);
     viewport.setScrollBarThickness(8);
     addAndMakeVisible(viewport);
     addAndMakeVisible(addCrypt);addCrypt.setComponentID("rack.add.crypt");addCrypt.setTooltip("Expose another empty crypt");
     addCrypt.onClick=[this]{const auto geo=strip.geometry();if(geo.used>=kNumSlots){say("All 21 crypts exposed");return;}const int next=selectedSlot>=0&&selectedSlot<geo.used?selectedSlot+1:geo.used;
+        proc.displayedCrypts.store(geo.used,std::memory_order_relaxed);
         if(!proc.insertEmptyCrypt(next)){say("No room to insert Crypt");return;}
-        strip.displayedCount=geo.used+1;handleUpdateNowIfNeeded();selectCrypt(next);say("Crypt "+juce::String(next+1)+" ready");};
+        strip.displayedCount=geo.used+1;proc.displayedCrypts.store(strip.displayedCount,std::memory_order_relaxed);handleUpdateNowIfNeeded();selectCrypt(next);say("Crypt "+juce::String(next+1)+" ready");};
     addAndMakeVisible(removeCrypt);removeCrypt.setComponentID("rack.remove.crypt");
     removeCrypt.onClick=[this]{const auto geo=strip.geometry();removeCryptAt(selectedSlot>=0&&selectedSlot<geo.used?selectedSlot:geo.used-1);};
     rackScroll.onRelease=[this]{snapRackScroll();};
@@ -1781,6 +2172,20 @@ RackUI::RackUI(SkellierProcessor& p)
     for (int s = 0; s < kNumSlots; ++s) { proc.apvts.addParameterListener(SkellierProcessor::typeId(s), this); proc.apvts.addParameterListener(SkellierProcessor::extraId(s), this); proc.apvts.addParameterListener(SkellierProcessor::onId(s), this); }
     proc.apvts.addParameterListener("bypass",this);
     setEditMode(false);startTimerHz(30);
+    // Defer opposite-width chassis/panel pre-warming briefly so the plugin
+    // window paints immediately on open/reopen with zero startup hitch.
+    juce::Component::SafePointer<RackUI> safeSelf(this);
+    juce::Timer::callAfterDelay(150, [safeSelf]{
+        if(safeSelf==nullptr||safeSelf->getWidth()<=0||safeSelf->getHeight()<=0||!safeSelf->isShowing())return;
+        const bool otherLib=!safeSelf->libraryVisible;
+        safeSelf->ensureChassisCached(otherLib);
+        std::array<bool,kNumSlots> narrow{},fixed{};
+        const int used=safeSelf->strip.geometry().used;
+        for(int i=0;i<kNumSlots;++i){const int t=safeSelf->proc.slotType(i);narrow[size_t(i)]=t==SkellSSL;fixed[size_t(i)]=t==SkellDemon;}
+        const auto otherGeo=rackgeo::pack(otherLib,narrow,fixed,used);
+        for(int i=0;i<std::min(used,5);++i)
+            safeSelf->strip.slots[size_t(i)]->prewarmPanelWidth(otherGeo.w[size_t(i)]);
+    });
 }
 
 RackUI::~RackUI() {
@@ -1800,7 +2205,7 @@ void RackUI::rebuildStripButtons() {
         auto* b = new StripButton();
         const auto name = names[i];
         b->setButtonText(name);
-        b->onClick = [this,name]{if(proc.loadStrip(name)){closeStripDrawer();say("Dream strip: "+name);}else say("Could not load strip: "+name);};
+        b->onClick = [this,name]{if(proc.loadStrip(name)){viewport.setViewPosition(0,0);refreshRackNavigation();closeStripDrawer();say("Dream strip: "+name);}else say("Could not load strip: "+name);};
         b->onDelete = [this, name] {
             proc.deleteStrip(name);const bool removed=!proc.listStrips().contains(name);
             juce::Component::SafePointer<RackUI> safe(this);
@@ -1822,7 +2227,7 @@ void RackUI::showMoreStrips(){
         if(safe==nullptr||choice<=0||choice>2*names.size())return;
         const bool remove=choice>names.size();const auto name=names[(choice-1)%names.size()];
         if(remove){safe->proc.deleteStrip(name);safe->say(safe->proc.listStrips().contains(name)?"Could not delete strip":"Deleted strip: "+name);safe->rebuildStripButtons();}
-        else if(safe->proc.loadStrip(name)){safe->closeStripDrawer();safe->say("Dream strip: "+name);}else safe->say("Could not load strip: "+name);
+        else if(safe->proc.loadStrip(name)){safe->viewport.setViewPosition(0,0);safe->refreshRackNavigation();safe->closeStripDrawer();safe->say("Dream strip: "+name);}else safe->say("Could not load strip: "+name);
     });
 }
 void RackUI::closeStripDrawer(){stripsToggle.setToggleState(false,juce::dontSendNotification);stripDrawer.setVisible(false);}
@@ -1896,7 +2301,7 @@ void RackUI::chooseRackPresetFile(bool save){
         if(safe==nullptr)return;auto file=chooser.getResult();if(file!=juce::File{}){
             if(save)file=skellcore::presets::selectedSaveTarget(file,".skellrack");
             const bool ok=file!=juce::File{}&&(save?safe->proc.saveRackPreset(file):safe->proc.loadRackPreset(file));
-            if(ok){safe->activeRackPreset=file;safe->activeRackIdentity=safe->proc.rackPresetIdentity();safe->rebuildRackPresetMenu();}
+            if(ok){safe->activeRackPreset=file;safe->activeRackIdentity=safe->proc.rackPresetIdentity();if(!save){safe->viewport.setViewPosition(0,0);safe->refreshRackNavigation();}safe->rebuildRackPresetMenu();}
             safe->say(ok?(save?"Rack preset saved: ":"Rack preset loaded: ")+file.getFileNameWithoutExtension():(file==juce::File{}?"Choose a different file name or confirm the exact extension":"Invalid rack preset or file error"));safe->refreshPresetDisplay();
         }
         juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->rackPresetChooser.reset();});
@@ -1915,10 +2320,21 @@ void RackUI::refreshPresetDisplay(bool force){
     if(presetBox.getSelectedId()!=id){presetBox.setSelectedId(id,juce::dontSendNotification);presetBox.resized();}
 }
 void RackUI::clearDragFeedback(){for(auto& slot:strip.slots)slot->clearDragFeedback();}
+void RackUI::syncAllSolo() {
+    for (auto& s : strip.slots) if (s) s->syncSolo();
+    if (soloClearBtn.isVisible()) soloClearBtn.setVisible(false);
+}
 void RackUI::syncScaleButtons(float scale){currentScale=scale;}
+void RackUI::setFastResizeMode(bool fast){
+    if(fastResize==fast)return;
+    fastResize=fast;
+    for(auto& slot:strip.slots)slot->setFastResize(fast);
+}
 void RackUI::handleAsyncUpdate() {
     const int anchor=strip.geometry().first(viewport.getViewPositionX());
     bool changed=false;
+    const int desiredCount=std::clamp(proc.displayedCrypts.load(std::memory_order_relaxed),rackgeo::count(libraryVisible),kNumSlots);
+    if(strip.displayedCount!=desiredCount){strip.displayedCount=desiredCount;changed=true;}
     for (int s=0;s<kNumSlots;++s) {
         auto& slot=*strip.slots[(size_t)s];slot.syncTransientState();
         if(slot.currentType()!=proc.slotType(s)){slot.rebuild();changed=true;}
@@ -1931,6 +2347,7 @@ void RackUI::handleAsyncUpdate() {
 
 void RackUI::timerCallback() {
     pollRackPresetWrite();
+    if (!isShowing() && !captureIdentitySignal) return;
     const double artworkNow=juce::Time::getMillisecondCounterHiRes();
     const float artworkDt=lastArtworkTick>0.0?float((artworkNow-lastArtworkTick)*.001):0.f;
     lastArtworkTick=artworkNow;lcd.update(artworkNow);
@@ -1963,8 +2380,8 @@ void RackUI::timerCallback() {
     }else if(lastProbeSlot>=0){lastProbeSlot=-1;lcd.clearSpectrum();lcd.setIdleText("SKELL AUDIO    /    THE NOBLE ART OF SOUND");}
     const int theme=proc.rackTheme();
     if(theme!=shownTheme){shownTheme=theme;chassisCaches={};repaint();}
-    const int solo=proc.soloSlot.load();
-    if(solo!=shownSolo)shownSolo=solo;
+    const int solo=proc.anySolo()?1:0;
+    if(solo!=shownSolo){shownSolo=solo;soloClearBtn.setVisible(false);}
     const bool bypass=proc.apvts.getRawParameterValue("bypass")->load()>.5f;
     auto toDb = [](float g) { return g > 1.0e-5f ? 20.0f * std::log10(g) : -90.0f; };
     inShown = juce::jmax(toDb(proc.takeInputPeak()), inShown - 2.0f);
@@ -1974,14 +2391,14 @@ void RackUI::timerCallback() {
         strip.slots[(size_t) s]->setMeter(proc.gainReduction(s));
         if(hasOutputPeak(proc.slotType(s))||proc.slotType(s)==LevelUnified){
             const float peak=proc.takeJetPeak(s);
-            strip.slots[(size_t)s]->setOutputPeak(!bypass&&proc.slotOn(s)&&(solo<0||solo==s)?peak:0.f);
+            strip.slots[(size_t)s]->setOutputPeak(!bypass&&proc.slotOn(s)&&proc.soloAllows(s)?peak:0.f);
         }
         strip.slots[(size_t) s]->syncSolo();
         strip.slots[(size_t) s]->syncArtwork();
         auto& slot=*strip.slots[(size_t)s];slot.syncTransientState();slot.pollPresetWrite();
         // Ambient light follows the existing rack input peak, not a fabricated per-effect measurement.
         const float light=juce::jlimit(0.f,1.f,(inShown+48.f)/48.f);
-        const bool visible=isShowing()&&slot.isShowing()&&viewport.getViewArea().intersects(slot.getBounds()),active=!bypass&&proc.slotOn(s)&&(solo<0||solo==s);
+        const bool visible=isShowing()&&slot.isShowing()&&viewport.getViewArea().intersects(slot.getBounds()),active=!bypass&&proc.slotOn(s)&&proc.soloAllows(s);
         slot.pollIdentitySignal(visible||(captureIdentitySignal&&slot.isVisible()&&viewport.getViewArea().intersects(slot.getBounds())),active,artworkNow);slot.advanceArtworkMotion(artworkDt,visible,active,light);
     }
     if(auto* drag=juce::DragAndDropContainer::findParentDragContainerFor(this);drag&&drag->isDragAndDropActive()){
@@ -1990,8 +2407,12 @@ void RackUI::timerCallback() {
             const int dx=rackgeo::edgeScrollDelta(pos.x,viewport.getWidth());
             const int start=viewport.getViewPositionX();
             const int next=std::clamp(start+dx,0,strip.geometry().maxOffset());
-            if(next!=start){clearDragFeedback();viewport.setViewPosition(next,0);}
+            if(next!=start){viewport.setViewPosition(next,0);}
         }
+    }
+    if (scrollSettleTicks > 0) {
+        --scrollSettleTicks;
+        return;
     }
     if((presetRefreshTicks++%8)==0)refreshPresetDisplay();
     snapA.setToggleState(proc.currentSnapshot()==0,juce::dontSendNotification);snapB.setToggleState(proc.currentSnapshot()==1,juce::dontSendNotification);
@@ -2033,24 +2454,39 @@ void RackUI::removeCryptAt(int slot){
     }
     if(!proc.removeCrypt(slot))return;
     strip.displayedCount=std::max(rackgeo::count(libraryVisible),geo.used-1);
+    proc.displayedCrypts.store(strip.displayedCount,std::memory_order_relaxed);
     handleUpdateNowIfNeeded();selectCrypt(std::min(slot,strip.geometry().used-1));say("Crypt removed / Undo restores effects");
 }
 void RackUI::refreshRackNavigation(){
     const auto geo=strip.geometry();
-    addCrypt.setEnabled(geo.used<kNumSlots);
+    const bool canAdd=geo.used<kNumSlots;
+    if(addCrypt.isEnabled()!=canAdd)addCrypt.setEnabled(canAdd);
     const bool chosen=selectedSlot>=0&&selectedSlot<geo.used;
     const bool canRemove=chosen?(proc.slotType(selectedSlot)!=Empty||geo.used>rackgeo::count(libraryVisible)||selectedSlot<geo.used-1):geo.used>rackgeo::count(libraryVisible)&&proc.slotType(geo.used-1)==Empty;
-    removeCrypt.setEnabled(canRemove);removeCrypt.setTooltip(chosen?"Remove selected Crypt (Undo restores effects)":"Remove last empty Crypt");
-    addCrypt.setTooltip("Add crypt ("+juce::String(geo.used)+" / "+juce::String(kNumSlots)+")");
-    rackScroll.setRangeLimits(0.0,double(geo.total),juce::dontSendNotification);
-    rackScroll.setCurrentRange(double(viewport.getViewPositionX()),double(geo.view),juce::dontSendNotification);
+    if(removeCrypt.isEnabled()!=canRemove)removeCrypt.setEnabled(canRemove);
+    const auto rmTip=chosen?"Remove selected Crypt (Undo restores effects)":"Remove last empty Crypt";
+    if(removeCrypt.getTooltip()!=rmTip)removeCrypt.setTooltip(rmTip);
+    const auto addTip="Add crypt ("+juce::String(geo.used)+" / "+juce::String(kNumSlots)+")";
+    if(addCrypt.getTooltip()!=addTip)addCrypt.setTooltip(addTip);
     const int scroll=viewport.getViewPositionX();
-    rackPrev.setEnabled(scroll>0);rackNext.setEnabled(scroll<geo.maxOffset());
+    if(rackScroll.getMaximumRangeLimit()!=double(geo.total))
+        rackScroll.setRangeLimits(0.0,double(geo.total),juce::dontSendNotification);
+    if(std::fabs(rackScroll.getCurrentRangeStart()-double(scroll))>.5||std::fabs(rackScroll.getCurrentRangeSize()-double(geo.view))>.5)
+        rackScroll.setCurrentRange(double(scroll),double(geo.view),juce::dontSendNotification);
+    const bool canPrev=scroll>0,canNext=scroll<geo.maxOffset();
+    if(rackPrev.isEnabled()!=canPrev)rackPrev.setEnabled(canPrev);
+    if(rackNext.isEnabled()!=canNext)rackNext.setEnabled(canNext);
     const auto position=juce::String(geo.first(scroll)+1)+"–"+juce::String(geo.last(scroll)+1)+" / "+juce::String(geo.used);
     if(rackPosition.getText()!=position)rackPosition.setText(position,juce::dontSendNotification);
 }
 void RackUI::snapRackScroll(){viewport.setViewPosition(strip.geometry().nearestAnchor(juce::roundToInt(rackScroll.getCurrentRangeStart())),0);refreshRackNavigation();}
-void RackUI::scrollBarMoved(juce::ScrollBar* bar,double start){if(bar==&rackScroll)viewport.setViewPosition(juce::roundToInt(start),0);}
+void RackUI::scrollBarMoved(juce::ScrollBar* bar,double start){
+    if(bar==&rackScroll){
+        scrollSettleTicks=2;
+        viewport.setViewPosition(juce::roundToInt(start),0);
+        refreshRackNavigation();
+    }
+}
 void RackUI::pageRack(int direction){
     viewport.setViewPosition(strip.geometry().page(direction,viewport.getViewPositionX(),libraryVisible),0);
     refreshRackNavigation();
@@ -2109,23 +2545,25 @@ bool RackUI::libraryLayoutIsValid() const {
 
 void RackUI::resized() {
     prevPreset.setBounds(446,15,39,36);presetBox.setBounds(487,15,195,36);nextPreset.setBounds(686,15,39,36);
+    soloClearBtn.setBounds(364,20,54,23);
     inKnob.setBounds(780,4,115,59);meters.setBounds(898,13,187,39);outKnob.setBounds(1093,4,148,59);
-    lcd.setBounds(editing?24:30,67,editing?225:730,28);
-    snapA.setBounds(260,66,30,27);snapB.setBounds(293,66,30,27);snapCopy.setBounds(327,66,49,27);
-    undoBtn.setBounds(editing?391:770,66,51,27);
-    redoBtn.setBounds(editing?445:824,66,51,27);
-    clearBtn.setBounds(editing?499:881,66,61,27);
-    stripsToggle.setBounds(567,66,69,27);themeBtn.setBounds(642,66,69,27);bypassBtn.setBounds(editing?827:1062,66,76,27);
-    editToggle.setBounds(editing?911:1150,66,editing?81:87,27);
-    scaleBtn.setBounds(1005,66,62,27);
-    outputOptions.setBounds(1073,66,76,27);
-    updateBtn.setBounds(1155,66,76,27);
+    lcd.setBounds(editing?24:30,67,editing?248:730,28);
+    snapA.setBounds(278,66,30,27);snapB.setBounds(311,66,30,27);snapCopy.setBounds(344,66,49,27);
+    undoBtn.setBounds(editing?399:770,66,51,27);
+    redoBtn.setBounds(editing?456:824,66,51,27);
+    clearBtn.setBounds(editing?513:881,66,61,27);
+    stripsToggle.setBounds(580,66,69,27);themeBtn.setBounds(655,66,69,27);
+    libraryToggle.setBounds(editing?730:950,66,100,27);
+    bypassBtn.setBounds(editing?836:1062,66,76,27);
+    scaleBtn.setBounds(918,66,62,27);
+    outputOptions.setBounds(986,66,76,27);
+    updateBtn.setBounds(1068,66,76,27);
+    editToggle.setBounds(1150,66,87,27);
     stripDrawer.setBounds(8,105,1244,49);
     stripsLabel.setBounds(10,9,104,30);defaultStrip.setBounds(116,9,82,30);
     for(int k=0;k<stripButtons.size();++k)stripButtons[k]->setBounds(203+k*110,9,105,30);
     moreStrips.setBounds(203+5*110,9,105,30);
     stripName.setBounds(892,9,192,30);saveStripBtn.setBounds(1090,9,132,30);
-    libraryToggle.setBounds(editing?719:950,66,100,27);
     library.setBounds(libraryX,libraryY,libraryW,libraryH);
     const int rackLeft=libraryVisible?visibleRackX:hiddenRackX;
     strip.setLibraryMode(libraryVisible);
@@ -2136,16 +2574,40 @@ void RackUI::resized() {
     refreshRackNavigation();
 }
 
+void RackUI::ensureChassisCached(bool libVisible) {
+    if(getWidth()<=0||getHeight()<=0)return;
+    const int rw=getWidth()*3/2,rh=getHeight()*3/2;
+    using ChassisKey=std::tuple<bool,int,int,int>;
+    static std::map<ChassisKey,juce::Image> sharedChassis;
+    const ChassisKey key{libVisible,shownTheme,rw,rh};
+    auto it=sharedChassis.find(key);
+    if(it!=sharedChassis.end()&&it->second.isValid()){
+        chassisCaches[libVisible?1:0]=it->second;
+    }else{
+        if(sharedChassis.size()>=16)sharedChassis.clear();
+        const bool wasLib=libraryVisible;
+        libraryVisible=libVisible;
+        juce::Image im(juce::Image::RGB,rw,rh,true,juce::SoftwareImageType());
+        Graphics cached(im);cached.addTransform(juce::AffineTransform::scale(1.5f));paintChassis(cached);
+        libraryVisible=wasLib;
+        sharedChassis[key]=im;
+        chassisCaches[libVisible?1:0]=im;
+    }
+}
+void RackUI::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) {
+    if (e.position.y >= 780.f) {
+        rackScroll.mouseWheelMove(e.getEventRelativeTo(&rackScroll), wheel);
+        return;
+    }
+    juce::Component::mouseWheelMove(e, wheel);
+}
 void RackUI::paint(Graphics& g) {
     if(getWidth()<=0||getHeight()<=0)return;
-    // Static shell: meter and knob repaints reuse grain, rails and footer.
-    const int rw=getWidth()*3/2,rh=getHeight()*3/2;
-    auto& chassisCache=chassisCaches[libraryVisible?1:0];
-    if(!chassisCache.isValid()||chassisCache.getWidth()!=rw||chassisCache.getHeight()!=rh){
-        chassisCache=juce::Image(juce::Image::RGB,rw,rh,true);
-        Graphics cached(chassisCache);cached.addTransform(juce::AffineTransform::scale(1.5f));paintChassis(cached);
-    }
-    g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);g.setOpacity(1.f);g.drawImage(chassisCache,getLocalBounds().toFloat());
+    // Static software-backed shell shared across library toggles, editor reopen,
+    // and multiple instances (zero GPU/COM resources).
+    ensureChassisCached(libraryVisible);
+    g.setImageResamplingQuality(fastResize?juce::Graphics::lowResamplingQuality:juce::Graphics::mediumResamplingQuality);
+    g.setOpacity(1.f);g.drawImage(chassisCaches[libraryVisible?1:0],getLocalBounds().toFloat());
 }
 void RackUI::paintChassis(Graphics& g) {
     g.fillAll(Colour(0xff11100f));
@@ -2169,7 +2631,7 @@ void RackUI::paintChassis(Graphics& g) {
     const int betaX = 65 + textWidth(g.getCurrentFont(), "SKELLIERE RACK") + 14;
     g.setFont(font(14.f, true));
     g.setColour(Colour(0xffd6af70));
-    g.drawText("BETA", betaX, 11, 420 - betaX, 43, juce::Justification::centredLeft);
+    g.drawText("BETA 0.2", betaX, 11, 420 - betaX, 43, juce::Justification::centredLeft);
     g.setColour(Colour(0xffc8b99c).withAlpha(.52f));
     g.drawVerticalLine(54,14,49);g.drawVerticalLine(427,14,49);g.drawVerticalLine(754,14,49);
     const float railLeft=float(rackgeo::chassisLeft(libraryVisible));
@@ -2211,25 +2673,137 @@ void RackUI::paintChassis(Graphics& g) {
 
 // =================================================================== editor window
 SkellierEditor::SkellierEditor(SkellierProcessor& p) : juce::AudioProcessorEditor(&p) {
+    setOpaque(true);
+    setAccessible(false);
     setLookAndFeel(&look);
     ui = std::make_unique<skl::ui::RackUI>(p);
     addAndMakeVisible(*ui);
-    ui->onScale = [this](float z) { applyScale(z); };
-    applyScale(p.editorScale.load(std::memory_order_relaxed));
+    addChildComponent(resizeOverlay);
+    ui->onScale = [this](float z) { applyScale(z, true); };
+    setResizable(true, true);
+    setResizeLimits(juce::roundToInt(skl::ui::RackUI::kW * 0.60f), juce::roundToInt(skl::ui::RackUI::kH * 0.60f),
+                    juce::roundToInt(skl::ui::RackUI::kW * 1.5f), juce::roundToInt(skl::ui::RackUI::kH * 1.5f));
+    if (auto* constrainer = getConstrainer())
+        constrainer->setFixedAspectRatio(double(skl::ui::RackUI::kW) / double(skl::ui::RackUI::kH));
+    applyScale(p.editorScale.load(std::memory_order_relaxed), false);
     p.addIdentityViewer();
 }
 
+void SkellierEditor::parentHierarchyChanged() {
+    // JUCE VST3 wraps the editor in ContentWrapperComponent and attaches the
+    // Win32 HWND to that wrapper. Disabling accessibility on the wrapper
+    // before addToDesktop prevents JUCE from exposing UIA COM providers that
+    // Windows can release after FreeLibrary on host exit.
+    // Also select JUCE's Software/GDI renderer (engine 0) so SoftwareImageType
+    // caches blit directly without 50-70 MB/frame Direct2D GPU uploads or
+    // AMD D3D11 shader-cache hangs.
+    setAccessible(false);
+    if (auto* top = getTopLevelComponent())
+        top->setAccessible(false);
+#if JUCE_WINDOWS
+    if (auto* peer = getPeer())
+        peer->setCurrentRenderingEngine(0);
+#endif
+}
+
 SkellierEditor::~SkellierEditor() {
+    stopTimer();
+    resizingOverlay = false;
+    resizeOverlay.clear();
+    if (scaleDirty) saveUserUiScale(static_cast<SkellierProcessor&>(*getAudioProcessor()).editorScale.load(std::memory_order_relaxed));
+    juce::PopupMenu::dismissAllActiveMenus();
     static_cast<SkellierProcessor&>(*getAudioProcessor()).removeIdentityViewer();
     ui.reset();
     setLookAndFeel(nullptr);
 }
 
+void SkellierEditor::saveUserUiScale(float z) {
+    if (!std::isfinite(z)) return;
+    const auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("Skell Audio").getChildFile("Skelliere Rack");
+    if (dir.createDirectory().wasOk())
+        dir.getChildFile("ui-scale.cfg").replaceWithText(juce::String(juce::jlimit(.60f, 1.5f, z), 4));
+}
+
+void SkellierEditor::timerCallback() {
+    stopTimer();
+    resizingOverlay = false;
+    if (ui) {
+        if (hasPendingResizeScale) {
+            hasPendingResizeScale = false;
+            const float z = pendingResizeScale;
+            applyingScale = true;
+            static_cast<SkellierProcessor&>(*getAudioProcessor()).editorScale.store(z, std::memory_order_relaxed);
+            ui->syncScaleButtons(z);
+            ui->setTransform(juce::AffineTransform::scale(z));
+            ui->setBounds(0, 0, skl::ui::RackUI::kW, skl::ui::RackUI::kH);
+            applyingScale = false;
+        }
+        ui->setFastResizeMode(false);
+        ui->setVisible(true);
+    }
+    resizeOverlay.setVisible(false);
+    resizeOverlay.clear();
+    repaint();
+}
+
+void SkellierEditor::resized() {
+    if (applyingScale || !ui || getWidth() <= 0 || getHeight() <= 0) return;
+    if (resizingOverlay) resizeOverlay.setBounds(getLocalBounds());
+    const float z = juce::jlimit(.60f, 1.5f, float(getWidth()) / float(skl::ui::RackUI::kW));
+    auto& proc = static_cast<SkellierProcessor&>(*getAudioProcessor());
+    if (std::fabs(proc.editorScale.load(std::memory_order_relaxed) - z) < 0.001f && !hasPendingResizeScale) return;
+    if (hasPendingResizeScale && std::fabs(pendingResizeScale - z) < 0.001f) return;
+    applyingScale = true;
+    const bool modalActive = juce::Component::getCurrentlyModalComponent() != nullptr;
+    if (!resizingOverlay && !modalActive && ui->isShowing() && ui->getWidth() > 0 && ui->getHeight() > 0) {
+        juce::PopupMenu::dismissAllActiveMenus();
+        const float snapScale = 0.55f;
+        const int sw = std::max(1, juce::roundToInt(ui->getWidth() * snapScale));
+        const int sh = std::max(1, juce::roundToInt(ui->getHeight() * snapScale));
+        juce::Image snap(juce::Image::RGB, sw, sh, true, juce::SoftwareImageType());
+        juce::Graphics sg(snap);
+        sg.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+        sg.addTransform(juce::AffineTransform::scale(snapScale));
+        ui->paintEntireComponent(sg, false);
+        if (snap.isValid()) {
+            resizeOverlay.setImage(std::move(snap));
+            resizeOverlay.setBounds(getLocalBounds());
+            resizeOverlay.setVisible(true);
+            resizeOverlay.toFront(false);
+            if (resizableCorner != nullptr) resizableCorner->toFront(false);
+            ui->setVisible(false);
+            resizingOverlay = true;
+        }
+    } else if (resizingOverlay) {
+        resizeOverlay.setBounds(getLocalBounds());
+        if (resizableCorner != nullptr) resizableCorner->toFront(false);
+    }
+    pendingResizeScale = z;
+    hasPendingResizeScale = true;
+    scaleDirty = true;
+    applyingScale = false;
+    startTimer(60);
+}
+
 void SkellierEditor::dragOperationEnded(const juce::DragAndDropTarget::SourceDetails&){if(ui)ui->clearDragFeedback();}
-void SkellierEditor::applyScale(float z) {
-    if(!std::isfinite(z))return;z=juce::jlimit(.63f,1.5f,z);static_cast<SkellierProcessor&>(*getAudioProcessor()).editorScale.store(z,std::memory_order_relaxed);ui->clearDragFeedback();ui->syncScaleButtons(z);
+void SkellierEditor::applyScale(float z, bool persist) {
+    if(!std::isfinite(z))return;
+    z=juce::jlimit(.60f,1.5f,z);
+    stopTimer();
+    hasPendingResizeScale = false;
+    resizingOverlay = false;
+    resizeOverlay.setVisible(false);
+    resizeOverlay.clear();
+    ui->setVisible(true);
+    ui->setFastResizeMode(false);
+    applyingScale = true;
+    static_cast<SkellierProcessor&>(*getAudioProcessor()).editorScale.store(z,std::memory_order_relaxed);
+    ui->clearDragFeedback();ui->syncScaleButtons(z);
     ui->setTransform(juce::AffineTransform::scale(z));
     ui->setBounds(0, 0, skl::ui::RackUI::kW, skl::ui::RackUI::kH);
     setSize(juce::roundToInt((float) skl::ui::RackUI::kW * z), juce::roundToInt((float) skl::ui::RackUI::kH * z));
+    if (persist) saveUserUiScale(z);
+    applyingScale = false;
 }
 

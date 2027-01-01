@@ -25,7 +25,7 @@ public:
         for(auto& f:detect)f.reset();
         for(auto& d:delay)d.clear();
         energy.fill(0);gain.fill(0);lp.fill(0);phase=0;tick=0;wet=1;seed=false;curDelay=-1;externalChannels=0;meterDb.store(0);
-        if(type==RoomUnified){for(auto& f:rooms)f.reset();}
+        if(type==RoomUnified){for(auto& f:rooms)f.reset();roomWarm.fill(false);}
         if(type==ClipUnified)clip.reset();
         if(type==AirUnified)air.reset();
         if(type==DeEsserUnified){deess.reset();phrase.reset();}
@@ -48,7 +48,7 @@ public:
             if((tick++&31)==0){if(dirty){update();dirty=false;}if(type==DynamicEQ)filters[0].peaking(rate,v[0],v[1],gain[0]);if(type==Resonance)for(int j=0;j<8;++j)filters[j].peaking(rate,freq[j],v[3],gain[j]);}
             wet+=std::clamp((active?1.f:0.f)-wet,-fade,fade);
             float x=sane(l[i]),y=r?sane(r[i]):x;float out[2]={x,y};const float in[2]={x,y};
-            const float peak=std::max(std::abs(x),std::abs(y));
+            const float peak=std::min(std::max(std::abs(x),std::abs(y)),1e10f);
             float gr=0;
             switch(type){
             case LevelUnified:{
@@ -108,11 +108,18 @@ public:
                 // continue ringing when the user changes direction.
                 const bool stereoPing=ping&&ch==2;const float mid=.5f*(x+y);
                 delay[0].write(sane((stereoPing?(echoRightFirst?0.f:mid):x)+fb*(stereoPing?lp[1]:lp[0])));delay[1].write(sane((stereoPing?(echoRightFirst?mid:0.f):y)+fb*(stereoPing?lp[0]:lp[1])));
-                const float duckPeak=keyL?std::max(std::abs(sane(keyL[i])),std::abs(sane(keyR?keyR[i]:keyL[i]))):peak;energy[0]=smooth(energy[0],duckPeak*duckPeak,bp,cp);const float duck=1.f/(1.f+v[4]*30.f*std::sqrt(energy[0]));for(int c=0;c<ch;++c)out[c]=in[c]+lp[c]*v[3]*duck;break;}
+                const float duckPeak=keyL?std::min(std::max(std::abs(sane(keyL[i])),std::abs(sane(keyR?keyR[i]:keyL[i]))),1e10f):peak;energy[0]=smooth(energy[0],duckPeak*duckPeak,bp,cp);const float duck=1.f/(1.f+v[4]*30.f*std::sqrt(energy[0]));for(int c=0;c<ch;++c)out[c]=in[c]+lp[c]*v[3]*duck;break;}
             case RoomUnified:{
                 const float mode=p[5]*2.f;delay[0].write(x);delay[1].write(y);const float pd=v[1]*float(rate*.001);const float dl=pd<1?x:delay[0].read(pd),dr=pd<1?y:delay[1].read(pd);
-                std::array<float,2> result{};for(int j=0;j<3;++j){const auto f=rooms[j].processFrame(dl,dr);const float weight=std::max(0.f,1.f-std::abs(float(j)-mode));for(int c=0;c<2;++c)result[c]+=weight*f[c];}
-                const float duckPeak=keyL?std::max(std::abs(sane(keyL[i])),std::abs(sane(keyR?keyR[i]:keyL[i]))):peak;energy[0]=smooth(energy[0],duckPeak*duckPeak,a,bp);const float duck=1.f/(1.f+v[4]*30.f*std::sqrt(energy[0]));for(int c=0;c<ch;++c)out[c]=in[c]*(1-v[3])+result[c]*v[3]*duck*1.7f;break;}
+                std::array<float,2> result{};
+                for(int j=0;j<3;++j){
+                    const float weight=std::max(0.f,1.f-std::abs(float(j)-mode));
+                    if(weight==0.f){roomWarm[size_t(j)]=false;continue;}
+                    if(!roomWarm[size_t(j)]){rooms[j].reset();roomWarm[size_t(j)]=true;}
+                    const auto f=rooms[j].processFrame(dl,dr);
+                    for(int c=0;c<2;++c)result[c]+=weight*f[c];
+                }
+                const float duckPeak=keyL?std::min(std::max(std::abs(sane(keyL[i])),std::abs(sane(keyR?keyR[i]:keyL[i]))),1e10f):peak;energy[0]=smooth(energy[0],duckPeak*duckPeak,a,bp);const float duck=1.f/(1.f+v[4]*30.f*std::sqrt(energy[0]));for(int c=0;c<ch;++c)out[c]=in[c]*(1-v[3])+result[c]*v[3]*duck*1.7f;break;}
             case DriveUnified:{
                 const int mode=int(v[3]);for(int c=0;c<ch;++c){const float input=in[c],pre=gainCache[0],z=input*pre;float color=0;
                 if(mode==0){const float h=std::tanh(z+.2f)-std::tanh(.2f);color=detect[0].process(c,h/pre);}
@@ -125,7 +132,7 @@ public:
                     const float processed=oversample?std::clamp(u+f.color,-1.f,1.f):(hard?std::clamp(u,-1.f,1.f):std::tanh(u));out[c]=f.dry+v[2]*(processed*ceiling-f.dry);if(c==0)x=f.dry;else y=f.dry;}break;}
             case StereoUnified:{
                 if(ch==2){const float mid=.5f*(x+y),side=filters[0].process(0,.5f*(x-y))*v[0];out[0]=(mid+side)*gainCache[2]*std::min(1.f,1.f-v[3]);out[1]=(mid-side)*gainCache[2]*std::min(1.f,1.f+v[3]);}else out[0]=x*gainCache[2];
-                const float right=ch==2?out[1]:out[0];energy[0]=smooth(energy[0],out[0]*out[0],a,a);energy[1]=smooth(energy[1],right*right,a,a);energy[2]=smooth(energy[2],out[0]*right,a,a);gr=std::clamp(energy[2]/std::sqrt(std::max(1e-15f,energy[0]*energy[1])),-1.f,1.f);break;}
+                const float right=ch==2?out[1]:out[0];const float lS=std::clamp(sane(out[0]),-1e10f,1e10f),rS=std::clamp(sane(right),-1e10f,1e10f);energy[0]=smooth(energy[0],lS*lS,a,a);energy[1]=smooth(energy[1],rS*rS,a,a);energy[2]=smooth(energy[2],lS*rS,a,a);if(i==b.getNumSamples()-1)gr=std::clamp(energy[2]/std::sqrt(std::max(1e-15f,energy[0]*energy[1])),-1.f,1.f);break;}
             default:break;
             }
             l[i]=wet==0?x:sane(x+wet*(out[0]-x));if(r)r[i]=wet==0?y:sane(y+wet*(out[1]-y));lastMeter=wet*gr;
@@ -157,6 +164,7 @@ private:
     }
     static constexpr double roomSize[3]={1.,1.65,.55};
     skellcore::FDNReverbStorage<SlotHistoryVector> rooms[3];
+    std::array<bool,3> roomWarm{};
     AlignedTape4x clip;
     int type,externalChannels=0;double rate=48000,tempo=120;float p[6]{},v[6]{},freq[8]{},a=0,bp=0,cp=0,dp=0,phase=0,wet=1,curDelay=-1;unsigned tick=0;bool seed=false,dirty=true,echoRightFirst=false;
     float gainCache[4]{1,1,1,1},panCos=1,panSin=0,doublerDepth=0;

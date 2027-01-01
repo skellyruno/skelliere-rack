@@ -53,7 +53,7 @@ public:
         ready=flangus.prepare(int(sr),flangusState(.45f,.5f,.5f,.5f),true);
         bank.prepare(sr);smoother.prepare(sr);reset();
     }
-    void reset() override {selected=-1;seeded=false;wet=0;transition=0;last={};held={};if(ready)smoother.prepare(rate);}
+    void reset() override {selected=-1;seeded=false;flangusValid=false;wet=0;transition=0;last={};held={};if(ready)smoother.prepare(rate);}
     void process(juce::AudioBuffer<float>& b,const float* k,bool active) override {
         if(!ready||!b.getNumChannels()||!b.getNumSamples())return;
         const int mode=int(std::lround(importedControl(FlangNative,0,k)*3));
@@ -62,28 +62,48 @@ public:
         if(!seeded){wet=active?mix:0;seeded=true;}
         if(selected!=mode){held=last;transition=selected<0?1.f:0.f;selected=mode;clock=0;
             if(mode==0){chorusState=flangChorusState(controls.depth,controls.speed,controls.delay,controls.spread);chorus.load(chorusState);chorus.reset();}
-            else if(mode==2){flangus.setState(flangusState(controls.depth,controls.speed,controls.delay,controls.spread));flangus.reset();}
+            else if(mode==2){flangusCached=flangusState(controls.depth,controls.speed,controls.delay,controls.spread);flangusValid=true;flangus.setState(flangusCached);flangus.reset();}
             else clearFlangMode(bank,mode==1?1:7,rate,0);
         }
         auto* l=b.getWritePointer(0);auto* r=b.getNumChannels()>1?b.getWritePointer(1):nullptr;
-        for(int i=0;i<b.getNumSamples();++i){
-            const float x=sane(l[i]),y=r?sane(r[i]):x;auto p=smoother.next(controls);std::array<float,2> v{x,y};
-            if(mode==0){if((clock&15)==0){auto s=flangChorusState(p.depth,p.speed,p.delay,p.spread);for(int j=0;j<12;++j)if(s[j]!=chorusState[j])chorus.setParam(j,s[j]);chorusState=s;}float a[2]={x,y};chorus.render(a,a,1);v={a[0],a[1]};}
-            else if(mode==2){if((clock&15)==0)flangus.setState(flangusState(p.depth,p.speed,p.delay,p.spread));float a=x,c=y;flangus.process(&a,&c,1);v={a,c};}
-            else v=bank.process(mode==1?1:7,x,y,p);
-            ++clock;transition=std::min(1.f,transition+step);wet+=std::clamp((active?mix:0.f)-wet,-step,step);
-            // Fade the last wet residual, not a frozen full-scale audio sample.
-            // This keeps the direct signal tracking the input during switches.
-            const float dry[2]={x,y};
-            for(int c=0;c<2;++c){v[c]=sane(v[c]);const float residual=v[c]-dry[c];last[c]=transition==1.f?residual:held[c]+transition*(residual-held[c]);}
-            float left=last[0],right=last[1];
-            l[i]=wet==0?x:sane(x+wet*(r?left:.5f*(left+right)));
-            if(r)r[i]=wet==0?y:sane(y+wet*right);
+        const int totalSamples=b.getNumSamples();
+        for(int start=0;start<totalSamples;){
+            const int chunk=std::min(16-int(clock&15u),totalSamples-start);
+            float xs[16]{},ys[16]{},vL[16]{},vR[16]{};
+            skellflang::Controls smoothed[16]{};
+            for(int i=0;i<chunk;++i){
+                const float x=sane(l[start+i]),y=r?sane(r[start+i]):x;
+                xs[i]=x;ys[i]=y;smoothed[i]=smoother.next(controls);
+            }
+            if(mode==0){
+                if((clock&15u)==0){auto s=flangChorusState(smoothed[0].depth,smoothed[0].speed,smoothed[0].delay,smoothed[0].spread);for(int j=0;j<12;++j)if(s[j]!=chorusState[j])chorus.setParam(j,s[j]);chorusState=s;}
+                float ab[32]{};for(int i=0;i<chunk;++i){ab[2*i]=xs[i];ab[2*i+1]=ys[i];}
+                chorus.render(ab,ab,chunk);
+                for(int i=0;i<chunk;++i){vL[i]=ab[2*i];vR[i]=ab[2*i+1];}
+            }else if(mode==2){
+                if((clock&15u)==0){auto fs=flangusState(smoothed[0].depth,smoothed[0].speed,smoothed[0].delay,smoothed[0].spread);if(!flangusValid||fs!=flangusCached){flangus.setState(fs);flangusCached=fs;flangusValid=true;}}
+                for(int i=0;i<chunk;++i){vL[i]=xs[i];vR[i]=ys[i];}
+                flangus.process(vL,vR,chunk);
+            }else{
+                for(int i=0;i<chunk;++i){const auto v=bank.process(mode==1?1:7,xs[i],ys[i],smoothed[i]);vL[i]=v[0];vR[i]=v[1];}
+            }
+            for(int i=0;i<chunk;++i){
+                const float x=xs[i],y=ys[i];
+                ++clock;transition=std::min(1.f,transition+step);wet+=std::clamp((active?mix:0.f)-wet,-step,step);
+                const float dry[2]={x,y};
+                float vc[2]={sane(vL[i]),sane(vR[i])};
+                for(int c=0;c<2;++c){const float residual=vc[c]-dry[c];last[c]=transition==1.f?residual:held[c]+transition*(residual-held[c]);}
+                const float left=last[0],right=last[1];
+                l[start+i]=wet==0?x:sane(x+wet*(r?left:.5f*(left+right)));
+                if(r)r[start+i]=wet==0?y:sane(y+wet*right);
+            }
+            start+=chunk;
         }
     }
 private:
     double rate=48000;bool ready=false,seeded=false;int selected=-1;unsigned clock=0;float wet=0,transition=1;
     std::array<float,2> last{},held{};skellflang::classicchorus::State chorusState{};
+    decltype(flangusState(0.f,0.f,0.f,0.f)) flangusCached{};bool flangusValid=false;
     skelly::fruitychorusfx::Engine chorus;skell::private_research::FlangusAdapter flangus;skellflang::EngineBank bank;skellflang::ControlSmoother smoother;
 };
 }

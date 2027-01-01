@@ -127,9 +127,12 @@ public:
         for (int ch = 0; ch < channels; ++ch) {
             auto& line = lines[ch];
             float* data = b.getWritePointer(ch);
-            if(!bypass||delay==0){line.writeBlock(data,b.getNumSamples());continue;}
+            if(!bypass||delay==0){
+                for(int i=0;i<b.getNumSamples();++i)line.write(std::isfinite(data[i])?data[i]:0.f);
+                continue;
+            }
             for (int i = 0; i < b.getNumSamples(); ++i) {
-                const float input = data[i];
+                const float input = std::isfinite(data[i])?data[i]:0.f;
                 line.write(input);
                 if (bypass)
                     data[i] = delay == 0 ? input : line.read((float) delay);
@@ -198,9 +201,13 @@ public:
         const int n = b.getNumSamples(), ch = std::min(2, b.getNumChannels());
         float* d[2] = {b.getWritePointer(0), ch > 1 ? b.getWritePointer(1) : nullptr};
         for (int i = 0; i < n; ++i) {
-            float in = std::fabs(d[0][i]);
-            if (ch > 1) in = std::max(in, std::fabs(d[1][i]));
-            pk = std::max(in, pk * follow);
+            const float raw0 = d[0][i];
+            float in = std::isfinite(raw0) ? std::fabs(raw0) : 0.0f;
+            if (ch > 1) {
+                const float raw1 = d[1][i];
+                if (std::isfinite(raw1)) in = std::max(in, std::fabs(raw1));
+            }
+            pk = std::min(1e10f, std::max(in, pk * follow));
             const float over = g2db(pk) - thresh;
             float tgt;
             if (over <= -3.0f) tgt = 0.0f;
@@ -312,6 +319,7 @@ public:
         const float rate = realOf(Chorus, 0, k), depth = realOf(Chorus, 1, k), mix = realOf(Chorus, 2, k);
         const int n = b.getNumSamples(), ch = std::min(2, b.getNumChannels());
         const float inc = (float) (rate / sr), sec = (float) sr;
+        float endP0 = ph[0], endP1 = ph[1];
         for (int c = 0; c < ch; ++c) {
             float* d = b.getWritePointer(c);
             float p0 = ph[0] + (c ? 0.25f : 0.0f), p1 = ph[1] + (c ? 0.25f : 0.0f);
@@ -325,9 +333,10 @@ public:
                 p0 += inc; if (p0 >= 1) p0 -= 1;
                 p1 += inc * 1.17f; if (p1 >= 1) p1 -= 1;
             }
+            if (c == 0) { endP0 = p0; endP1 = p1; }
         }
-        ph[0] = std::fmod(ph[0] + inc * (float) n, 1.0f);
-        ph[1] = std::fmod(ph[1] + inc * 1.17f * (float) n, 1.0f);
+        ph[0] = endP0;
+        ph[1] = endP1;
     }
 private:
     double sr = 48000; DelayLine dl[2]; float ph[2] = {0, 0.33f};
@@ -441,12 +450,22 @@ public:
         maxBlock_ = std::max(1, maxBlock); ch_ = std::clamp(channels, 1, 2);
 #if defined(SKELLIERE_SNAP_TRIAL)
         snapEngine.prepare(s, ch_);
-        // Snap's minimum profile reports zero, but the dry tap still has a delay.
+        // Match SkellyTune Playground's Classic 1 ms (Ultra) profile:
+        // exact 44 / 48 / 96 / 192-sample delay with full 0.75 ms transient lookahead.
         snapSettings.mode = SKELLIERE_SNAP_TRIAL;
-        snapSettings.latencyMs = 0.1;
+        snapSettings.latencyMs = 1.0;
         snapEngine.setParams(snapSettings);
         lat = snapEngine.actualDelaySamples();
         for (auto& line : dry) line.prepare(lat + 1);
+        // Port skelltune-playground's automatic Transient Protection (zero extra PDC:
+        // lookahead is clamped inside the existing 44/48/96/192-sample delay ring).
+        attackMarks_.assign(std::size_t(lat + 1), 0);
+        attackHoldSamples_ = std::max(1, int(std::lround(s * 0.002)));
+        attackAdvance_ = std::min(lat, std::max(1, int(std::lround(s * 0.00075))));
+        attackMeter_ = 1.0 - std::exp(-1.0 / (s * 0.03));
+        attackEntry_ = 1.0 - std::exp(-1.0 / (s * 0.00012));
+        attackRelease_ = std::exp(-1.0 / (s * 0.003));
+        fadeStep_ = 1.0 / double(std::max(1, int(std::lround(s * 0.006))));
         reset();
 #else
         tuner.prepare(s, ch_);
@@ -457,6 +476,12 @@ public:
 #if defined(SKELLIERE_SNAP_TRIAL)
         snapEngine.reset();
         for (auto& line : dry) line.clear();
+        std::fill(attackMarks_.begin(), attackMarks_.end(), std::uint8_t(0));
+        attackPrevious_[0] = attackPrevious_[1] = 0.0;
+        attackPower_ = attackDiffPower_ = attackBlend_ = 0.0;
+        attackHold_ = attackCursor_ = 0;
+        mixGain_ = 0.0;
+        mixPrimed_ = false;
 #else
         tuner.reset(); lastValid = false;
 #endif
@@ -483,15 +508,48 @@ public:
         settings.refHz = p.referenceA;
         settings.mask = p.pitchClasses;
         snapEngine.setParams(settings);
+        const double mixTarget = (p.mix == 0.f || p.amount == 0.f) ? 0.0 : double(p.mix);
+        if (!mixPrimed_) { mixGain_ = mixTarget; mixPrimed_ = true; }
+        const int cap = std::max(1, int(attackMarks_.size()));
         float* io[2] = {b.getWritePointer(0), ch > 1 ? b.getWritePointer(1) : nullptr};
         for (int i = 0; i < b.getNumSamples(); ++i) {
-            for (int c = 0; c < ch; ++c) dry[c].write(io[c][i]);
+            float raw[2]{0.f, 0.f};
+            double power = 0.0, derivative = 0.0;
+            for (int c = 0; c < ch; ++c) {
+                const float x = std::clamp(sane(io[c][i]), -32.f, 32.f);
+                io[c][i] = x;
+                raw[c] = x;
+                dry[c].write(x);
+                const double dx = double(x);
+                power = std::max(power, dx * dx);
+                derivative = std::max(derivative, std::abs(dx - attackPrevious_[c]));
+                attackPrevious_[c] = dx;
+            }
+            const double diff = derivative * derivative;
+            const bool sharp = diff > std::max({0.000025, 3.0 * attackPower_, 64.0 * attackDiffPower_});
+            attackPower_ += attackMeter_ * (std::min(power, 4.0) - attackPower_);
+            attackDiffPower_ += attackMeter_ * (std::min(diff, 1.0) - attackDiffPower_);
+            if (sharp) attackHold_ = attackHoldSamples_;
+            attackMarks_[std::size_t(attackCursor_)] = attackHold_ > 0 ? 1 : 0;
+            if (attackHold_ > 0) --attackHold_;
+            const int dr = (attackCursor_ + 1 == cap) ? 0 : (attackCursor_ + 1);
+            int look = dr + attackAdvance_;
+            if (look >= cap) look -= cap;
+            if (attackMarks_[std::size_t(dr)]) attackBlend_ = 1.0;
+            else if (attackAdvance_ > 0 && attackMarks_[std::size_t(look)])
+                attackBlend_ += (1.0 - attackBlend_) * attackEntry_;
+            else attackBlend_ *= attackRelease_;
+            if (attackBlend_ < 1.0e-9) attackBlend_ = 0.0;
+            if (++attackCursor_ == cap) attackCursor_ = 0;
+            mixGain_ += std::clamp(mixTarget - mixGain_, -fadeStep_, fadeStep_);
+            const float blend = float(mixGain_ * (1.0 - attackBlend_));
             float* frame[2] = {io[0]+i, ch > 1 ? io[1]+i : nullptr};
             snapEngine.process(frame, ch, 1);
             for (int c = 0; c < ch; ++c) {
                 const float delayed = dry[c].sampleBehind(lat);
-                io[c][i] = p.mix == 0.f || p.amount == 0.f ? delayed
-                    : delayed + p.mix * (io[c][i] - delayed);
+                io[c][i] = blend <= 0.f ? delayed
+                    : blend >= 1.f ? sane(io[c][i])
+                    : sane(delayed + blend * (sane(io[c][i]) - delayed));
             }
         }
 #else
@@ -522,6 +580,13 @@ private:
     snap::Engine snapEngine;
     snap::Params snapSettings;
     DelayLine dry[2];
+    std::vector<std::uint8_t> attackMarks_;
+    double attackPrevious_[2]{0.0, 0.0};
+    double attackPower_ = 0.0, attackDiffPower_ = 0.0, attackBlend_ = 0.0;
+    double attackMeter_ = 0.0, attackEntry_ = 0.0, attackRelease_ = 0.0;
+    int attackHold_ = 0, attackHoldSamples_ = 1, attackAdvance_ = 0, attackCursor_ = 0;
+    double mixGain_ = 0.0, fadeStep_ = 0.004;
+    bool mixPrimed_ = false;
 #else
     skellcore::backends::SkellyTuneBackend tuner;
 #endif

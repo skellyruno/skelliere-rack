@@ -76,6 +76,22 @@ public:
     // fmin / fmax in Hz; `hop` = full-rate samples between two estimates (rounded to whole decimated samples).
     void prepare (double sampleRate, double fminHz, double fmaxHz, int hop) noexcept;
     void reset() noexcept;
+    void copyFrom (const PitchDetector& o) noexcept
+    {
+        if (this == &o) return;
+        sr = o.sr; fmin = o.fmin; fmax = o.fmax;
+        dec = o.dec; hopDec = o.hopDec; tauMin = o.tauMin; tauMax = o.tauMax; window = o.window; centre = o.centre;
+        phase = o.phase; hopCount = o.hopCount;
+        written = o.written; writtenDec = o.writtenDec;
+        threshold = o.threshold; gate = o.gate; harmonicGuard = o.harmonicGuard;
+        lastTau = o.lastTau; sinceVoiced = o.sinceVoiced; guardMemory = o.guardMemory;
+        lp = o.lp; est = o.est;
+        if (full.size() == o.full.size()) std::copy (o.full.begin(), o.full.end(), full.begin());
+        if (deci.size() == o.deci.size()) std::copy (o.deci.begin(), o.deci.end(), deci.begin());
+        if (diff.size() == o.diff.size()) std::copy (o.diff.begin(), o.diff.end(), diff.begin());
+        if (lin.size() == o.lin.size()) std::copy (o.lin.begin(), o.lin.end(), lin.begin());
+        if (sums.size() == o.sums.size()) std::copy (o.sums.begin(), o.sums.end(), sums.begin());
+    }
     // YIN's absolute threshold (0.05 strict … 0.3 relaxed) and the RMS level under which the signal counts as silent
     void setThreshold (float t) noexcept { threshold = t; }
     void setGate (float rms) noexcept { gate = rms; }

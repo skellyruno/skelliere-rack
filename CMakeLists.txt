@@ -62,6 +62,41 @@ target_link_libraries(SkellierRack PRIVATE
   juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra
   SkellCore::DSP)
 
+# Explicit Tune engine selection: CLASSIC (Snap mode 0, NSDF/MPM) is the
+# fail-closed production configuration. Both CLASSIC and CRYSTAL require the
+# hash-pinned SnapCore.h header and never silently fall back to the legacy
+# 3 ms SkellyTuneBackend.
+set(SKELLIERE_TUNE_ENGINE "CLASSIC" CACHE STRING "Tune DSP backend: CLASSIC (production Snap mode 0), CRYSTAL (Snap mode 1), or SKELLYTUNE (legacy 3ms)")
+set_property(CACHE SKELLIERE_TUNE_ENGINE PROPERTY STRINGS CLASSIC CRYSTAL SKELLYTUNE)
+set(SKELLIERE_CRYSTAL_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/build-crystal-input/SnapCore.h" CACHE FILEPATH "Path to pinned SnapCore.h (Classic + Crystal modes)")
+set(SKELLIERE_CRYSTAL_SHA256 "ca46212c500efe397968a2ef9869050f26b0ea015b5f462fd8ac99ffb6b3672b")
+
+if(SKELLIERE_TUNE_ENGINE STREQUAL "CLASSIC" OR SKELLIERE_TUNE_ENGINE STREQUAL "CRYSTAL")
+  if(NOT EXISTS "${SKELLIERE_CRYSTAL_HEADER}")
+    message(FATAL_ERROR "Missing required pinned Snap header: ${SKELLIERE_CRYSTAL_HEADER}. Run tools/prepare_crystal.py to generate it, or explicitly pass -DSKELLIERE_TUNE_ENGINE=SKELLYTUNE.")
+  endif()
+  file(SHA256 "${SKELLIERE_CRYSTAL_HEADER}" _crystal_sha)
+  string(TOLOWER "${_crystal_sha}" _crystal_sha_lc)
+  if(NOT _crystal_sha_lc STREQUAL "${SKELLIERE_CRYSTAL_SHA256}")
+    message(FATAL_ERROR "Pinned Snap header SHA-256 mismatch for ${SKELLIERE_CRYSTAL_HEADER}: got ${_crystal_sha_lc}, expected ${SKELLIERE_CRYSTAL_SHA256}.")
+  endif()
+  get_filename_component(_crystal_dir "${SKELLIERE_CRYSTAL_HEADER}" DIRECTORY)
+  if(SKELLIERE_TUNE_ENGINE STREQUAL "CLASSIC")
+    set(_snap_mode 0)
+  else()
+    set(_snap_mode 1)
+  endif()
+  target_compile_definitions(SkellierRack PUBLIC SKELLIERE_SNAP_TRIAL=${_snap_mode})
+  target_include_directories(SkellierRack PUBLIC
+    "${_crystal_dir}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/SkellCore/include/SkellCore/backends/tune")
+  message(STATUS "Skelliere Tune engine: ${SKELLIERE_TUNE_ENGINE} (SKELLIERE_SNAP_TRIAL=${_snap_mode}, ${SKELLIERE_CRYSTAL_HEADER})")
+elseif(SKELLIERE_TUNE_ENGINE STREQUAL "SKELLYTUNE")
+  message(STATUS "Skelliere Tune engine: SKELLYTUNE (legacy 3 ms backend)")
+else()
+  message(FATAL_ERROR "Invalid SKELLIERE_TUNE_ENGINE='${SKELLIERE_TUNE_ENGINE}'. Expected CLASSIC, CRYSTAL or SKELLYTUNE.")
+endif()
+
 option(SKELLIERE_BUILD_UI_RENDERER "Build real Skelliere Rack JUCE editor screenshots" OFF)
 if(SKELLIERE_BUILD_UI_RENDERER)
   add_executable(SkelliereRackUIRenderer tools/SkelliereRackUiRendererMain.cpp)

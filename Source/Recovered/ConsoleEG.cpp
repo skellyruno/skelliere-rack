@@ -421,7 +421,13 @@ GateLaw gateOf (const Settings& s) noexcept { return s.model == 1 ? k4GateLaw (s
 double micPre (double x, double drive, double inv) noexcept
 {
     constexpr double c = 3.901, p = 23.49, b = 0.0264, a = 0.0230;
-    auto curve = [=] (double u) { const double v = u + a * u * u * u; return v / std::pow (1.0 + std::pow (std::abs (v / c), p), 1.0 / p); };
+    auto curve = [=] (double u) {
+        u = std::clamp (u, -1e6, 1e6);
+        const double v = u + a * u * u * u;
+        const double av = std::abs (v / c);
+        if (av > 10.0) return v > 0.0 ? c : -c;
+        return v / std::pow (1.0 + std::pow (av, p), 1.0 / p);
+    };
     static const double off = curve (b);
     return 0.96939 * (curve (x * drive + b) - off) * inv; // 0.96939 = −0.27 dB
 }
@@ -483,7 +489,7 @@ void Channel::design (const Settings& s) noexcept
         return a.hpHz == b.hpHz && a.lpKHz == b.lpKHz && a.lfGain == b.lfGain && a.lfHz == b.lfHz && a.lfBell == b.lfBell
             && a.lmfGain == b.lmfGain && a.lmfKHz == b.lmfKHz && a.lmfQ == b.lmfQ && a.hmfGain == b.hmfGain && a.hmfKHz == b.hmfKHz
             && a.hmfQ == b.hmfQ && a.hfGain == b.hfGain && a.hfKHz == b.hfKHz && a.hfBell == b.hfBell
-            && a.model == b.model && a.colour == b.colour
+            && a.model == b.model && a.colour == b.colour && a.eqOn == b.eqOn
             && a.pink == b.pink && a.lmfDiv3 == b.lmfDiv3 && a.hmfMult3 == b.hmfMult3 && a.k4g == b.k4g && a.e18HighPass == b.e18HighPass // round 190lb
             && a.gLaw == b.gLaw; // round 190mt
     };
@@ -512,23 +518,46 @@ void Channel::design (const Settings& s) noexcept
 
 void Channel::process (float* l, float* r, int n, const Settings& s) noexcept
 {
+    if (n <= 0 || l == nullptr || r == nullptr) return;
     design (s);
     const double inG = dbToGain (roundTo (s.inputDb, 0.1)), outG = dbToGain (roundTo (s.outputDb, 0.1)) * (s.phase ? -1.0 : 1.0);
-    const auto law = lawOf (s);
     const bool compOn = s.dynOn && s.compRatio > 1.0005;
-    const double cA = coefMs (s.compFast ? law.attackFastMs : law.attackSlowMs, sr), cR = coefMs (law.releaseMs, sr), cR1 = coefMs (law.release1Ms, sr);
-    const double frac = law.release1Fraction;
-    const double dA = coefMs (law.detectorAttackMs, sr), dR = coefMs (law.detectorReleaseMs, sr);
-    const double makeup = s.dynOn ? dbToGain (law.makeup) : 1.0;
-    const auto gl = gateOf (s);
-    const bool gateOn = s.dynOn && gl.range > 0.05;
-    const double gA = coefMs (gl.attackMs, sr), gR = coefMs (gl.releaseMs, sr), gD = coefMs (gl.detectorReleaseMs, sr);
+    const bool compActive = (s.dynOn && s.compRatio > 1.0) || s.warmDynamics;
+    CompLaw law {};
+    double cA = 0.0, cR = 0.0, cR1 = 0.0, frac = 0.0, dA = 0.0, dR = 0.0, makeup = 1.0;
+    if (compActive)
+    {
+        law = lawOf (s);
+        cA = coefMs (s.compFast ? law.attackFastMs : law.attackSlowMs, sr);
+        cR = coefMs (law.releaseMs, sr);
+        cR1 = coefMs (law.release1Ms, sr);
+        frac = law.release1Fraction;
+        dA = coefMs (law.detectorAttackMs, sr);
+        dR = coefMs (law.detectorReleaseMs, sr);
+        makeup = s.dynOn ? dbToGain (law.makeup) : 1.0;
+    }
+    const bool gateActive = s.dynOn && s.expRange > 0.0;
+    GateLaw gl {};
+    bool gateOn = false;
+    double gA = 0.0, gR = 0.0, gD = 0.0;
+    if (gateActive || s.warmDynamics)
+    {
+        gl = gateOf (s);
+        gateOn = s.dynOn && gl.range > 0.05;
+        gA = coefMs (gl.attackMs, sr);
+        gR = coefMs (gl.releaseMs, sr);
+        gD = coefMs (gl.detectorReleaseMs, sr);
+    }
     float maxComp = 0.0f, maxGate = 0.0f;
     // round 148: the 4K's mic pre and compressor mix
     const bool micOn = s.model == 1 && s.pre;
-    const double micDrive = dbToGain (0.744 * std::clamp (s.micDb, 0.0, 50.0)), micInv = 1.0 / micDrive;
+    const double micDrive = micOn ? dbToGain (0.744 * std::clamp (s.micDb, 0.0, 50.0)) : 1.0;
+    const double micInv = micOn ? 1.0 / micDrive : 1.0;
     const double mix = std::clamp (s.compMix, 0.0, 1.0);
     const bool mixed = s.model == 1 && mix < 0.9995;
+    const bool vcaOn = s.model == 1 && s.vca;
+    const bool anyFilterOn = hpOn || lpOn;
+    const bool anyBandOn = s.eqOn && (bandOn[0] || bandOn[1] || bandOn[2] || bandOn[3]);
     // [EXEC] the 4K's hiss between impulses: -106.6 dBFS rms with the Analogue VCA, -104.2 dBFS with the mic pre in
     // (white, the two channels independent [model]), before the output trim
     const double hiss = s.model != 1 ? 0.0 : std::sqrt ((s.vca ? 2.188e-11 : 0.0) + (s.pre ? 3.802e-11 : 0.0));
@@ -578,9 +607,21 @@ void Channel::process (float* l, float* r, int n, const Settings& s) noexcept
         return std::max (std::abs (a), std::abs (b));
     };
 
+    if (! micOn && inG == 1.0 && outG == 1.0 && makeup == 1.0 && ! anyFilterOn && ! anyBandOn && ! gateOn && ! compOn && ! s.warmDynamics && ! vcaOn && hiss == 0.0)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            if (! std::isfinite (l[i])) l[i] = 0.0f;
+            if (! std::isfinite (r[i])) r[i] = 0.0f;
+        }
+        lastComp = lastGate = 0.0f;
+        return;
+    }
+
     for (int i = 0; i < n; ++i)
     {
-        double a = l[i], b = r[i];
+        double a = std::isfinite (l[i]) ? (double) l[i] : 0.0;
+        double b = std::isfinite (r[i]) ? (double) r[i] : 0.0;
         if (micOn) // the 4K's mic pre sees the input before its trim ([EXEC] the drive does not follow the trim)
         {
             a = micPre (a, micDrive, micInv);
@@ -668,11 +709,16 @@ void Channel::process (float* l, float* r, int n, const Settings& s) noexcept
             a += hiss * gauss (noise[0]);
             b += hiss * gauss (noise[1]);
         }
-        l[i] = (float) (a * outG);
-        r[i] = (float) (b * outG);
+        const float fl = (float) (a * outG);
+        const float fr = (float) (b * outG);
+        l[i] = std::isfinite (fl) ? fl : 0.0f;
+        r[i] = std::isfinite (fr) ? fr : 0.0f;
     }
-    lastComp = maxComp;
-    lastGate = maxGate;
+    if (! std::isfinite (env) || ! std::isfinite (gr) || ! std::isfinite (gr1)
+        || ! std::isfinite (yl) || ! std::isfinite (yr) || ! std::isfinite (genv) || ! std::isfinite (ggr))
+        reset();
+    lastComp = std::isfinite (maxComp) ? maxComp : 0.0f;
+    lastGate = std::isfinite (maxGate) ? maxGate : 0.0f;
 }
 } // namespace echannel
 

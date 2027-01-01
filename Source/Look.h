@@ -273,6 +273,7 @@ inline const juce::Image& machinedCap(Colour colour) {
     static std::map<juce::uint32,juce::Image> cache;
     const auto key=colour.getARGB();
     if(auto it=cache.find(key);it!=cache.end())return it->second;
+    if(cache.size()>=32)cache.clear();
     constexpr int n=256;
     juce::Image image(juce::Image::ARGB,n,n,true, juce::SoftwareImageType());
     juce::Image::BitmapData pixels(image,juce::Image::BitmapData::writeOnly);
@@ -480,27 +481,33 @@ enum class MeterLayer { all, plate, needle };
 inline void paintLampGlass(Graphics& g,juce::Rectangle<float> face){
     // Static faceplate only: a continuous rounded-distance field models the lens shadow.
     const int w=juce::jmax(2,juce::roundToInt(face.getWidth()*2.f)),h=juce::jmax(2,juce::roundToInt(face.getHeight()*2.f));
-    juce::Image lens(juce::Image::ARGB,w,h,true,juce::SoftwareImageType());
-    { juce::Image::BitmapData pixels(lens,juce::Image::BitmapData::writeOnly);
-    const float fw=w*.5f,fh=h*.5f,r=juce::jmin(35.f,fw,fh);
-    for(int y=0;y<h;++y)for(int x=0;x<w;++x){
-        const float px=x+.5f-fw,py=y+.5f-fh,qx=std::abs(px)-(fw-r),qy=std::abs(py)-(fh-r);
-        const float d=r-std::sqrt(std::max(0.f,qx)*std::max(0.f,qx)+std::max(0.f,qy)*std::max(0.f,qy))-std::min(0.f,std::max(qx,qy));
-        if(d<-.5f)continue;
-        const float u=px/fw,v=py/fh;
-        const float edge=std::exp(-std::max(0.f,d)/(5.f+4.f*(1.f-v)));
-        const float pool=std::exp(-1.4f*u*u-1.7f*(v-.24f)*(v-.24f));
-        const float top=std::exp(-std::max(0.f,d)*.12f)*std::max(0.f,-v);
-        const float shade=metal::sat(.54f+.46f*pool-.76f*edge-.58f*top);
-        // Curved lower return catches the warm lamp above the dark gasket.
-        const float returnLight=std::exp(-std::pow((d-5.f)/3.2f,2.f))*metal::smooth(.05f,.85f,v)*.57f;
-        const auto paper=Colour(0xff7c431b).interpolatedWith(Colour(0xffffe6b5),shade);
-        pixels.setPixelColour(x,y,paper.interpolatedWith(Colour(0xffffdb98),returnLight).withAlpha(metal::sat(d+.5f)));
+    static std::map<std::pair<int,int>,juce::Image> lensCache;
+    const auto key=std::make_pair(w,h);
+    auto it=lensCache.find(key);
+    if(it==lensCache.end()){
+        if(lensCache.size()>=16)lensCache.clear();
+        juce::Image lens(juce::Image::ARGB,w,h,true,juce::SoftwareImageType());
+        { juce::Image::BitmapData pixels(lens,juce::Image::BitmapData::writeOnly);
+        const float fw=w*.5f,fh=h*.5f,r=juce::jmin(35.f,fw,fh);
+        for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+            const float px=x+.5f-fw,py=y+.5f-fh,qx=std::abs(px)-(fw-r),qy=std::abs(py)-(fh-r);
+            const float d=r-std::sqrt(std::max(0.f,qx)*std::max(0.f,qx)+std::max(0.f,qy)*std::max(0.f,qy))-std::min(0.f,std::max(qx,qy));
+            if(d<-.5f)continue;
+            const float u=px/fw,v=py/fh;
+            const float edge=std::exp(-std::max(0.f,d)/(5.f+4.f*(1.f-v)));
+            const float pool=std::exp(-1.4f*u*u-1.7f*(v-.24f)*(v-.24f));
+            const float top=std::exp(-std::max(0.f,d)*.12f)*std::max(0.f,-v);
+            const float shade=metal::sat(.54f+.46f*pool-.76f*edge-.58f*top);
+            const float returnLight=std::exp(-std::pow((d-5.f)/3.2f,2.f))*metal::smooth(.05f,.85f,v)*.57f;
+            const auto paper=Colour(0xff7c431b).interpolatedWith(Colour(0xffffe6b5),shade);
+            pixels.setPixelColour(x,y,paper.interpolatedWith(Colour(0xffffdb98),returnLight).withAlpha(metal::sat(d+.5f)));
+        }
+        }
+        it=lensCache.emplace(key,std::move(lens)).first;
     }
-    } // commit writable bitmap before using it as a source image
     juce::Graphics::ScopedSaveState save(g);
-    g.setOpacity(1.f); // image blits must not inherit a preceding shadow colour
-    g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);g.drawImage(lens,face);
+    g.setOpacity(1.f);
+    g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);g.drawImage(it->second,face);
 }
 inline void paintVU(Graphics& g, juce::Rectangle<float> r, float value, bool outputPeak=false, MeterLayer layer=MeterLayer::all) {
     const auto inner=r.reduced(7);
@@ -703,6 +710,20 @@ public:
     }
     void drawPopupMenuBackgroundWithOptions(Graphics& g,int w,int h,const juce::PopupMenu::Options& options) override {
         if(!rackMenu(options)){drawPopupMenuBackground(g,w,h);return;}
+        if(w<=0||h<=0)return;
+        static std::map<std::pair<int,int>,juce::Image> bgCache;
+        const auto key=std::make_pair(w,h);
+        auto it=bgCache.find(key);
+        if(it==bgCache.end()){
+            if(bgCache.size()>=16)bgCache.clear();
+            juce::Image im(juce::Image::RGB,w,h,true,juce::SoftwareImageType());
+            Graphics bg(im);
+            paintRackMenuBackground(bg,w,h);
+            it=bgCache.emplace(key,std::move(im)).first;
+        }
+        g.drawImageAt(it->second,0,0);
+    }
+    void paintRackMenuBackground(Graphics& g,int w,int h){
         const auto r=juce::Rectangle<float>(0,0,float(w),float(h));g.fillAll(Colour(0xff151310));
         // Smoked vellum, bronze rolled edges and aged engraved border.
         g.setGradientFill(juce::ColourGradient(Colour(0xff37342e),w*.46f,h*.36f,Colour(0xff1c1a17),w*.98f,h*.95f,true));g.fillRoundedRectangle(r.reduced(4),4);
@@ -951,7 +972,7 @@ public:
         // cap rather than a small cap surrounded by Necromancer's black well.
         const float capR=size*(utility?.397f:.405f);
         const float shadowR=capR*192.f/132.f;
-        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
         g.setOpacity(1.f);
         g.drawImage(capMount(),juce::Rectangle<float>(cx-shadowR,cy-shadowR,2*shadowR,2*shadowR));
         const auto tint=s.getProperties().getWithDefault("houseTint",juce::var(juce::String())).toString();

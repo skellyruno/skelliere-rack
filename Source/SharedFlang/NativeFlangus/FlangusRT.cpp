@@ -290,11 +290,11 @@ struct Engine::Impl
         const long long sz = ((long long) block + std::max (maxd, 1)) * 8;
         const bool resized = sz != size;
         size = sz;
-        if (resized || ! (spread == lastSpread))
+        if (resized && maxd + block + 64 > cap)
         {
             clearLine();
-            lastSpread = spread;
         }
+        lastSpread = spread;
     }
 
     void setParam (int i, int raw) noexcept

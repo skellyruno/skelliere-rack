@@ -709,7 +709,7 @@ void Psola::process (const float* x, float* y, int channels) noexcept
             break; // not in yet (only with a very short latency)
 
         const auto gain = (float) std::clamp (isVoiced ? f / r : 1.0, 0.25, 4.0);
-        const auto o0 = std::max<std::int64_t> ((std::int64_t) std::ceil (ts - hs), e);
+        const auto o0 = std::max<std::int64_t> ({(std::int64_t) std::ceil (ts - hs), e, std::int64_t {0}});
         const auto o1 = std::min<std::int64_t> ((std::int64_t) std::floor (ts + hs), e + ringSize - 1);
         const auto invHs = 1.0 / hs;
         if (fu != 1.0)
@@ -718,7 +718,7 @@ void Psola::process (const float* x, float* y, int channels) noexcept
             // combs noise where the two windows meet (3 ms Hann grains at +2 st: a notch near 1.4 kHz): a flat-topped window whose
             // raised-cosine ramps take only `unvoicedTaper` of the hop keeps the sum at 1 with that overlap only there
             const auto flat = 0.5 * hs * (1.0 - unvoicedTaper), ramp = unvoicedTaper * hs;
-            const auto q0 = std::max<std::int64_t> ((std::int64_t) std::ceil (ts - flat - ramp), e);
+            const auto q0 = std::max<std::int64_t> ({(std::int64_t) std::ceil (ts - flat - ramp), e, std::int64_t {0}});
             const auto q1 = std::min<std::int64_t> ((std::int64_t) std::floor (ts + flat + ramp), e + ringSize - 1);
             for (auto o = q0; o <= q1; ++o)
             {

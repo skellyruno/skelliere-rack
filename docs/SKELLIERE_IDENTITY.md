@@ -24,7 +24,7 @@ Trailer concept (20 seconds):
 2. 4–8s: coffin opens; transition to actual module insertion in the running editor.
 3. 8–14s: real vocal A/B excerpt, loudness-matched, with visible signal-driven compression/EQ and the rider-free chain.
 4. 14–18s: pull back to show the rack. “The Noble Art of Sound.”
-5. 18–20s: Skelliere Rack / Skell Audio / skellr.uno.
+5. 18–20s: Skelliere Rack / Skell Audio / skellyr.uno.
 
 ## Sound and release standards
 No required automatic rider. Preserve factory recipe identities, saved settings and automation IDs. Verify analog candidates with independent vocals and matched levels. Validate CPU deadlines, latency, true peak/headroom, preset recall, native screenshots and actual DAW behavior. Quality must come before campaign claims. This document proposes a brand direction, not a claim that every release gate has been met.

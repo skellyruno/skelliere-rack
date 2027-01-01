@@ -33,7 +33,7 @@ public:
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return {}; }
+    const juce::String getProgramName(int) override { return "Default"; }
     void changeProgramName(int,const juce::String&) override {}
     void getStateInformation(juce::MemoryBlock&) override;
     void setStateInformation(const void*,int) override;
@@ -106,6 +106,39 @@ public:
     float takeInputPeak() { return inPeak.exchange(0); }
     float takeOutputPeak() { return outPeak.exchange(0); }
     std::atomic<int> soloSlot{-1};
+    std::atomic<uint32_t> soloMask{0};
+    bool isSlotSoloed(int s) const noexcept {
+        if (s < 0 || s >= skl::kNumSlots) return false;
+        const uint32_t m = soloMask.load(std::memory_order_relaxed);
+        if (m != 0) return (m & (1u << unsigned(s))) != 0;
+        return soloSlot.load(std::memory_order_relaxed) == s;
+    }
+    bool anySolo() const noexcept {
+        return soloMask.load(std::memory_order_relaxed) != 0 || soloSlot.load(std::memory_order_relaxed) >= 0;
+    }
+    bool soloAllows(int s) const noexcept { return !anySolo() || isSlotSoloed(s); }
+    void toggleSolo(int s) noexcept {
+        if (s < 0 || s >= skl::kNumSlots) return;
+        uint32_t cur = soloMask.load(std::memory_order_relaxed);
+        const int legacy = soloSlot.load(std::memory_order_relaxed);
+        if (cur == 0 && legacy >= 0 && legacy < skl::kNumSlots) cur = (1u << unsigned(legacy));
+        cur ^= (1u << unsigned(s));
+        soloMask.store(cur, std::memory_order_relaxed);
+        int first = -1;
+        if (cur != 0) for (int i = 0; i < skl::kNumSlots; ++i) if (cur & (1u << unsigned(i))) { first = i; break; }
+        soloSlot.store(first, std::memory_order_relaxed);
+    }
+    void clearSolo() noexcept {
+        soloMask.store(0, std::memory_order_relaxed);
+        soloSlot.store(-1, std::memory_order_relaxed);
+    }
+    void setSoloMask(uint32_t m) noexcept {
+        m &= ((1u << unsigned(skl::kNumSlots)) - 1u);
+        soloMask.store(m, std::memory_order_relaxed);
+        int first = -1;
+        if (m != 0) for (int i = 0; i < skl::kNumSlots; ++i) if (m & (1u << unsigned(i))) { first = i; break; }
+        soloSlot.store(first, std::memory_order_relaxed);
+    }
     std::array<std::atomic<int>,skl::kNumSlots> artworkChoices{};
     bool addModule(int,int slot=-1);
     bool replaceModule(int type,int slot);
@@ -146,12 +179,20 @@ public:
     static juce::String factoryName(int);
     static juce::StringArray modulePresetNames(int type);
     bool applyModulePreset(int slot,int expectedType,int preset);
-    std::atomic<float> editorScale{.7f}; // per-instance display preference, not an automation parameter
+    std::atomic<float> editorScale{.8f}; // per-instance display preference, not an automation parameter
     std::atomic<bool> tuneFlats{false}; // display preference, never a DSP parameter
     bool canUndo() const { return !undoStack.empty(); }
     bool canRedo() const { return !redoStack.empty(); }
     void undo();
     void redo();
+    std::atomic<int> displayedCrypts{4};
+    juce::String captureRackForUndo() const { return captureRack(true, true); }
+    void commitUndoSnapshot(const juce::String& snapshot) {
+        if (snapshot.isEmpty()) return;
+        undoStack.push_back(snapshot);
+        if (undoStack.size() > 50) undoStack.erase(undoStack.begin());
+        redoStack.clear();
+    }
     int currentSnapshot() const { return curSnap; }
     void switchSnapshot(int);
     void copySnapshotToOther();
@@ -165,7 +206,7 @@ public:
 private:
     static std::unique_ptr<skl::ModuleBase> makeModule(int t) { return skl::makeRackModule(t); }
     struct SlotValues { int type=0; int artwork=-1; bool on=true; bool externalKey=false; int compCharacter=0; bool resonancePrecision=false; bool echoRightFirst=false; float k[skl::kMaxKnobs]={.5f,.5f,.5f,.5f,.5f,.5f}; std::array<float,skl::kSslExtraCount> ssl=skl::sslDefaults(); skl::AdvancedValues advanced=skl::advancedDefaults(); float humanize=0.f; float mix=1.f,gain=0.f; skl::NativeValues native=skl::nativeDefaults(); };
-    void timerCallback() override {serviceNative();pollSkellKey();}
+    void timerCallback() override {serviceLazyModulesIfNeeded();serviceNative();pollSkellKey();}
     void pollSkellKey();
     std::unique_ptr<skellcore::world::LocalTuningBus> keyBus;
     std::uint64_t lastKeyPayload=0;
@@ -184,14 +225,21 @@ private:
     SlotValues readSlot(int) const;
     void writeSlot(int,const SlotValues&);
     void writeEmpty(int);
-    juce::String captureRack(bool includeInput=false) const;
-    void restoreRack(const juce::String&,bool restoreInput=false);
+    juce::String captureRack(bool includeInput=false,bool includeGlobals=false) const;
+    void restoreRack(const juce::String&,bool restoreInput=false,bool restoreGlobals=false);
     void pushUndo(bool includeInput=false);
     void updateLatency();
     skl::ModuleBase* moduleFor(int,int,int) const;
+    void serviceSkellay();
+    void serviceSkellayLocked();
+    void serviceSkellayIfNeeded();
+    void ensureSlotModuleLocked(int slot, int type);
+    void serviceLazyModules();
+    void serviceLazyModulesLocked();
+    void serviceLazyModulesIfNeeded();
     struct LatencyUpdater final : juce::AsyncUpdater {
         explicit LatencyUpdater(SkellierProcessor& o):owner(o){}
-        void handleAsyncUpdate() override { owner.updateLatency(); }
+        void handleAsyncUpdate() override { owner.serviceLazyModules(); owner.updateLatency(); }
         SkellierProcessor& owner;
     } latencyUpdater{*this};
     std::array<std::atomic<uint32_t>,skl::kNumSlots> slotRevisions{};
@@ -224,12 +272,14 @@ private:
     std::atomic<unsigned> calibrationEpoch{0};
     unsigned seenCalibrationEpoch=0;
     std::unique_ptr<skl::ModuleBase> mods[skl::kNumSlots][skl::kNumRackTypes];
+    std::array<std::array<std::atomic<skl::ModuleBase*>,skl::kNumRackTypes>,skl::kNumSlots> modsLive{};
+    std::array<std::atomic<bool>,skl::kNumSlots> lazyNeedAlloc{};
     std::unique_ptr<skl::ModuleBase> tuneModule;
     skl::LatencyAlignedBypass bypassDelay;
     int lastType[skl::kNumSlots];
-    int maxBlock=512;
+    int maxBlock=512, preparedChannels_=2;
     double sampleRate_=48000;
-    bool prepared=false;
+    std::atomic<bool> prepared{false};
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> inputGain, outputGain;
     std::atomic<float> inPeak{0},outPeak{0},graphTop{16000},graphRate{48000};
     std::array<std::atomic<float>,skl::kNumSlots> jetPeak{},exciterPeak{};

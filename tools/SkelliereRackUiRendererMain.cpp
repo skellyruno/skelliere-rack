@@ -220,6 +220,7 @@ static int captureHardwarePolish(const char* directory) {
 }
 int main(int argc, char** argv) {
     if (argc == 2 && juce::String(argv[1]) == "--lifecycle-test") return lifecycleRegression();
+    if (argc == 2 && juce::String(argv[1]) == "--latency-audit") return latencyAudit();
     if(argc==3&&juce::String(argv[1])=="--hardware-polish-preview")return captureHardwarePolish(argv[2]);
     if(argc==3&&juce::String(argv[1])=="--skellay-preview")return captureSkellay(argv[2]);
     if(argc==3&&juce::String(argv[1])=="--preset-save-test")return managedPresetUiRegression(argv[2]);
@@ -272,7 +273,7 @@ int main(int argc, char** argv) {
     // Recreate the real editor for the same processor, as a DAW does.
     {
         SkellierEditor first(processor);
-        if(first.getWidth()!=882||first.getHeight()!=589)return 1;
+        if(first.getWidth()!=1008||first.getHeight()!=674)return 1;
         visit(first,[&](juce::Component& c){if(auto* ui=dynamic_cast<skl::ui::RackUI*>(&c))ui->onScale(.9f);});
     }
     {

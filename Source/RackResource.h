@@ -18,12 +18,13 @@ inline juce::Image loadRackResource(const char* name) {
     const auto f=localArtworkDirectory().getChildFile(juce::String(name)+".png");
     if(f.existsAsFile() && f.getSize()>0 && f.getSize()<=64*1024*1024) {
         auto im=juce::ImageFileFormat::loadFrom(f);
-        if(im.isValid()) return im;
+        if(im.isValid()) return juce::SoftwareImageType().convert(im);
     }
     int size=0;
     const auto symbol=juce::String(name)+"_png";
     const auto* bytes=BinaryData::getNamedResource(symbol.toRawUTF8(),size);
-    return bytes && size>0?juce::ImageFileFormat::loadFrom(bytes,static_cast<size_t>(size)):juce::Image{};
+    if(bytes && size>0){auto im=juce::ImageFileFormat::loadFrom(bytes,static_cast<size_t>(size));if(im.isValid())return juce::SoftwareImageType().convert(im);}
+    return {};
 }
 inline bool hasRackResource(const char* name) {
     if(localArtworkDirectory().getChildFile(juce::String(name)+".png").existsAsFile()) return true;

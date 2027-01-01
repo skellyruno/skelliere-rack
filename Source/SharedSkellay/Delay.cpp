@@ -250,11 +250,11 @@ void Delay2Engine::process (float* left, float* right, int n) noexcept
         else
             oL = lR, oR = lL, fL = lR, fR = lL;
         auto y = (fL * fb + (long double) wr[0] - sL) * c + sL;
-        sL = y;
-        wr[0] = std::fabs (y) > thr ? (float) y : 0.0f;
+        sL = std::isfinite (y) ? y : 0.0L;
+        wr[0] = std::isfinite (y) && std::fabs (y) > thr ? (float) y : 0.0f;
         y = (fR * fb + (long double) wr[1] - sR) * c + sR;
-        sR = y;
-        wr[1] = std::fabs (y) > thr ? (float) y : 0.0f;
+        sR = std::isfinite (y) ? y : 0.0L;
+        wr[1] = std::isfinite (y) && std::fabs (y) > thr ? (float) y : 0.0f;
         fb += inc;
         rd[0] = rd[1] = 0.0f;
         readPos = readPos + 1 == frames ? 0 : readPos + 1;
