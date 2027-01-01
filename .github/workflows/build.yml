@@ -57,14 +57,40 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev
-      - name: Recover pinned Crystal trial engine
+      - name: Recover pinned Snap engine (fail closed)
         shell: bash
+        env:
+          SNAP_READ_TOKEN: ${{ secrets.SNAP_READ_TOKEN }}
         run: |
-          git init -q "$RUNNER_TEMP/snap"
-          git -C "$RUNNER_TEMP/snap" fetch --depth 1 https://github.com/skellyruno/skell-snap.git 8a4876259ebf30dd100204be1cf9beae2c3b5f03
-          git -C "$RUNNER_TEMP/snap" -c core.autocrlf=false checkout --detach FETCH_HEAD
+          set +x
+          if [ -z "${SNAP_READ_TOKEN:-}" ]; then
+            echo "::error::Missing required read-only secret SNAP_READ_TOKEN (Contents: read on skellyruno/skell-snap)."
+            exit 1
+          fi
+          askpass="$RUNNER_TEMP/snap-askpass.sh"
+          snap_dir="$RUNNER_TEMP/snap"
+          cleanup() { rm -rf "$snap_dir" "$askpass"; }
+          trap cleanup EXIT
+          printf '#!/bin/sh\ncase "$1" in\n  *Username*) echo "x-access-token" ;;\n  *) printf "%%s\\n" "$SNAP_READ_TOKEN" ;;\nesac\n' > "$askpass"
+          chmod 700 "$askpass"
+          rm -rf "$snap_dir"
+          git init -q "$snap_dir"
+          GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$askpass" \
+            git -C "$snap_dir" fetch --depth 1 https://github.com/skellyruno/skell-snap.git 8a4876259ebf30dd100204be1cf9beae2c3b5f03
+          git -C "$snap_dir" -c core.autocrlf=false checkout --detach FETCH_HEAD
           mkdir -p build-crystal-input
-          python tools/prepare_crystal.py "$RUNNER_TEMP/snap" build-crystal-input/SnapCore.h
+          python tools/prepare_crystal.py "$snap_dir" build-crystal-input/SnapCore.h
+          python - <<'PY'
+          import hashlib, pathlib
+          p = pathlib.Path("build-crystal-input/SnapCore.h")
+          if not p.is_file():
+              raise SystemExit("ERROR: SnapCore.h was not generated.")
+          got = hashlib.sha256(p.read_bytes()).hexdigest().lower()
+          expected = "ca46212c500efe397968a2ef9869050f26b0ea015b5f462fd8ac99ffb6b3672b"
+          if got != expected:
+              raise SystemExit(f"ERROR: SnapCore.h SHA-256 mismatch: got {got}, expected {expected}")
+          print(f"Verified pinned SnapCore.h SHA-256: {got}")
+          PY
       - name: Configure
         shell: bash
         run: |
@@ -102,38 +128,119 @@ jobs:
               if not (root / name).is_dir():
                   raise SystemExit(f"Incomplete plugin bundle: {name}")
           PY
+      - name: Validate macOS Universal architectures (arm64 + x86_64) and AU registrar / auval
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p validation
+          for bin in "out/Skelliere Rack.vst3/Contents/MacOS/Skelliere Rack" "out/Skelliere Rack.component/Contents/MacOS/Skelliere Rack"; do
+            archs="$(lipo -archs "$bin")"
+            echo "$bin: $archs" | tee -a validation/lipo-archs.txt
+            echo "$archs" | tr ' ' '\n' | grep -qx arm64 || { echo "::error::Missing arm64 slice in $bin"; exit 1; }
+            echo "$archs" | tr ' ' '\n' | grep -qx x86_64 || { echo "::error::Missing x86_64 slice in $bin"; exit 1; }
+          done
+          comp_dst="$HOME/Library/Audio/Plug-Ins/Components"
+          mkdir -p "$comp_dst"
+          rm -rf "$comp_dst/Skelliere Rack.component"
+          cp -R "out/Skelliere Rack.component" "$comp_dst/"
+          # Refresh disposable runner's AU registrar before auval
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -a >/dev/null 2>&1 || true
+          auval -v aufx SkRk SkAu 2>&1 | tee validation/auval.txt
       - name: Validate Linux ABI baseline before packaging
         if: runner.os == 'Linux'
         shell: bash
         run: python tools/check_linux_abi.py 'out/Skelliere Rack.vst3/Contents/x86_64-linux/Skelliere Rack.so'
-      - name: Validate Windows VST3 with pluginval 1.0.4
+      - name: Validate Windows VST3 with pluginval v2.0.0-beta3 (strictness 5 & 8)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest 'https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip' -OutFile pluginval.zip
+          Invoke-WebRequest 'https://github.com/Tracktion/pluginval/releases/download/v2.0.0-beta3/pluginval_Windows.zip' -OutFile pluginval.zip
           Expand-Archive pluginval.zip -DestinationPath pluginval
           $exe = Get-ChildItem pluginval -Recurse -Filter pluginval.exe | Select-Object -First 1
           $vst = Get-ChildItem out -Directory -Filter *.vst3 | Select-Object -First 1
           if (-not $exe -or -not $vst) { throw 'Missing pluginval or VST3' }
-          New-Item -ItemType Directory -Force validation | Out-Null
-          & $exe.FullName --strictness-level 5 --validate $vst.FullName 2>&1 | Tee-Object validation/pluginval.txt
-          if ($LASTEXITCODE -ne 0) { throw "pluginval failed: $LASTEXITCODE" }
+          $valDir = (New-Item -ItemType Directory -Force validation).FullName
+          foreach ($lvl in 5, 8) {
+            $json = Join-Path $valDir "pluginval-vst3-l$lvl.json"
+            $p = Start-Process -FilePath $exe.FullName -ArgumentList @('validate','--strictness-level',"$lvl",'--sample-rates','44100,48000,96000,192000','--block-sizes','64,128,256,512,1024','--json-results',"`"$json`"","`"$($vst.FullName)`"") -Wait -PassThru -NoNewWindow
+            if ($p.ExitCode -ne 0) { throw "pluginval strictness $lvl failed: $($p.ExitCode)" }
+          }
+      - name: Validate macOS VST3 & AU with pluginval v2.0.0-beta3 (strictness 5 & 8)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p validation pluginval
+          curl -fsSL 'https://github.com/Tracktion/pluginval/releases/download/v2.0.0-beta3/pluginval_macOS.zip' -o pluginval.zip
+          unzip -q pluginval.zip -d pluginval
+          exe="$(find pluginval -path '*/Contents/MacOS/pluginval' -type f | head -n 1)"
+          if [ -z "$exe" ]; then echo "::error::pluginval binary not found"; exit 1; fi
+          chmod +x "$exe"
+          for lvl in 5 8; do
+            "$exe" validate --strictness-level "$lvl" --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-vst3-l${lvl}.json" "out/Skelliere Rack.vst3" 2>&1 | tee "validation/pluginval-vst3-l${lvl}.txt"
+            "$exe" validate --strictness-level "$lvl" --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-au-l${lvl}.json" "$HOME/Library/Audio/Plug-Ins/Components/Skelliere Rack.component" 2>&1 | tee "validation/pluginval-au-l${lvl}.txt"
+          done
+      - name: Validate Linux VST3 with pluginval v2.0.0-beta3 (strictness 5 & 8)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y xvfb
+          mkdir -p validation pluginval
+          curl -fsSL 'https://github.com/Tracktion/pluginval/releases/download/v2.0.0-beta3/pluginval_Linux.zip' -o pluginval.zip
+          unzip -q pluginval.zip -d pluginval
+          exe="$(find pluginval -name pluginval -type f | head -n 1)"
+          if [ -z "$exe" ]; then echo "::error::pluginval binary not found"; exit 1; fi
+          chmod +x "$exe"
+          for lvl in 5 8; do
+            xvfb-run -a "$exe" validate --strictness-level "$lvl" --sample-rates 44100,48000,96000,192000 --block-sizes 64,128,256,512,1024 --json-results "validation/pluginval-vst3-l${lvl}.json" "out/Skelliere Rack.vst3" 2>&1 | tee "validation/pluginval-vst3-l${lvl}.txt"
+          done
       - name: Package test build with executable permissions intact
         shell: bash
         run: |
-          archive="Skelliere-Rack-${{ matrix.os }}.tar.gz"
-          tar -czf "$archive" -C out .
-          python -c 'import hashlib, pathlib, sys; p=pathlib.Path(sys.argv[1]); print(hashlib.sha256(p.read_bytes()).hexdigest(), p.name)' "$archive" > "$archive.sha256"
+          set -euo pipefail
+          tar_archive="Skelliere-Rack-${{ matrix.os }}.tar.gz"
+          zip_archive="Skelliere-Rack-${{ matrix.os }}.zip"
+          tar -czf "$tar_archive" -C out .
+          python - <<'PY' "$zip_archive"
+          import os, pathlib, sys, zipfile
+          out_dir = pathlib.Path("out")
+          zpath = sys.argv[1]
+          with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(out_dir.rglob("*")):
+                  rel = p.relative_to(out_dir).as_posix()
+                  if p.is_symlink():
+                      zi = zipfile.ZipInfo(rel)
+                      zi.create_system = 3
+                      zi.external_attr = (0o120777 << 16)
+                      z.writestr(zi, os.readlink(p))
+                  elif p.is_file():
+                      zi = zipfile.ZipInfo.from_file(p, rel)
+                      zi.create_system = 3
+                      zi.external_attr = ((p.stat().st_mode & 0o7777 | 0o100000) << 16)
+                      z.writestr(zi, p.read_bytes())
+          with zipfile.ZipFile(zpath) as z:
+              if z.testzip() is not None:
+                  raise SystemExit("Corrupt zip archive")
+          PY
+          python -c 'import hashlib, pathlib, sys; [print(hashlib.sha256(pathlib.Path(a).read_bytes()).hexdigest().upper(), a) for a in sys.argv[1:]]' "$tar_archive" "$zip_archive" > "SHA256SUMS-${{ matrix.os }}.txt"
+          cat "SHA256SUMS-${{ matrix.os }}.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: SkellierRack-${{ matrix.os }}
-          path: Skelliere-Rack-*.tar.gz*
+          path: |
+            Skelliere-Rack-*.tar.gz
+            Skelliere-Rack-*.zip
+            SHA256SUMS-*.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: always() && runner.os == 'Windows'
+        if: always()
         with:
-          name: Skelliere-pluginval-Windows
+          name: Skelliere-validation-${{ matrix.os }}
           path: validation/
           if-no-files-found: warn
 
