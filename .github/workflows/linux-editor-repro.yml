@@ -60,14 +60,15 @@ jobs:
           xvfb-run -a -s "-screen 0 1920x1080x24" \
             gdb -batch \
               -ex "set pagination off" \
-              -ex "run validate --strictness-level 5 --sample-rates 48000 --block-sizes 512 \"$vst\"" \
+              -ex "set confirm off" \
+              -ex "run" \
               -ex "bt full" \
               -ex "info registers" \
               -ex "thread apply all bt" \
-              "$exe" 2>&1 | tee -a repro-logs/gdb.txt || true
+              --args "$exe" validate "$vst" --strictness-level 5 --sample-rates 48000 --block-sizes 512 2>&1 | tee -a repro-logs/gdb.txt || true
           echo "=== PLUGINVAL DIRECT UNDER XVFB ===" | tee repro-logs/pluginval.txt
           xvfb-run -a -s "-screen 0 1920x1080x24" \
-            "$exe" validate --strictness-level 5 --sample-rates 48000 --block-sizes 512 "$vst" 2>&1 | tee -a repro-logs/pluginval.txt || true
+            "$exe" validate "$vst" --strictness-level 5 --sample-rates 48000 --block-sizes 512 2>&1 | tee -a repro-logs/pluginval.txt || true
           echo "=== SYMBOLICATE Skelliere Rack.so FRAMES ===" | tee repro-logs/addr2line.txt
           python3 - <<'PY' "$so" | tee -a repro-logs/addr2line.txt
           import pathlib, re, subprocess, sys
