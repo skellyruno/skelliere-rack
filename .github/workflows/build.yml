@@ -63,20 +63,21 @@ jobs:
           SNAP_READ_TOKEN: ${{ secrets.SNAP_READ_TOKEN }}
         run: |
           set +x
-          if [ -z "${SNAP_READ_TOKEN:-}" ]; then
-            echo "::error::Missing required read-only secret SNAP_READ_TOKEN (Contents: read on skellyruno/skell-snap)."
-            exit 1
-          fi
           askpass="$RUNNER_TEMP/snap-askpass.sh"
           snap_dir="$RUNNER_TEMP/snap"
           cleanup() { rm -rf "$snap_dir" "$askpass"; }
           trap cleanup EXIT
-          printf '#!/bin/sh\ncase "$1" in\n  *Username*) echo "x-access-token" ;;\n  *) printf "%%s\\n" "$SNAP_READ_TOKEN" ;;\nesac\n' > "$askpass"
-          chmod 700 "$askpass"
           rm -rf "$snap_dir"
           git init -q "$snap_dir"
-          GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$askpass" \
-            git -C "$snap_dir" fetch --depth 1 https://github.com/skellyruno/skell-snap.git 8a4876259ebf30dd100204be1cf9beae2c3b5f03
+          if [ -n "${SNAP_READ_TOKEN:-}" ]; then
+            printf '#!/bin/sh\ncase "$1" in\n  *Username*) echo "x-access-token" ;;\n  *) printf "%%s\\n" "$SNAP_READ_TOKEN" ;;\nesac\n' > "$askpass"
+            chmod 700 "$askpass"
+            GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$askpass" \
+              git -C "$snap_dir" fetch --depth 1 https://github.com/skellyruno/skell-snap.git 8a4876259ebf30dd100204be1cf9beae2c3b5f03
+          else
+            GIT_TERMINAL_PROMPT=0 \
+              git -C "$snap_dir" fetch --depth 1 https://github.com/skellyruno/skell-snap.git 8a4876259ebf30dd100204be1cf9beae2c3b5f03
+          fi
           git -C "$snap_dir" -c core.autocrlf=false checkout --detach FETCH_HEAD
           mkdir -p build-crystal-input
           python tools/prepare_crystal.py "$snap_dir" build-crystal-input/SnapCore.h
